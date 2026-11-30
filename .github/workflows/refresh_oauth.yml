@@ -1,0 +1,47 @@
+name: YouTube OAuth Health Canary
+
+on:
+  schedule:
+    # Daily 12:00 UTC (2h before 14:00 UTC daily Short run) to catch 7-day Testing-mode expiry early
+    - cron: "0 12 * * *"
+  workflow_dispatch: {}
+
+jobs:
+  verify-oauth:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Verify OAuth2 refresh token against YouTube Data API
+        env:
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+        run: |
+          set -euo pipefail
+          RESPONSE=$(curl -sf -X POST https://oauth2.googleapis.com/token \
+            -d client_id="${YOUTUBE_CLIENT_ID}" \
+            -d client_secret="${YOUTUBE_CLIENT_SECRET}" \
+            -d refresh_token="${YOUTUBE_REFRESH_TOKEN}" \
+            -d grant_type=refresh_token)
+          ACCESS_TOKEN=$(echo "$RESPONSE" | python3 -c "import sys,json; print(json.load(sys.stdin)['access_token'])")
+          STATUS=$(curl -sf -o /dev/null -w "%{http_code}" \
+            -H "Authorization: Bearer ${ACCESS_TOKEN}" \
+            "https://www.googleapis.com/youtube/v3/channels?part=id&mine=true")
+          if [ "$STATUS" = "200" ]; then
+            echo "OAuth refresh token valid (HTTP $STATUS)"
+          else
+            echo "Token verification FAILED (HTTP $STATUS)"
+            exit 1
+          fi
+
+      - name: Alert on expiry or failure via Telegram
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          curl -sf "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d chat_id="${TELEGRAM_CHAT_ID}" \
+            -d text="🔑 YouTube OAuth refresh token EXPIRED or INVALID before today's 14:00 UTC run. Re-run scripts/bootstrap_youtube_oauth.py locally and update the YOUTUBE_REFRESH_TOKEN secret." \
+            || echo "Telegram alert delivery failed"

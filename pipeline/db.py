@@ -387,10 +387,50 @@ class NeonDB:
 
         return self._run_with_retry(_op)
 
+    def get_daily_quota_usage(self, usage_date: date) -> dict[str, int]:
+        """Return recorded YouTube Data API quota units and upload count for usage_date."""
+        def _op(conn: psycopg.Connection[Any]) -> dict[str, int]:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT units_used, uploads_count FROM quota_usage WHERE usage_date = %s",
+                    (usage_date,),
+                )
+                row = cur.fetchone()
+                return (
+                    {"units_used": int(row["units_used"]), "uploads_count": int(row["uploads_count"])}
+                    if row
+                    else {"units_used": 0, "uploads_count": 0}
+                )
+
+        return self._run_with_retry(_op)
+
+    def record_quota_usage(self, usage_date: date, units: int, *, is_upload: bool = False) -> int:
+        """Atomically increment daily YouTube Data API quota usage and return new total."""
+        def _op(conn: psycopg.Connection[Any]) -> int:
+            upload_inc = 1 if is_upload else 0
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    INSERT INTO quota_usage (usage_date, units_used, uploads_count)
+                    VALUES (%s, %s, %s)
+                    ON CONFLICT (usage_date) DO UPDATE SET
+                        units_used = quota_usage.units_used + EXCLUDED.units_used,
+                        uploads_count = quota_usage.uploads_count + EXCLUDED.uploads_count,
+                        updated_at = NOW()
+                    RETURNING units_used
+                    """,
+                    (usage_date, max(0, units), upload_inc),
+                )
+                row = cur.fetchone()
+            conn.commit()
+            return int(row["units_used"])
+
+        return self._run_with_retry(_op)
+
     def export_backup(self, output_path: Path) -> Path:
         """Export all Neon tables to a portable JSON backup file."""
         output_path.parent.mkdir(parents=True, exist_ok=True)
-        tables = ["topics_history", "videos", "analytics_daily", "prompt_weights"]
+        tables = ["topics_history", "videos", "analytics_daily", "prompt_weights", "quota_usage"]
 
         def _op(conn: psycopg.Connection[Any]) -> dict[str, Any]:
             dump: dict[str, Any] = {

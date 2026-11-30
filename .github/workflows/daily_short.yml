@@ -77,12 +77,14 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.6-flash' }}
           KOKORO_VOICE: ${{ vars.KOKORO_VOICE || 'af_heart' }}
+          KOKORO_VOICE_POOL: ${{ vars.KOKORO_VOICE_POOL || 'af_heart,am_michael,af_bella,am_fenrir' }}
           KOKORO_SPEED: ${{ vars.KOKORO_SPEED || '1.05' }}
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
           YOUTUBE_PRIVACY_STATUS: ${{ vars.YOUTUBE_PRIVACY_STATUS || 'scheduled' }}
           YOUTUBE_PUBLISH_TIME_UTC: ${{ vars.YOUTUBE_PUBLISH_TIME_UTC || '17:30' }}
+          YOUTUBE_DAILY_QUOTA_LIMIT: ${{ vars.YOUTUBE_DAILY_QUOTA_LIMIT || '4800' }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           REMOTION_CONCURRENCY: "2"
@@ -95,6 +97,17 @@ jobs:
             ARGS="$ARGS --run-id=${{ github.event.inputs.run_id }}"
           fi
           python -m pipeline.main $ARGS
+
+      - name: Alert on failure via Telegram
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          curl -sf "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            -d chat_id="${TELEGRAM_CHAT_ID}" \
+            -d text="❌ American Markup pipeline FAILED for $(date -u +%Y-%m-%d). Check: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
+            || echo "Telegram alert delivery failed (non-critical)"
 
       - name: Upload rendered MP4 as temporary CI artifact (7-day retention)
         if: always()

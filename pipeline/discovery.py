@@ -82,6 +82,215 @@ EVERGREEN_BANK: list[TopicCandidate] = [
         ),
         keywords=["airlines", "overbooking", "pricing", "tickets", "margin"],
     ),
+    TopicCandidate(
+        slug="evergreen-netflix-churn-price-hikes",
+        title="Why Netflix Keeps Raising Prices and Nobody Cancels",
+        source_name="US Business Case Bank",
+        source_url="https://ir.netflix.net/",
+        summary=(
+            "Netflix raises US subscription prices every 12-18 months but retains over 95% of "
+            "subscribers because switching costs and exclusive content create deep lock-in."
+        ),
+        keywords=["netflix", "subscription", "pricing", "churn", "streaming"],
+    ),
+    TopicCandidate(
+        slug="evergreen-amazon-prime-flywheel",
+        title="How Amazon Uses $139 Prime Memberships to Lock In $600B in Sales",
+        source_name="US Business Case Bank",
+        source_url="https://ir.aboutamazon.com/",
+        summary=(
+            "Amazon Prime members spend roughly 2.5x more per year than non-members because free "
+            "shipping eliminates purchase hesitation and drives habitual buying."
+        ),
+        keywords=["amazon", "prime", "membership", "ecommerce", "spending"],
+    ),
+    TopicCandidate(
+        slug="evergreen-uber-surge-pricing-algorithm",
+        title="How Uber Surge Pricing Actually Decides What You Pay",
+        source_name="US Business Case Bank",
+        source_url="https://investor.uber.com/",
+        summary=(
+            "Uber's real-time surge multiplier uses demand-supply elasticity models per city zone, "
+            "adjusting prices every 30 seconds to balance rider wait times with driver earnings."
+        ),
+        keywords=["uber", "surge", "pricing", "algorithm", "rideshare"],
+    ),
+    TopicCandidate(
+        slug="evergreen-apple-services-margin-shift",
+        title="Why Apple's Fastest Growing Revenue Isn't iPhones",
+        source_name="US Business Case Bank",
+        source_url="https://investor.apple.com/",
+        summary=(
+            "Apple Services (App Store, iCloud, Apple Music, Apple Pay) generates over $85B/year "
+            "at roughly 72% gross margin compared to 36% for hardware."
+        ),
+        keywords=["apple", "services", "revenue", "margin", "subscription"],
+    ),
+    TopicCandidate(
+        slug="evergreen-visa-network-economics",
+        title="Visa Processes $14 Trillion But Never Lends a Dollar",
+        source_name="US Business Case Bank",
+        source_url="https://investor.visa.com/",
+        summary=(
+            "Visa operates a pure payment network that earns fractions of a cent per transaction "
+            "across billions of swipes without taking any lending or credit risk."
+        ),
+        keywords=["visa", "payments", "network", "transactions", "fintech"],
+    ),
+    TopicCandidate(
+        slug="evergreen-nvidia-gpu-moat",
+        title="Why Every AI Company Pays NVIDIA $30,000 Per Chip",
+        source_name="US Business Case Bank",
+        source_url="https://investor.nvidia.com/",
+        summary=(
+            "NVIDIA's CUDA ecosystem lock-in and 2-year GPU architecture lead mean AI labs pay "
+            "premium prices because switching to AMD or custom silicon costs years of rewriting."
+        ),
+        keywords=["nvidia", "gpu", "ai", "chips", "moat"],
+    ),
+    TopicCandidate(
+        slug="evergreen-walmart-everyday-low-price",
+        title="How Walmart Keeps Prices Low While Paying for 4,700 US Stores",
+        source_name="US Business Case Bank",
+        source_url="https://corporate.walmart.com/",
+        summary=(
+            "Walmart's vendor negotiation leverage from controlling 25% of US grocery volume lets "
+            "it squeeze supplier margins and pass savings through to shelf prices."
+        ),
+        keywords=["walmart", "retail", "pricing", "grocery", "supplier"],
+    ),
+    TopicCandidate(
+        slug="evergreen-tesla-fsd-deferred-revenue",
+        title="Tesla Collects $12,000 for Self-Driving That Doesn't Fully Exist Yet",
+        source_name="US Business Case Bank",
+        source_url="https://ir.tesla.com/",
+        summary=(
+            "Tesla books FSD purchases as deferred revenue and recognizes it over time as features "
+            "ship, creating a multi-billion-dollar liability that doubles as a cash flow engine."
+        ),
+        keywords=["tesla", "fsd", "deferred", "revenue", "autopilot"],
+    ),
+    TopicCandidate(
+        slug="evergreen-doordash-unit-economics",
+        title="DoorDash Loses Money on Most Orders But Still Hit $8B Revenue",
+        source_name="US Business Case Bank",
+        source_url="https://ir.doordash.com/",
+        summary=(
+            "DoorDash subsidizes delivery costs with DashPass subscriptions, ad revenue from restaurants, "
+            "and surge pricing during peak hours to offset negative per-order margins."
+        ),
+        keywords=["doordash", "delivery", "unit", "economics", "subscription"],
+    ),
+    TopicCandidate(
+        slug="evergreen-chase-sapphire-acquisition-cost",
+        title="Why Chase Pays $500+ to Get You the Sapphire Card",
+        source_name="US Business Case Bank",
+        source_url="https://www.jpmorganchase.com/",
+        summary=(
+            "JPMorgan spends over $500 in sign-up bonuses per Sapphire cardholder because premium "
+            "card customers generate $1,200+ per year in interchange and interest revenue."
+        ),
+        keywords=["chase", "sapphire", "credit", "card", "acquisition"],
+    ),
+    TopicCandidate(
+        slug="evergreen-google-search-ad-auction",
+        title="How Google Makes $175B Selling Answers to Your Questions",
+        source_name="US Business Case Bank",
+        source_url="https://abc.xyz/investor/",
+        summary=(
+            "Google's second-price ad auction system makes advertisers bid on keywords while only "
+            "paying $0.01 above the next bidder, maximizing both revenue and advertiser participation."
+        ),
+        keywords=["google", "ads", "search", "auction", "revenue"],
+    ),
+    TopicCandidate(
+        slug="evergreen-airbnb-trust-system",
+        title="How Airbnb Convinced Strangers to Sleep in Each Other's Homes",
+        source_name="US Business Case Bank",
+        source_url="https://investors.airbnb.com/",
+        summary=(
+            "Airbnb's review system, identity verification, and $1M host guarantee together create "
+            "enough trust to unlock 7.7 million listings worldwide that hotels cannot replicate."
+        ),
+        keywords=["airbnb", "trust", "reviews", "platform", "hospitality"],
+    ),
+    TopicCandidate(
+        slug="evergreen-insurance-float-warren-buffett",
+        title="How Insurance Companies Make Billions Before Paying Any Claims",
+        source_name="US Business Case Bank",
+        source_url="https://www.berkshirehathaway.com/",
+        summary=(
+            "Insurance float — premiums collected before claims are paid — gives companies like "
+            "Berkshire Hathaway billions in interest-free capital to invest in stocks and bonds."
+        ),
+        keywords=["insurance", "float", "buffett", "investing", "capital"],
+    ),
+    TopicCandidate(
+        slug="evergreen-pharmacy-benefit-manager",
+        title="The Hidden Middlemen Making Your Prescriptions Cost More",
+        source_name="US Business Case Bank",
+        source_url="https://www.ftc.gov/",
+        summary=(
+            "PBMs like CVS Caremark, Express Scripts, and OptumRx negotiate drug prices between "
+            "pharma companies and insurers, keeping spread rebates that inflate consumer costs."
+        ),
+        keywords=["pbm", "pharmacy", "drugs", "pricing", "healthcare"],
+    ),
+    TopicCandidate(
+        slug="evergreen-spotify-royalty-math",
+        title="Why Spotify Pays Artists $0.003 Per Stream and Still Loses Money",
+        source_name="US Business Case Bank",
+        source_url="https://investors.spotify.com/",
+        summary=(
+            "Spotify pays roughly 70% of revenue to rights holders but its per-stream payout is tiny "
+            "because the pool is divided by billions of monthly streams across millions of tracks."
+        ),
+        keywords=["spotify", "royalty", "streaming", "music", "economics"],
+    ),
+    TopicCandidate(
+        slug="evergreen-openai-compute-cost",
+        title="How Much It Actually Costs OpenAI Every Time You Ask ChatGPT a Question",
+        source_name="US Business Case Bank",
+        source_url="https://openai.com/",
+        summary=(
+            "Each ChatGPT query costs OpenAI roughly $0.01-0.07 in GPU compute depending on model "
+            "size and response length, burning through hundreds of millions per month in inference costs."
+        ),
+        keywords=["openai", "chatgpt", "compute", "cost", "ai"],
+    ),
+    TopicCandidate(
+        slug="evergreen-boeing-737-max-cost",
+        title="The $20 Billion Mistake Boeing Made to Save $1 Per Plane",
+        source_name="US Business Case Bank",
+        source_url="https://www.boeing.com/company/investor-relations",
+        summary=(
+            "Boeing chose to retrofit the 737 airframe with larger engines and software patches rather "
+            "than design a new plane, saving development costs but creating the MCAS crisis."
+        ),
+        keywords=["boeing", "737", "max", "aviation", "engineering"],
+    ),
+    TopicCandidate(
+        slug="evergreen-tipping-point-economics",
+        title="Why American Tipping Culture Costs Diners 20% More Than Europe",
+        source_name="US Business Case Bank",
+        source_url="https://www.dol.gov/agencies/whd/minimum-wage/tipped",
+        summary=(
+            "The US federal tipped minimum wage of $2.13/hr forces restaurants to shift labor costs "
+            "to diners via tipping, while European restaurants build wages into menu prices."
+        ),
+        keywords=["tipping", "restaurant", "wages", "pricing", "labor"],
+    ),
+    TopicCandidate(
+        slug="evergreen-shrinkflation-hidden-price",
+        title="How Brands Secretly Raise Prices by Making Products Smaller",
+        source_name="US Business Case Bank",
+        source_url="https://www.bls.gov/cpi/",
+        summary=(
+            "Shrinkflation reduces package sizes by 5-15% while keeping shelf prices unchanged, "
+            "effectively raising unit prices without triggering consumer price sensitivity."
+        ),
+        keywords=["shrinkflation", "pricing", "consumer", "inflation", "retail"],
+    ),
 ]
 
 US_HIGH_RPM_TERMS = {

@@ -116,3 +116,11 @@ INSERT INTO prompt_weights (dimension, label, weight) VALUES
     ('sub_niche', 'internet_infrastructure', 0.8),
     ('sub_niche', 'chip_hardware', 0.8)
 ON CONFLICT (dimension, label) DO NOTHING;
+
+-- 5. Daily YouTube Data API v3 quota ledger
+CREATE TABLE IF NOT EXISTS quota_usage (
+    usage_date    DATE PRIMARY KEY,
+    units_used    INTEGER NOT NULL DEFAULT 0,
+    uploads_count INTEGER NOT NULL DEFAULT 0,
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

@@ -18,6 +18,36 @@ from .models import CaptionWord, RenderedSceneProps, RemotionProps, ShortBluepri
 SAMPLE_RATE = 24000
 SCENE_TAIL_PAD_MS = 180
 
+SUB_NICHE_MUSIC_MAP: dict[str, str] = {
+    "us_business_money": "sfx/ambient_bed.wav",
+    "consumer_economics": "sfx/ambient_warm.wav",
+    "fintech_and_cards": "sfx/ambient_pulse.wav",
+    "ai_business_models": "sfx/ambient_pulse.wav",
+    "big_tech_money": "sfx/ambient_deep.wav",
+    "ai_architecture": "sfx/ambient_pulse.wav",
+    "internet_infrastructure": "sfx/ambient_deep.wav",
+    "chip_hardware": "sfx/ambient_deep.wav",
+}
+
+
+def select_voice(run_id: str, voice_pool: list[str] | None, fallback_voice: str) -> str:
+    """Deterministically rotate voices per run_id while honoring single-voice override."""
+    candidates = [v.strip() for v in (voice_pool or []) if v.strip()]
+    if not candidates:
+        return fallback_voice
+    # Keep predictable selection for identical run_id retries while rotating daily runs
+    digest = sum(ord(ch) * (idx + 1) for idx, ch in enumerate(run_id))
+    return candidates[digest % len(candidates)]
+
+
+def select_ambient_bed(sub_niche: str, hook_style: str) -> str:
+    """Pick a procedural CC0 ambient music bed matching topic niche and tone."""
+    if sub_niche in SUB_NICHE_MUSIC_MAP:
+        return SUB_NICHE_MUSIC_MAP[sub_niche]
+    if hook_style in {"shock_metric", "costly_mistake"}:
+        return "sfx/ambient_deep.wav"
+    return "sfx/ambient_bed.wav"
+
 
 def _syllable_weight(word: str) -> float:
     clean = re.sub(r"[^a-zA-Z0-9]", "", word)
@@ -224,6 +254,6 @@ def synthesize_short_audio(
         totalDurationInFrames=frame_cursor,
         accentColor=blueprint.accent_color,
         seriesBadge="AMERICAN MARKUP",
-        musicFile="sfx/ambient_bed.wav",
+        musicFile=select_ambient_bed(blueprint.sub_niche, blueprint.hook_style),
         scenes=rendered_scenes,
     )

@@ -119,6 +119,54 @@ def upload_short(
     return video_id, publish_at
 
 
+def set_thumbnail(
+    *,
+    creds: Credentials,
+    video_id: str,
+    image_path: Path,
+) -> bool:
+    """Upload custom thumbnail JPEG via thumbnails.set (50 quota units); non-fatal on restriction."""
+    if not image_path.exists():
+        return False
+    youtube = build("youtube", "v3", credentials=creds, cache_discovery=False)
+    try:
+        media = MediaFileUpload(str(image_path), mimetype="image/jpeg", resumable=False)
+        youtube.thumbnails().set(videoId=video_id, media_body=media).execute()
+        print(f"[youtube] Uploaded custom thumbnail for video ID={video_id}")
+        return True
+    except HttpError as err:
+        print(f"[youtube] Warning: thumbnail upload skipped for {video_id} (HTTP {err.resp.status})")
+        return False
+
+
+def post_top_comment(
+    *,
+    creds: Credentials,
+    video_id: str,
+    comment_text: str,
+) -> bool:
+    """Post author's engagement comment on public/unlisted videos via commentThreads.insert (50 units)."""
+    clean_text = comment_text.strip()
+    if not clean_text:
+        return False
+    youtube = build("youtube", "v3", credentials=creds, cache_discovery=False)
+    try:
+        youtube.commentThreads().insert(
+            part="snippet",
+            body={
+                "snippet": {
+                    "videoId": video_id,
+                    "topLevelComment": {"snippet": {"textOriginal": clean_text[:500]}},
+                }
+            },
+        ).execute()
+        print(f"[youtube] Posted top author comment for video ID={video_id}")
+        return True
+    except HttpError as err:
+        print(f"[youtube] Warning: top comment skipped for {video_id} (HTTP {err.resp.status})")
+        return False
+
+
 def fetch_video_analytics(
     *,
     creds: Credentials,

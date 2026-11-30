@@ -311,3 +311,425 @@ def test_compute_next_publish_at_utc_handles_same_day_and_rollover() -> None:
 
     too_close = datetime(2026, 11, 30, 17, 20, tzinfo=timezone.utc)
     assert compute_next_publish_at_utc("17:30", now=too_close) == "2026-12-01T17:30:00Z"
+
+
+def test_dto_to_blueprint_supports_new_scene_types() -> None:
+    from pipeline.script_generator import (
+        ComparisonRowPayload,
+        ComparisonTablePayload,
+        GeminiBlueprintDTO,
+        GeminiSceneDTO,
+        HookSplitPayload,
+        LoopCloserPayload,
+        QuoteHighlightPayload,
+        TimelineEventPayload,
+        TimelineStackPayload,
+        _dto_to_blueprint,
+    )
+
+    dto = GeminiBlueprintDTO(
+        hook_style="hidden_mechanism",
+        sub_niche="consumer_economics",
+        accent_color="#22C55E",
+        title="How Airline Overbooking Actually Saves You Money",
+        description="Airlines model no-show probabilities cleanly. #shorts #airlines #economics",
+        tags=["airlines", "economics", "pricing", "travel", "shorts"],
+        pinned_comment="Have you ever taken an airline bump voucher?",
+        scenes=[
+            GeminiSceneDTO(
+                scene_type="hook_split",
+                narration="Airlines sell more seats than exist on nearly every peak flight.",
+                sfx="whoosh",
+                hook_split=HookSplitPayload(
+                    kicker="AIRLINE MATH",
+                    headline="Why Seats Are Sold Twice",
+                    left_label="Empty Seat",
+                    left_value="$0",
+                    right_label="Overbooked",
+                    right_value="+$220",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="comparison_table",
+                narration="Comparing empty seat losses against predictable no-show averages explains the whole model.",
+                sfx="tick",
+                comparison_table=ComparisonTablePayload(
+                    table_title="SEAT ECONOMICS",
+                    left_header="No Overbook",
+                    right_header="With Model",
+                    rows=[
+                        ComparisonRowPayload(feature="Spoiled Seats", left_value="8%", right_value="1%", winner="right"),
+                        ComparisonRowPayload(feature="Base Fare", left_value="Higher", right_value="Lower", winner="right"),
+                    ],
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="timeline_stack",
+                narration="Over decades, carriers moved from manual guesses to live no-show curves.",
+                sfx="tick",
+                timeline_stack=TimelineStackPayload(
+                    timeline_title="PRICING EVOLUTION",
+                    events=[
+                        TimelineEventPayload(year="1978", event="Airline Deregulation", detail="Dynamic fares launch"),
+                        TimelineEventPayload(year="1990s", event="Yield Systems", detail="Historical no-show models"),
+                        TimelineEventPayload(year="Today", event="Real-Time Bids", detail="App voucher auctions"),
+                    ],
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="quote_highlight",
+                narration="Federal aviation data confirms most bumped travelers now volunteer for travel credits.",
+                sfx="pop",
+                quote_highlight=QuoteHighlightPayload(
+                    quote="Over 90% of oversold bumps are voluntary voucher auctions.",
+                    attribution="US DOT Data",
+                    context="Travelers pick cash credits instead of forced delays",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="loop_closer",
+                narration="Filling empty seats keeps base ticket prices down, which is why...",
+                sfx="whoosh",
+                loop_closer=LoopCloserPayload(
+                    takeaway_label="MARGIN DEFENSE",
+                    payoff_headline="Overselling Covers Thin Airline Margins",
+                    loop_prompt="Which explains why ->",
+                ),
+            ),
+        ],
+    )
+    bp = _dto_to_blueprint(dto)
+    assert len(bp.scenes) == 5
+    assert [s.scene_type for s in bp.scenes] == [
+        "hook_split",
+        "comparison_table",
+        "timeline_stack",
+        "quote_highlight",
+        "loop_closer",
+    ]
+
+
+def test_generate_thumbnail_creates_1080x1920_jpeg(tmp_path) -> None:
+    from PIL import Image
+    from pipeline.thumbnail import generate_thumbnail
+
+    out = tmp_path / "thumb.jpg"
+    generate_thumbnail(
+        title="Why Costco Keeps Its $1.50 Hot Dog Combo Forever",
+        accent_color="#F59E0B",
+        output_path=out,
+        kicker="COSTCO MATH",
+    )
+    assert out.exists()
+    with Image.open(out) as im:
+        assert im.size == (1080, 1920)
+        assert im.format == "JPEG"
+
+
+def test_voice_and_music_selection_and_seo_description() -> None:
+    from pipeline.main import _demo_blueprint
+    from pipeline.script_generator import format_seo_description
+    from pipeline.tts_kokoro import select_ambient_bed, select_voice
+
+    pool = ["af_heart", "am_michael", "af_bella", "am_fenrir"]
+    assert select_voice("2026-12-01", pool, "af_heart") == select_voice("2026-12-01", pool, "af_heart")
+    chosen = {select_voice(f"2026-12-{d:02d}", pool, "af_heart") for d in range(1, 15)}
+    assert len(chosen) >= 3
+
+    assert select_ambient_bed("fintech_and_cards", "contrarian_myth") == "sfx/ambient_pulse.wav"
+    assert select_ambient_bed("consumer_economics", "shock_metric") == "sfx/ambient_warm.wav"
+
+    bp = _demo_blueprint()
+    topic = TopicCandidate(
+        slug="stripe-40ms",
+        title="Stripe 40ms",
+        source_name="US Business Case Bank",
+        source_url="https://stripe.com/guides/payment-fraud-radar",
+        summary="Stripe stops fraud cleanly.",
+    )
+    seo = format_seo_description(bp, topic)
+    assert "Source: US Business Case Bank" in seo
+    assert "#shorts" in seo.lower()
+
+
+def test_create_verified_blueprint_falls_back_to_alternate_topic(monkeypatch) -> None:
+    from pipeline.main import _demo_blueprint
+    from pipeline.models import CriticVerdict
+    from pipeline import script_generator as sg
+
+    c1 = TopicCandidate(
+        slug="topic-bad",
+        title="Bad Topic One For Testing",
+        source_name="Test",
+        source_url="https://example.com/1",
+        summary="Summary for bad topic one.",
+    )
+    c2 = TopicCandidate(
+        slug="topic-good",
+        title="Good Fallback Topic Two",
+        source_name="Test",
+        source_url="https://example.com/2",
+        summary="Summary for good fallback topic.",
+    )
+
+    rejected_log: list[str] = []
+    monkeypatch.setattr(sg, "genai", type("DummyGenAI", (), {"Client": lambda **kw: object()}))
+    monkeypatch.setattr(sg, "select_best_topic", lambda client, model, cands: cands[0])
+    monkeypatch.setattr(sg, "generate_blueprint", lambda *a, **kw: _demo_blueprint())
+
+    def fake_review(client, model, topic, bp):
+        if topic.slug == "topic-bad":
+            return CriticVerdict(
+                approved=False,
+                factual_score=4,
+                retention_score=4,
+                policy_safe=True,
+                reasons=["Weak grounding"],
+            )
+        return CriticVerdict(
+            approved=True,
+            factual_score=9,
+            retention_score=9,
+            policy_safe=True,
+            reasons=[],
+        )
+
+    monkeypatch.setattr(sg, "review_blueprint", fake_review)
+
+    picked, bp, verdict = sg.create_verified_blueprint(
+        api_key="dummy-key",
+        model="gemini-3.6-flash",
+        candidates=[c1, c2],
+        weights={},
+        max_attempts=2,
+        max_topic_fallbacks=2,
+        on_topic_rejected=lambda t, r: rejected_log.append(t.slug),
+    )
+    assert picked.slug == "topic-good"
+    assert verdict.approved is True
+    assert rejected_log == ["topic-bad"]
+
+
+def test_dry_run_pipeline_e2e_mocked(tmp_path, monkeypatch) -> None:
+    import sys
+    from types import SimpleNamespace
+    from pipeline import main as pm
+    from pipeline.models import CriticVerdict, RemotionProps, RenderedSceneProps
+
+    bp = pm._demo_blueprint()
+    topic = TopicCandidate(
+        slug="mock-topic",
+        title="How Mock Stripe Checks Cards",
+        source_name="Test",
+        source_url="https://example.com",
+        summary="Summary for mocked E2E dry run test.",
+    )
+
+    class FakeDB:
+        def __init__(self, url: str) -> None:
+            self.upserted = []
+
+        def ensure_schema(self, path) -> None:
+            pass
+
+        def get_video_by_run_id(self, run_id: str):
+            return None
+
+        def get_recent_topic_slugs_and_titles(self, limit: int = 300):
+            return []
+
+        def get_prompt_weights(self):
+            return {}
+
+        def insert_topic_if_new(self, cand, status="queued"):
+            return "00000000-0000-0000-0000-000000000001"
+
+        def upsert_video_run(self, **kwargs):
+            self.upserted.append(kwargs)
+            return "00000000-0000-0000-0000-000000000002"
+
+    sent_previews: list[dict] = []
+    fake_settings = SimpleNamespace(
+        root_dir=tmp_path,
+        remotion_dir=tmp_path / "remotion",
+        models_dir=tmp_path / "models",
+        assets_dir=tmp_path / "assets",
+        out_dir=tmp_path / "out",
+        database_url="postgresql://mock/mock",
+        gemini_api_key="dummy",
+        gemini_model="gemini-3.6-flash",
+        kokoro_model_path=tmp_path / "m.onnx",
+        kokoro_voices_path=tmp_path / "v.bin",
+        kokoro_voice="af_heart",
+        kokoro_voice_pool=["af_heart", "am_michael"],
+        kokoro_speed=1.05,
+        youtube_client_id="",
+        youtube_client_secret="",
+        youtube_refresh_token="",
+        youtube_privacy_status="scheduled",
+        youtube_publish_time_utc="17:30",
+        youtube_daily_quota_limit=4800,
+        telegram_bot_token="tok",
+        telegram_chat_id="123",
+        remotion_concurrency=2,
+        fps=30,
+        dry_run=True,
+    )
+    (tmp_path / "sql").mkdir(parents=True)
+    (tmp_path / "sql" / "001_init.sql").write_text("", encoding="utf-8")
+
+    monkeypatch.setattr(pm, "load_settings", lambda: fake_settings)
+    monkeypatch.setattr(pm, "ensure_audio_assets", lambda p: None)
+    monkeypatch.setattr(pm, "ensure_kokoro_models", lambda p: (tmp_path / "m.onnx", tmp_path / "v.bin"))
+    monkeypatch.setattr(pm, "NeonDB", FakeDB)
+    monkeypatch.setattr(pm, "fetch_candidate_topics", lambda: [topic])
+    monkeypatch.setattr(
+        pm,
+        "create_verified_blueprint",
+        lambda **kw: (topic, bp, CriticVerdict(approved=True, factual_score=9, retention_score=9, policy_safe=True, reasons=[])),
+    )
+    monkeypatch.setattr(
+        pm,
+        "synthesize_short_audio",
+        lambda **kw: RemotionProps(
+            runId=kw["run_id"],
+            fps=30,
+            totalDurationInFrames=900,
+            accentColor="#38BDF8",
+            seriesBadge="AMERICAN MARKUP",
+            musicFile="sfx/ambient_bed.wav",
+            scenes=[
+                RenderedSceneProps(
+                    scene_type="hook_split",
+                    durationInFrames=900,
+                    startFrame=0,
+                    audioFile="render_audio/scene_0.wav",
+                    sfx="whoosh",
+                    captions=[],
+                    data={},
+                )
+            ],
+        ),
+    )
+    monkeypatch.setattr(pm, "prepare_remotion_public", lambda **kw: tmp_path / "props.json")
+
+    def fake_render(**kw):
+        kw["output_mp4"].parent.mkdir(parents=True, exist_ok=True)
+        kw["output_mp4"].write_bytes(b"fake-mp4")
+        return kw["output_mp4"]
+
+    monkeypatch.setattr(pm, "render_short_mp4", fake_render)
+    monkeypatch.setattr(pm, "send_short_preview", lambda **kw: sent_previews.append(kw))
+    monkeypatch.setattr(sys, "argv", ["pipeline.main", "--dry-run", "--run-id=test-e2e-01"])
+
+    rc = pm.run_daily(pm.parse_args(["--dry-run", "--run-id=test-e2e-01"]))
+    assert rc == 0
+    assert (tmp_path / "out" / "test-e2e-01_thumb.jpg").exists()
+    assert len(sent_previews) == 1
+    assert sent_previews[0]["publish_status"] == "rendered"
+    assert sent_previews[0]["voice_id"] in {"af_heart", "am_michael"}
+
+
+def test_daily_quota_guard_blocks_upload_over_limit(tmp_path, monkeypatch) -> None:
+    from types import SimpleNamespace
+    from pipeline import main as pm
+    from pipeline.models import CriticVerdict, RemotionProps, RenderedSceneProps
+
+    bp = pm._demo_blueprint()
+    topic = TopicCandidate(
+        slug="quota-topic",
+        title="Quota Guard Test Topic Title",
+        source_name="Test",
+        source_url="https://example.com",
+        summary="Summary for quota limit guard test.",
+    )
+
+    class ExhaustedQuotaDB:
+        def __init__(self, url: str) -> None:
+            pass
+
+        def ensure_schema(self, path) -> None:
+            pass
+
+        def get_video_by_run_id(self, run_id: str):
+            return None
+
+        def get_recent_topic_slugs_and_titles(self, limit: int = 300):
+            return []
+
+        def get_prompt_weights(self):
+            return {}
+
+        def insert_topic_if_new(self, cand, status="queued"):
+            return "00000000-0000-0000-0000-000000000001"
+
+        def get_daily_quota_usage(self, usage_date):
+            return {"units_used": 4000, "uploads_count": 2}
+
+    fake_settings = SimpleNamespace(
+        root_dir=tmp_path,
+        remotion_dir=tmp_path / "remotion",
+        models_dir=tmp_path / "models",
+        assets_dir=tmp_path / "assets",
+        out_dir=tmp_path / "out",
+        database_url="postgresql://mock/mock",
+        gemini_api_key="dummy",
+        gemini_model="gemini-3.6-flash",
+        kokoro_model_path=tmp_path / "m.onnx",
+        kokoro_voices_path=tmp_path / "v.bin",
+        kokoro_voice="af_heart",
+        kokoro_voice_pool=["af_heart"],
+        kokoro_speed=1.05,
+        youtube_client_id="cid",
+        youtube_client_secret="csec",
+        youtube_refresh_token="rtok",
+        youtube_privacy_status="scheduled",
+        youtube_publish_time_utc="17:30",
+        youtube_daily_quota_limit=4800,
+        telegram_bot_token="",
+        telegram_chat_id="",
+        remotion_concurrency=2,
+        fps=30,
+        dry_run=False,
+    )
+    (tmp_path / "sql").mkdir(parents=True)
+    (tmp_path / "sql" / "001_init.sql").write_text("", encoding="utf-8")
+
+    monkeypatch.setattr(pm, "load_settings", lambda: fake_settings)
+    monkeypatch.setattr(pm, "ensure_audio_assets", lambda p: None)
+    monkeypatch.setattr(pm, "ensure_kokoro_models", lambda p: (tmp_path / "m.onnx", tmp_path / "v.bin"))
+    monkeypatch.setattr(pm, "NeonDB", ExhaustedQuotaDB)
+    monkeypatch.setattr(pm, "fetch_candidate_topics", lambda: [topic])
+    monkeypatch.setattr(
+        pm,
+        "create_verified_blueprint",
+        lambda **kw: (topic, bp, CriticVerdict(approved=True, factual_score=9, retention_score=9, policy_safe=True, reasons=[])),
+    )
+    monkeypatch.setattr(
+        pm,
+        "synthesize_short_audio",
+        lambda **kw: RemotionProps(
+            runId=kw["run_id"],
+            fps=30,
+            totalDurationInFrames=900,
+            accentColor="#38BDF8",
+            seriesBadge="AMERICAN MARKUP",
+            musicFile="sfx/ambient_bed.wav",
+            scenes=[
+                RenderedSceneProps(
+                    scene_type="hook_split",
+                    durationInFrames=900,
+                    startFrame=0,
+                    audioFile="render_audio/scene_0.wav",
+                    sfx="whoosh",
+                    captions=[],
+                    data={},
+                )
+            ],
+        ),
+    )
+    monkeypatch.setattr(pm, "prepare_remotion_public", lambda **kw: tmp_path / "props.json")
+    monkeypatch.setattr(pm, "render_short_mp4", lambda **kw: kw["output_mp4"])
+
+    with pytest.raises(RuntimeError, match="Daily YouTube quota guard triggered"):
+        pm.run_daily(pm.parse_args(["--run-id=test-quota-01"]))

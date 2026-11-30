@@ -20,6 +20,7 @@ def send_short_preview(
     source_url: str,
     publish_status: str = "rendered",
     publish_at: str | None = None,
+    voice_id: str = "af_heart",
 ) -> None:
     """Send rendered MP4 (<50 MB) and copy-ready metadata to Telegram."""
     if not bot_token or not chat_id:
@@ -41,7 +42,7 @@ def send_short_preview(
     caption = (
         f"American Markup Short Ready ({duration_seconds:.1f}s)\n"
         f"Title: {blueprint.title}\n"
-        f"Hook: {blueprint.hook_style} | Niche: {blueprint.sub_niche}\n"
+        f"Hook: {blueprint.hook_style} | Niche: {blueprint.sub_niche} | Voice: {voice_id}\n"
         f"{schedule_line}\n"
         f"Studio: {studio_link}"
     )[:1000]
@@ -80,3 +81,28 @@ def send_short_preview(
             json={"chat_id": chat_id, "text": details[:4000], "disable_web_page_preview": True},
         )
         msg_resp.raise_for_status()
+
+
+def send_weekly_summary(
+    *,
+    bot_token: str,
+    chat_id: str,
+    videos_synced: int,
+    weights_updated: int,
+    pruned_topics: int,
+    backup_filename: str,
+) -> None:
+    """Send weekly analytics sync & Neon maintenance digest to Telegram."""
+    if not bot_token or not chat_id:
+        return
+    base_url = f"https://api.telegram.org/bot{bot_token}"
+    text = (
+        "American Markup Weekly Maintenance\n"
+        f"- YouTube videos synced: {videos_synced}\n"
+        f"- Prompt weights updated: {weights_updated}\n"
+        f"- Stale rejected topics pruned: {pruned_topics}\n"
+        f"- Backup exported: {backup_filename}"
+    )
+    with httpx.Client(timeout=30.0) as client:
+        resp = client.post(f"{base_url}/sendMessage", json={"chat_id": chat_id, "text": text})
+        resp.raise_for_status()

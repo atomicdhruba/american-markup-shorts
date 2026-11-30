@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Optional, TypeVar
+from typing import Any, Callable, Optional, TypeVar
 
 from google import genai
 from google.genai import types
@@ -90,6 +90,37 @@ class LoopCloserPayload(BaseModel):
     loop_prompt: str
 
 
+class ComparisonRowPayload(BaseModel):
+    feature: str
+    left_value: str
+    right_value: str
+    winner: str
+
+
+class ComparisonTablePayload(BaseModel):
+    table_title: str
+    left_header: str
+    right_header: str
+    rows: list[ComparisonRowPayload]
+
+
+class TimelineEventPayload(BaseModel):
+    year: str
+    event: str
+    detail: str
+
+
+class TimelineStackPayload(BaseModel):
+    timeline_title: str
+    events: list[TimelineEventPayload]
+
+
+class QuoteHighlightPayload(BaseModel):
+    quote: str
+    attribution: str
+    context: str
+
+
 class GeminiSceneDTO(BaseModel):
     scene_type: str
     narration: str
@@ -100,6 +131,9 @@ class GeminiSceneDTO(BaseModel):
     flow_diagram: Optional[FlowDiagramPayload] = None
     callout_card: Optional[CalloutCardPayload] = None
     loop_closer: Optional[LoopCloserPayload] = None
+    comparison_table: Optional[ComparisonTablePayload] = None
+    timeline_stack: Optional[TimelineStackPayload] = None
+    quote_highlight: Optional[QuoteHighlightPayload] = None
 
 
 class GeminiBlueprintDTO(BaseModel):
@@ -279,7 +313,14 @@ FIELD ENUM & LENGTH CONTRACT:
 - `title`: 12-60 chars; `description`: 40-500 chars ending with `#shorts` + 3 hashtags and `{topic.source_name}`; `tags`: 5-8 items; `pinned_comment`: 10-150 chars.
 - `scenes`: 5 to 6 scenes total. Each scene sets `scene_type`, `narration`, `sfx` ("whoosh" | "pop" | "tick"), and ONLY the matching payload object for its `scene_type`:
   * Scene 0 MUST have `scene_type="hook_split"` with `hook_split` populated (`kicker` <=28 chars, `headline` <=54 chars, `left_label`/`right_label` <=22 chars, `left_value`/`right_value` <=18 chars).
-  * Middle scenes (3-4 scenes) MUST use at least 2 distinct types from `"stat_counter"`, `"bar_chart"` (2-4 bars, `label` <=18 chars, `display_value` <=14 chars), `"flow_diagram"` (exactly 3 steps, `title` <=22 chars, `detail` <=42 chars), and `"callout_card"` (`badge` <=26 chars, `headline` <=54 chars, `highlight_phrase` <=42 chars, `subtext` <=80 chars).
+  * Middle scenes (3-4 scenes) MUST use at least 2 distinct types from:
+    - `"stat_counter"` (`eyebrow` <=30, `number_prefix` <=4, `target_number`, `number_suffix` <=8, `decimals` 0-2, `caption` <=70)
+    - `"bar_chart"` (`chart_title` <=44, 2-4 `bars` with `label` <=18, `value` > 0, `display_value` <=14, `highlight` bool; `footnote` <=48)
+    - `"flow_diagram"` (`diagram_title` <=44, exactly 3 `steps` with `title` <=22, `detail` <=42)
+    - `"callout_card"` (`badge` <=26, `headline` <=54, `highlight_phrase` <=42, `subtext` <=80)
+    - `"comparison_table"` (`table_title` <=44, `left_header` <=18, `right_header` <=18, 2-4 `rows` with `feature` <=22, `left_value` <=14, `right_value` <=14, `winner`: "left"|"right"|"tie")
+    - `"timeline_stack"` (`timeline_title` <=44, 3-5 `events` with `year` <=12, `event` <=36, `detail` <=48)
+    - `"quote_highlight"` (`quote` <=120, `attribution` <=36, `context` <=80) — only quote real documented figures or verified facts from the source.
   * Final scene MUST have `scene_type="loop_closer"` with `loop_closer` populated (`takeaway_label` <=28 chars, `payoff_headline` <=56 chars, `loop_prompt` <=46 chars) whose spoken ending connects seamlessly into Scene 0's first phrase.
 
 STRICT VIRAL & POLICY RULES:
@@ -344,27 +385,27 @@ def review_blueprint(
     return verdict
 
 
-def create_verified_blueprint(
-    api_key: str,
-    model: str,
-    candidates: list[TopicCandidate],
-    weights: dict[str, dict[str, float]],
-    max_attempts: int = 3,
-) -> tuple[TopicCandidate, ShortBlueprint, CriticVerdict]:
-    """Select best topic, generate blueprint, and pass Critic QA."""
-    if not api_key:
-        raise ValueError("GEMINI_API_KEY is not configured")
-
-    # Single-attempt HTTP per model so our fallback chain skips 503/429 spikes immediately
-    client = genai.Client(
-        api_key=api_key,
-        http_options=types.HttpOptions(
-            timeout=45_000,
-            retry_options=types.HttpRetryOptions(attempts=1),
-        ),
+def format_seo_description(blueprint: ShortBlueprint, topic: TopicCandidate) -> str:
+    """Wrap model summary into a clean structured YouTube Shorts SEO description."""
+    body = re.sub(r"\s+", " ", blueprint.description).strip()
+    if "#shorts" not in body.lower():
+        body = f"{body} #shorts"
+    formatted = (
+        f"{body}\n\n"
+        f"Source: {topic.source_name} ({topic.source_url})\n"
+        "Follow American Markup for daily 40-second breakdowns on US business, pricing & fintech."
     )
-    topic = select_best_topic(client, model, candidates)
+    return formatted[:1450]
 
+
+def _draft_and_review_topic(
+    *,
+    client: genai.Client,
+    model: str,
+    topic: TopicCandidate,
+    weights: dict[str, dict[str, float]],
+    max_attempts: int,
+) -> tuple[ShortBlueprint | None, CriticVerdict | None, Exception | None]:
     feedback: list[str] | None = None
     last_blueprint: ShortBlueprint | None = None
     last_verdict: CriticVerdict | None = None
@@ -382,10 +423,69 @@ def create_verified_blueprint(
         last_blueprint = blueprint
         last_verdict = verdict
         if verdict.approved:
-            return topic, blueprint, verdict
+            blueprint.description = format_seo_description(blueprint, topic)
+            return blueprint, verdict, None
         feedback = verdict.reasons or ["Improve hook urgency and factual precision."]
 
+    return last_blueprint, last_verdict, last_error
+
+
+def create_verified_blueprint(
+    api_key: str,
+    model: str,
+    candidates: list[TopicCandidate],
+    weights: dict[str, dict[str, float]],
+    max_attempts: int = 3,
+    max_topic_fallbacks: int = 2,
+    on_topic_rejected: Callable[[TopicCandidate, list[str]], None] | None = None,
+) -> tuple[TopicCandidate, ShortBlueprint, CriticVerdict]:
+    """Select best topic, generate blueprint, and pass Critic QA with topic fallback."""
+    if not api_key:
+        raise ValueError("GEMINI_API_KEY is not configured")
+
+    # Single-attempt HTTP per model so our fallback chain skips 503/429 spikes immediately
+    client = genai.Client(
+        api_key=api_key,
+        http_options=types.HttpOptions(
+            timeout=45_000,
+            retry_options=types.HttpRetryOptions(attempts=1),
+        ),
+    )
+    primary = select_best_topic(client, model, candidates)
+    ordered_topics = [primary] + [c for c in candidates if c.slug != primary.slug]
+    topic_pool = ordered_topics[: max(1, max_topic_fallbacks)]
+
+    last_topic = primary
+    last_blueprint: ShortBlueprint | None = None
+    last_verdict: CriticVerdict | None = None
+    last_error: Exception | None = None
+
+    for idx, topic in enumerate(topic_pool):
+        bp, verdict, err = _draft_and_review_topic(
+            client=client,
+            model=model,
+            topic=topic,
+            weights=weights,
+            max_attempts=max_attempts,
+        )
+        last_topic = topic
+        if bp is not None:
+            last_blueprint = bp
+        if verdict is not None:
+            last_verdict = verdict
+        if err is not None:
+            last_error = err
+
+        if bp is not None and verdict is not None and verdict.approved:
+            return topic, bp, verdict
+
+        reasons = (verdict.reasons if verdict else None) or ([str(err)] if err else ["QA rejected"])
+        if on_topic_rejected is not None:
+            on_topic_rejected(topic, reasons)
+        if idx + 1 < len(topic_pool):
+            print(f"[script] Topic '{topic.slug}' failed QA; retrying fallback topic '{topic_pool[idx + 1].slug}'...")
+
     if last_blueprint is not None and last_verdict is not None:
-        return topic, last_blueprint, last_verdict
+        return last_topic, last_blueprint, last_verdict
     assert last_error is not None
     raise last_error

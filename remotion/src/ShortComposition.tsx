@@ -7,10 +7,13 @@ import { ProgressBar } from "./components/ProgressBar";
 import { SafeCaptions } from "./components/SafeCaptions";
 import { BarChartScene } from "./scenes/BarChartScene";
 import { CalloutCardScene } from "./scenes/CalloutCardScene";
+import { ComparisonTableScene } from "./scenes/ComparisonTableScene";
 import { FlowDiagramScene } from "./scenes/FlowDiagramScene";
 import { HookSplitScene } from "./scenes/HookSplitScene";
 import { LoopCloserScene } from "./scenes/LoopCloserScene";
+import { QuoteHighlightScene } from "./scenes/QuoteHighlightScene";
 import { StatCounterScene } from "./scenes/StatCounterScene";
+import { TimelineStackScene } from "./scenes/TimelineStackScene";
 import type { RenderedScene, ShortProps } from "./schema";
 
 const { fontFamily } = loadFont("normal", {
@@ -35,6 +38,12 @@ const SceneBody: React.FC<{
       return <CalloutCardScene data={scene.data} accentColor={accentColor} />;
     case "loop_closer":
       return <LoopCloserScene data={scene.data} accentColor={accentColor} />;
+    case "comparison_table":
+      return <ComparisonTableScene data={scene.data} accentColor={accentColor} />;
+    case "timeline_stack":
+      return <TimelineStackScene data={scene.data} accentColor={accentColor} />;
+    case "quote_highlight":
+      return <QuoteHighlightScene data={scene.data} accentColor={accentColor} />;
     default:
       return null;
   }

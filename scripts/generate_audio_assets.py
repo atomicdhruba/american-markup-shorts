@@ -45,22 +45,43 @@ def make_tick(out_path: Path) -> None:
     sf.write(str(out_path), _stereo(wave), SR)
 
 
-def make_ambient_bed(out_path: Path) -> None:
+def _write_ambient_pad(
+    out_path: Path,
+    *,
+    freqs: tuple[float, float, float],
+    pulse_hz: float,
+    gain: float = 0.055,
+) -> None:
     dur = 12.0
     t = np.linspace(0, dur, int(SR * dur), endpoint=False)
-    # Warm low-volume tech pad (C2 + G2 + D3 soft sine harmonics)
     pad = (
-        0.45 * np.sin(2 * np.pi * 65.41 * t)
-        + 0.28 * np.sin(2 * np.pi * 98.00 * t)
-        + 0.16 * np.sin(2 * np.pi * 146.83 * t)
+        0.45 * np.sin(2 * np.pi * freqs[0] * t)
+        + 0.28 * np.sin(2 * np.pi * freqs[1] * t)
+        + 0.16 * np.sin(2 * np.pi * freqs[2] * t)
     )
-    pulse = 0.7 + 0.3 * np.sin(2 * np.pi * 0.5 * t)
+    pulse = 0.7 + 0.3 * np.sin(2 * np.pi * pulse_hz * t)
     fade = np.ones_like(t)
     fade_len = int(0.15 * SR)
     fade[:fade_len] = np.linspace(0, 1, fade_len)
     fade[-fade_len:] = np.linspace(1, 0, fade_len)
-    wave = pad * pulse * fade * 0.055
+    wave = pad * pulse * fade * gain
     sf.write(str(out_path), _stereo(wave), SR)
+
+
+def make_ambient_bed(out_path: Path) -> None:
+    _write_ambient_pad(out_path, freqs=(65.41, 98.00, 146.83), pulse_hz=0.5)
+
+
+def make_ambient_warm(out_path: Path) -> None:
+    _write_ambient_pad(out_path, freqs=(73.42, 110.00, 164.81), pulse_hz=0.42)
+
+
+def make_ambient_pulse(out_path: Path) -> None:
+    _write_ambient_pad(out_path, freqs=(82.41, 123.47, 185.00), pulse_hz=0.85, gain=0.05)
+
+
+def make_ambient_deep(out_path: Path) -> None:
+    _write_ambient_pad(out_path, freqs=(55.00, 82.41, 130.81), pulse_hz=0.33, gain=0.06)
 
 
 def ensure_audio_assets(sfx_dir: Path) -> None:
@@ -71,6 +92,9 @@ def ensure_audio_assets(sfx_dir: Path) -> None:
         "pop.wav": make_pop,
         "tick.wav": make_tick,
         "ambient_bed.wav": make_ambient_bed,
+        "ambient_warm.wav": make_ambient_warm,
+        "ambient_pulse.wav": make_ambient_pulse,
+        "ambient_deep.wav": make_ambient_deep,
     }
     for filename, fn in builders.items():
         target = sfx_dir / filename

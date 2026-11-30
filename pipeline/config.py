@@ -36,9 +36,12 @@ class Settings:
     youtube_refresh_token: str
     youtube_privacy_status: str
     youtube_publish_time_utc: str
+    youtube_daily_quota_limit: int
 
     telegram_bot_token: str
     telegram_chat_id: str
+
+    kokoro_voice_pool: list[str]
 
     remotion_concurrency: int
     fps: int
@@ -76,8 +79,16 @@ def load_settings() -> Settings:
         youtube_refresh_token=os.getenv("YOUTUBE_REFRESH_TOKEN", "").strip(),
         youtube_privacy_status=privacy,
         youtube_publish_time_utc=os.getenv("YOUTUBE_PUBLISH_TIME_UTC", "17:30").strip(),
+        youtube_daily_quota_limit=max(1600, int(os.getenv("YOUTUBE_DAILY_QUOTA_LIMIT", "4800"))),
         telegram_bot_token=os.getenv("TELEGRAM_BOT_TOKEN", "").strip(),
         telegram_chat_id=os.getenv("TELEGRAM_CHAT_ID", "").strip(),
+        kokoro_voice_pool=[
+            v.strip()
+            for v in os.getenv(
+                "KOKORO_VOICE_POOL", "af_heart,am_michael,af_bella,am_fenrir"
+            ).split(",")
+            if v.strip()
+        ],
         remotion_concurrency=max(1, int(os.getenv("REMOTION_CONCURRENCY", "2"))),
         fps=30,
         dry_run=os.getenv("DRY_RUN", "false").strip().lower() in {"1", "true", "yes"},

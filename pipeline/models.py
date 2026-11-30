@@ -118,6 +118,56 @@ class LoopCloserScene(BaseModel):
     sfx: Literal["whoosh", "pop", "tick"] = "whoosh"
 
 
+class ComparisonRow(BaseModel):
+    """Single row in a ComparisonTableScene."""
+
+    feature: str = Field(..., max_length=22)
+    left_value: str = Field(..., max_length=14)
+    right_value: str = Field(..., max_length=14)
+    winner: Literal["left", "right", "tie"] = "tie"
+
+
+class ComparisonTableScene(BaseModel):
+    """Side-by-side feature comparison table (e.g., Free vs Premium)."""
+
+    scene_type: Literal["comparison_table"] = "comparison_table"
+    table_title: str = Field(..., max_length=44)
+    left_header: str = Field(..., max_length=18)
+    right_header: str = Field(..., max_length=18)
+    rows: list[ComparisonRow] = Field(..., min_length=2, max_length=4)
+    narration: str = Field(..., min_length=15, max_length=260)
+    sfx: Literal["whoosh", "pop", "tick"] = "tick"
+
+
+class TimelineEvent(BaseModel):
+    """Single event in a TimelineStackScene."""
+
+    year: str = Field(..., max_length=12)
+    event: str = Field(..., max_length=36)
+    detail: str = Field(..., max_length=48)
+
+
+class TimelineStackScene(BaseModel):
+    """Vertical timeline of key events or milestones."""
+
+    scene_type: Literal["timeline_stack"] = "timeline_stack"
+    timeline_title: str = Field(..., max_length=44)
+    events: list[TimelineEvent] = Field(..., min_length=3, max_length=5)
+    narration: str = Field(..., min_length=15, max_length=280)
+    sfx: Literal["whoosh", "pop", "tick"] = "tick"
+
+
+class QuoteHighlightScene(BaseModel):
+    """Large attributed quote with context."""
+
+    scene_type: Literal["quote_highlight"] = "quote_highlight"
+    quote: str = Field(..., max_length=120)
+    attribution: str = Field(..., max_length=36)
+    context: str = Field(default="", max_length=80)
+    narration: str = Field(..., min_length=15, max_length=260)
+    sfx: Literal["whoosh", "pop", "tick"] = "pop"
+
+
 SceneInput = Annotated[
     Union[
         HookSplitScene,
@@ -126,6 +176,9 @@ SceneInput = Annotated[
         FlowDiagramScene,
         CalloutCardScene,
         LoopCloserScene,
+        ComparisonTableScene,
+        TimelineStackScene,
+        QuoteHighlightScene,
     ],
     Field(discriminator="scene_type"),
 ]
@@ -138,7 +191,7 @@ class ShortBlueprint(BaseModel):
     sub_niche: SubNiche
     accent_color: str = Field(..., pattern=r"^#[0-9A-Fa-f]{6}$")
     title: str = Field(..., min_length=12, max_length=65)
-    description: str = Field(..., min_length=30, max_length=600)
+    description: str = Field(..., min_length=30, max_length=1500)
     tags: list[str] = Field(..., min_length=5, max_length=10)
     pinned_comment: str = Field(..., min_length=10, max_length=180)
     synthetic_media_disclosure: bool = True

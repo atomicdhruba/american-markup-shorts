@@ -17,9 +17,16 @@ from .discovery import fetch_candidate_topics, is_similar_to_recent
 from .models import RemotionProps, ShortBlueprint
 from .renderer import prepare_remotion_public, render_short_mp4
 from .script_generator import create_verified_blueprint
-from .telegram_notifier import send_short_preview
-from .tts_kokoro import synthesize_short_audio
-from .youtube_client import build_credentials, fetch_video_analytics, upload_short
+from .telegram_notifier import send_short_preview, send_weekly_summary
+from .thumbnail import generate_thumbnail
+from .tts_kokoro import select_voice, synthesize_short_audio
+from .youtube_client import (
+    build_credentials,
+    fetch_video_analytics,
+    post_top_comment,
+    set_thumbnail,
+    upload_short,
+)
 
 
 def _demo_blueprint() -> ShortBlueprint:
@@ -105,15 +112,17 @@ def run_daily(args: argparse.Namespace) -> int:
     if audio_dir.exists():
         shutil.rmtree(audio_dir)
 
+    selected_voice = select_voice(run_id, settings.kokoro_voice_pool, settings.kokoro_voice)
+
     if args.demo_render:
-        print(f"[main] Running offline --demo-render for run_id={run_id}")
+        print(f"[main] Running offline --demo-render for run_id={run_id} voice={selected_voice}")
         blueprint = _demo_blueprint()
         props: RemotionProps = synthesize_short_audio(
             run_id=run_id,
             blueprint=blueprint,
             model_path=model_path,
             voices_path=voices_path,
-            voice_id=settings.kokoro_voice,
+            voice_id=selected_voice,
             speed=settings.kokoro_speed,
             fps=settings.fps,
             audio_out_dir=audio_dir,
@@ -147,12 +156,18 @@ def run_daily(args: argparse.Namespace) -> int:
     if not fresh_candidates:
         raise RuntimeError("No novel candidate topics available after 180-day deduplication")
 
+    def _record_rejected_topic(cand, reasons: list[str]) -> None:
+        tid = db.insert_topic_if_new(cand, status="rejected")
+        if tid:
+            db.mark_topic_status(tid, "rejected", reason="; ".join(reasons)[:500])
+
     weights = db.get_prompt_weights()
     topic, blueprint, verdict = create_verified_blueprint(
         api_key=settings.gemini_api_key,
         model=settings.gemini_model,
         candidates=fresh_candidates,
         weights=weights,
+        on_topic_rejected=_record_rejected_topic,
     )
     topic_id = db.insert_topic_if_new(topic, status="used" if verdict.approved else "rejected")
     if not verdict.approved:
@@ -166,7 +181,7 @@ def run_daily(args: argparse.Namespace) -> int:
         blueprint=blueprint,
         model_path=model_path,
         voices_path=voices_path,
-        voice_id=settings.kokoro_voice,
+        voice_id=selected_voice,
         speed=settings.kokoro_speed,
         fps=settings.fps,
         audio_out_dir=audio_dir,
@@ -185,10 +200,26 @@ def run_daily(args: argparse.Namespace) -> int:
         concurrency=settings.remotion_concurrency,
     )
 
+    kicker_text = getattr(blueprint.scenes[0], "kicker", "AMERICAN MARKUP")
+    out_thumb = settings.out_dir / f"{run_id}_thumb.jpg"
+    generate_thumbnail(
+        title=blueprint.title,
+        accent_color=blueprint.accent_color,
+        output_path=out_thumb,
+        kicker=kicker_text,
+    )
+
     youtube_video_id: str | None = None
     publish_at: str | None = None
     publish_status = "rendered"
     if not (args.dry_run or settings.dry_run):
+        today_utc = datetime.now(timezone.utc).date()
+        quota = db.get_daily_quota_usage(today_utc)
+        if quota["units_used"] + 1600 > settings.youtube_daily_quota_limit:
+            raise RuntimeError(
+                f"Daily YouTube quota guard triggered ({quota['units_used']} + 1600 > {settings.youtube_daily_quota_limit})"
+            )
+
         creds = build_credentials(
             settings.youtube_client_id,
             settings.youtube_client_secret,
@@ -201,6 +232,18 @@ def run_daily(args: argparse.Namespace) -> int:
             privacy_status=settings.youtube_privacy_status,
             publish_time_utc=settings.youtube_publish_time_utc,
         )
+        db.record_quota_usage(today_utc, 1600, is_upload=True)
+
+        if set_thumbnail(creds=creds, video_id=youtube_video_id, image_path=out_thumb):
+            db.record_quota_usage(today_utc, 50)
+        if settings.youtube_privacy_status in {"public", "unlisted"}:
+            if post_top_comment(
+                creds=creds,
+                video_id=youtube_video_id,
+                comment_text=blueprint.pinned_comment,
+            ):
+                db.record_quota_usage(today_utc, 50)
+
         if publish_at:
             publish_status = "scheduled"
         elif settings.youtube_privacy_status == "public":
@@ -213,7 +256,7 @@ def run_daily(args: argparse.Namespace) -> int:
         topic_id=topic_id,
         blueprint=blueprint,
         scene_props=props.model_dump(),
-        voice_id=settings.kokoro_voice,
+        voice_id=selected_voice,
         duration_seconds=duration_seconds,
         publish_status=publish_status,
         youtube_video_id=youtube_video_id,
@@ -230,6 +273,7 @@ def run_daily(args: argparse.Namespace) -> int:
         source_url=topic.source_url,
         publish_status=publish_status,
         publish_at=publish_at,
+        voice_id=selected_voice,
     )
     print(f"[main] Completed run_id={run_id} status={publish_status}")
     return 0
@@ -243,6 +287,8 @@ def run_weekly_maintenance() -> int:
 
     videos = db.get_uploaded_videos_for_analytics(days=30)
     yt_to_uuid = {v["youtube_video_id"]: v["id"] for v in videos if v.get("youtube_video_id")}
+    videos_synced = 0
+    weights_updated = 0
     if yt_to_uuid and settings.youtube_refresh_token:
         creds = build_credentials(
             settings.youtube_client_id,
@@ -250,6 +296,7 @@ def run_weekly_maintenance() -> int:
             settings.youtube_refresh_token,
         )
         metrics_map = fetch_video_analytics(creds=creds, youtube_video_ids=list(yt_to_uuid.keys()))
+        videos_synced = len(metrics_map)
         today = date.today()
         for yt_id, metrics in metrics_map.items():
             db.upsert_analytics_snapshot(
@@ -258,7 +305,8 @@ def run_weekly_maintenance() -> int:
                 metrics=metrics,
             )
         updated = db.recompute_prompt_weights()
-        print(f"[analytics] Updated {len(updated)} prompt weight rows.")
+        weights_updated = len(updated)
+        print(f"[analytics] Updated {weights_updated} prompt weight rows.")
 
     pruned = db.prune_stale_rejected_topics(days=90)
     if pruned:
@@ -267,6 +315,14 @@ def run_weekly_maintenance() -> int:
     backup_name = f"neon_backup_{datetime.now(timezone.utc).strftime('%Y-%m-%d')}.json"
     backup_path = db.export_backup(settings.root_dir / "backups" / backup_name)
     print(f"[backup] Exported Neon snapshot -> {backup_path}")
+    send_weekly_summary(
+        bot_token=settings.telegram_bot_token,
+        chat_id=settings.telegram_chat_id,
+        videos_synced=videos_synced,
+        weights_updated=weights_updated,
+        pruned_topics=pruned,
+        backup_filename=backup_path.name,
+    )
     return 0
 
 
