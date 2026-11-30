@@ -1,0 +1,44 @@
+import { z } from "zod";
+
+export const CaptionWordSchema = z.object({
+  text: z.string(),
+  startMs: z.number(),
+  endMs: z.number(),
+  timestampMs: z.number().nullable(),
+  confidence: z.number().nullable(),
+});
+
+export type CaptionWord = z.infer<typeof CaptionWordSchema>;
+
+export const RenderedSceneSchema = z.object({
+  scene_type: z.enum([
+    "hook_split",
+    "stat_counter",
+    "bar_chart",
+    "flow_diagram",
+    "callout_card",
+    "loop_closer",
+  ]),
+  durationInFrames: z.number().int().positive(),
+  startFrame: z.number().int().nonnegative(),
+  audioFile: z.string(),
+  sfx: z.enum(["whoosh", "pop", "tick"]),
+  captions: z.array(CaptionWordSchema),
+  data: z.record(z.string(), z.unknown()),
+});
+
+export type RenderedScene = z.infer<typeof RenderedSceneSchema>;
+
+export const ShortPropsSchema = z.object({
+  runId: z.string(),
+  fps: z.number().int().positive(),
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  totalDurationInFrames: z.number().int().positive(),
+  accentColor: z.string(),
+  seriesBadge: z.string(),
+  musicFile: z.string(),
+  scenes: z.array(RenderedSceneSchema).min(1),
+});
+
+export type ShortProps = z.infer<typeof ShortPropsSchema>;

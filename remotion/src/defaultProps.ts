@@ -1,0 +1,82 @@
+import type { ShortProps } from "./schema";
+
+export const DEFAULT_SHORT_PROPS: ShortProps = {
+  runId: "preview-default",
+  fps: 30,
+  width: 1080,
+  height: 1920,
+  totalDurationInFrames: 450,
+  accentColor: "#38BDF8",
+  seriesBadge: "AMERICAN MARKUP",
+  musicFile: "sfx/ambient_bed.wav",
+  scenes: [
+    {
+      scene_type: "hook_split",
+      durationInFrames: 120,
+      startFrame: 0,
+      audioFile: "",
+      sfx: "whoosh",
+      captions: [
+        { text: "Your", startMs: 0, endMs: 350, timestampMs: 175, confidence: 1 },
+        { text: " card", startMs: 350, endMs: 700, timestampMs: 525, confidence: 1 },
+        { text: " is", startMs: 700, endMs: 950, timestampMs: 825, confidence: 1 },
+        { text: " checked", startMs: 950, endMs: 1400, timestampMs: 1175, confidence: 1 },
+        { text: " in", startMs: 1400, endMs: 1650, timestampMs: 1525, confidence: 1 },
+        { text: " 40ms.", startMs: 1650, endMs: 2200, timestampMs: 1925, confidence: 1 },
+      ],
+      data: {
+        kicker: "40MS FRAUD CHECK",
+        headline: "Why Your Card Never Fails Slowly",
+        left_label: "Human Review",
+        left_value: "12 Min",
+        right_label: "AI Model",
+        right_value: "40 ms",
+      },
+    },
+    {
+      scene_type: "stat_counter",
+      durationInFrames: 110,
+      startFrame: 120,
+      audioFile: "",
+      sfx: "pop",
+      captions: [],
+      data: {
+        eyebrow: "DECISION BUDGET",
+        number_prefix: "",
+        target_number: 40,
+        number_suffix: " ms",
+        decimals: 0,
+        caption: "Total evaluation budget before checkout feels slow",
+      },
+    },
+    {
+      scene_type: "flow_diagram",
+      durationInFrames: 120,
+      startFrame: 230,
+      audioFile: "",
+      sfx: "whoosh",
+      captions: [],
+      data: {
+        diagram_title: "REAL-TIME RISK PIPELINE",
+        steps: [
+          { title: "1. Collect Signals", detail: "Device, IP, velocity, BIN" },
+          { title: "2. Score Models", detail: "Gradient trees + embeddings" },
+          { title: "3. Instant Verdict", detail: "Approve or block under 40ms" },
+        ],
+      },
+    },
+    {
+      scene_type: "loop_closer",
+      durationInFrames: 100,
+      startFrame: 350,
+      audioFile: "",
+      sfx: "whoosh",
+      captions: [],
+      data: {
+        takeaway_label: "NETWORK EFFECT",
+        payoff_headline: "Every Swipe Trains Tomorrow's Defense",
+        loop_prompt: "And that's why ->",
+      },
+    },
+  ],
+};
