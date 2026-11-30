@@ -1,0 +1,36 @@
+# Secrets & Environment
+.env
+.env.*
+!.env.example
+client_secret.json
+token.json
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Models & generated media artifacts
+models/
+out/
+remotion/out/
+remotion/public/render_audio/
+remotion/public/props.json
+*.mp4
+*.wav
+*.mp3
+*.onnx
+*.bin
+
+# Node / Remotion
+remotion/node_modules/
+remotion/.remotion/
+remotion/build/
+node_modules/
+
+# Backups & logs
+backups/
+*.log
+.neon

@@ -1,0 +1,82 @@
+"""Configuration loader and validated constants for the Shorts pipeline."""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT_DIR / ".env")
+
+
+@dataclass(frozen=True)
+class Settings:
+    """Immutable runtime settings loaded from environment variables."""
+
+    root_dir: Path
+    remotion_dir: Path
+    models_dir: Path
+    assets_dir: Path
+    out_dir: Path
+
+    database_url: str
+    gemini_api_key: str
+    gemini_model: str
+
+    kokoro_model_path: Path
+    kokoro_voices_path: Path
+    kokoro_voice: str
+    kokoro_speed: float
+
+    youtube_client_id: str
+    youtube_client_secret: str
+    youtube_refresh_token: str
+    youtube_privacy_status: str
+
+    telegram_bot_token: str
+    telegram_chat_id: str
+
+    remotion_concurrency: int
+    fps: int
+    dry_run: bool
+
+
+def load_settings() -> Settings:
+    """Load pipeline settings from environment variables with safe defaults."""
+    kokoro_model = Path(os.getenv("KOKORO_MODEL_PATH", "models/kokoro-v1.0.onnx"))
+    kokoro_voices = Path(os.getenv("KOKORO_VOICES_PATH", "models/voices-v1.0.bin"))
+    if not kokoro_model.is_absolute():
+        kokoro_model = ROOT_DIR / kokoro_model
+    if not kokoro_voices.is_absolute():
+        kokoro_voices = ROOT_DIR / kokoro_voices
+
+    privacy = os.getenv("YOUTUBE_PRIVACY_STATUS", "private").strip().lower()
+    if privacy not in {"private", "unlisted", "public"}:
+        privacy = "private"
+
+    return Settings(
+        root_dir=ROOT_DIR,
+        remotion_dir=ROOT_DIR / "remotion",
+        models_dir=ROOT_DIR / "models",
+        assets_dir=ROOT_DIR / "assets",
+        out_dir=ROOT_DIR / "out",
+        database_url=os.getenv("DATABASE_URL", "").strip(),
+        gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
+        gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.6-flash").strip(),
+        kokoro_model_path=kokoro_model,
+        kokoro_voices_path=kokoro_voices,
+        kokoro_voice=os.getenv("KOKORO_VOICE", "af_heart").strip(),
+        kokoro_speed=float(os.getenv("KOKORO_SPEED", "1.05")),
+        youtube_client_id=os.getenv("YOUTUBE_CLIENT_ID", "").strip(),
+        youtube_client_secret=os.getenv("YOUTUBE_CLIENT_SECRET", "").strip(),
+        youtube_refresh_token=os.getenv("YOUTUBE_REFRESH_TOKEN", "").strip(),
+        youtube_privacy_status=privacy,
+        telegram_bot_token=os.getenv("TELEGRAM_BOT_TOKEN", "").strip(),
+        telegram_chat_id=os.getenv("TELEGRAM_CHAT_ID", "").strip(),
+        remotion_concurrency=max(1, int(os.getenv("REMOTION_CONCURRENCY", "2"))),
+        fps=30,
+        dry_run=os.getenv("DRY_RUN", "false").strip().lower() in {"1", "true", "yes"},
+    )

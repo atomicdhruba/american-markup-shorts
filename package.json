@@ -1,0 +1,12 @@
+{
+  "name": "c1-us-shorts",
+  "private": true,
+  "scripts": {
+    "build": "npm --prefix remotion run build && npm --prefix remotion run lint",
+    "dev": "npm --prefix remotion run dev"
+  },
+  "dependencies": {
+    "@neon/config": "^1.14.8",
+    "@neon/env": "^2.1.11"
+  }
+}

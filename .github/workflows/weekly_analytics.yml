@@ -1,0 +1,41 @@
+name: Weekly Analytics & Neon Backup
+
+on:
+  schedule:
+    # Every Sunday at 15:00 UTC
+    - cron: "0 15 * * 0"
+  workflow_dispatch:
+
+jobs:
+  sync-and-backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: pipeline/requirements.txt
+
+      - name: Install Python dependencies
+        run: python -m pip install --upgrade pip && pip install -r pipeline/requirements.txt
+
+      - name: Run weekly analytics sync & Neon JSON backup
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+        run: python -m pipeline.main --weekly
+
+      - name: Archive Neon backup JSON (90-day retention)
+        uses: actions/upload-artifact@v4
+        with:
+          name: neon-backup-${{ github.run_id }}
+          path: backups/*.json
+          retention-days: 90
