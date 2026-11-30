@@ -42,11 +42,15 @@ CREATE TABLE IF NOT EXISTS videos (
     youtube_video_id     TEXT,
     youtube_privacy      TEXT NOT NULL DEFAULT 'private',
     publish_status       TEXT NOT NULL DEFAULT 'pending'
-                         CHECK (publish_status IN ('pending', 'rendered', 'uploaded_private', 'published', 'failed')),
+                         CHECK (publish_status IN ('pending', 'rendered', 'uploaded_private', 'scheduled', 'published', 'failed')),
     error_message        TEXT,
     created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at           TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE videos DROP CONSTRAINT IF EXISTS videos_publish_status_check;
+ALTER TABLE videos ADD CONSTRAINT videos_publish_status_check
+    CHECK (publish_status IN ('pending', 'rendered', 'uploaded_private', 'scheduled', 'published', 'failed'));
 
 CREATE INDEX IF NOT EXISTS idx_videos_publish_created
     ON videos (publish_status, created_at DESC);

@@ -300,3 +300,14 @@ def test_gemini_model_fallback_recovers_from_timeout() -> None:
     res = _generate_structured(dummy_client, "gemini-3.8-flash", "test", TopicSelection, 0.0)
     assert res.selected_index == 1
     assert seen_models == ["gemini-3.8-flash", "gemini-3.6-flash"]
+
+
+def test_compute_next_publish_at_utc_handles_same_day_and_rollover() -> None:
+    from datetime import datetime, timezone
+    from pipeline.youtube_client import compute_next_publish_at_utc
+
+    morning = datetime(2026, 11, 30, 14, 5, tzinfo=timezone.utc)
+    assert compute_next_publish_at_utc("17:30", now=morning) == "2026-11-30T17:30:00Z"
+
+    too_close = datetime(2026, 11, 30, 17, 20, tzinfo=timezone.utc)
+    assert compute_next_publish_at_utc("17:30", now=too_close) == "2026-12-01T17:30:00Z"

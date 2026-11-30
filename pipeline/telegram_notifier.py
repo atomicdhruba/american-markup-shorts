@@ -18,6 +18,8 @@ def send_short_preview(
     youtube_video_id: str | None,
     duration_seconds: float,
     source_url: str,
+    publish_status: str = "rendered",
+    publish_at: str | None = None,
 ) -> None:
     """Send rendered MP4 (<50 MB) and copy-ready metadata to Telegram."""
     if not bot_token or not chat_id:
@@ -30,11 +32,17 @@ def send_short_preview(
         if youtube_video_id
         else "Dry-run (not uploaded)"
     )
+    schedule_line = (
+        f"Auto-Publish: {publish_at} (US Lunch Peak)"
+        if publish_at
+        else f"Status: {publish_status}"
+    )
 
     caption = (
-        f"New US Tech Short Ready ({duration_seconds:.1f}s)\n"
+        f"American Markup Short Ready ({duration_seconds:.1f}s)\n"
         f"Title: {blueprint.title}\n"
         f"Hook: {blueprint.hook_style} | Niche: {blueprint.sub_niche}\n"
+        f"{schedule_line}\n"
         f"Studio: {studio_link}"
     )[:1000]
 

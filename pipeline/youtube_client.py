@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -34,15 +34,45 @@ def build_credentials(client_id: str, client_secret: str, refresh_token: str) ->
     return creds
 
 
+def compute_next_publish_at_utc(
+    publish_time_utc: str = "17:30",
+    now: datetime | None = None,
+) -> str:
+    """Return next future ISO 8601 UTC timestamp >= 15 minutes from now for YouTube publishAt."""
+    parts = publish_time_utc.strip().split(":")
+    hour = int(parts[0])
+    minute = int(parts[1]) if len(parts) > 1 else 0
+    current = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    target = current.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if target <= current + timedelta(minutes=15):
+        target += timedelta(days=1)
+    return target.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def upload_short(
     *,
     creds: Credentials,
     mp4_path: Path,
     blueprint: ShortBlueprint,
-    privacy_status: str = "private",
-) -> str:
-    """Upload MP4 via resumable videos.insert (1,600 quota units) with exponential backoff."""
+    privacy_status: str = "scheduled",
+    publish_time_utc: str = "17:30",
+) -> tuple[str, str | None]:
+    """Upload MP4 via resumable videos.insert (1,600 quota units) with optional publishAt."""
     youtube = build("youtube", "v3", credentials=creds, cache_discovery=False)
+
+    publish_at: str | None = None
+    api_privacy = privacy_status
+    if privacy_status == "scheduled":
+        api_privacy = "private"
+        publish_at = compute_next_publish_at_utc(publish_time_utc)
+
+    status_payload: dict[str, Any] = {
+        "privacyStatus": api_privacy,
+        "selfDeclaredMadeForKids": False,
+        "containsSyntheticMedia": blueprint.synthetic_media_disclosure,
+    }
+    if publish_at:
+        status_payload["publishAt"] = publish_at
 
     body: dict[str, Any] = {
         "snippet": {
@@ -53,11 +83,7 @@ def upload_short(
             "defaultLanguage": "en",
             "defaultAudioLanguage": "en-US",
         },
-        "status": {
-            "privacyStatus": privacy_status,
-            "selfDeclaredMadeForKids": False,
-            "containsSyntheticMedia": blueprint.synthetic_media_disclosure,
-        },
+        "status": status_payload,
     }
 
     media = MediaFileUpload(
@@ -89,8 +115,8 @@ def upload_short(
                 raise
 
     video_id = response["id"]
-    print(f"[youtube] Uploaded video ID={video_id} privacy={privacy_status}")
-    return video_id
+    print(f"[youtube] Uploaded video ID={video_id} privacy={api_privacy} publishAt={publish_at}")
+    return video_id, publish_at
 
 
 def fetch_video_analytics(

@@ -35,6 +35,7 @@ class Settings:
     youtube_client_secret: str
     youtube_refresh_token: str
     youtube_privacy_status: str
+    youtube_publish_time_utc: str
 
     telegram_bot_token: str
     telegram_chat_id: str
@@ -53,9 +54,9 @@ def load_settings() -> Settings:
     if not kokoro_voices.is_absolute():
         kokoro_voices = ROOT_DIR / kokoro_voices
 
-    privacy = os.getenv("YOUTUBE_PRIVACY_STATUS", "private").strip().lower()
-    if privacy not in {"private", "unlisted", "public"}:
-        privacy = "private"
+    privacy = os.getenv("YOUTUBE_PRIVACY_STATUS", "scheduled").strip().lower()
+    if privacy not in {"private", "unlisted", "public", "scheduled"}:
+        privacy = "scheduled"
 
     return Settings(
         root_dir=ROOT_DIR,
@@ -74,6 +75,7 @@ def load_settings() -> Settings:
         youtube_client_secret=os.getenv("YOUTUBE_CLIENT_SECRET", "").strip(),
         youtube_refresh_token=os.getenv("YOUTUBE_REFRESH_TOKEN", "").strip(),
         youtube_privacy_status=privacy,
+        youtube_publish_time_utc=os.getenv("YOUTUBE_PUBLISH_TIME_UTC", "17:30").strip(),
         telegram_bot_token=os.getenv("TELEGRAM_BOT_TOKEN", "").strip(),
         telegram_chat_id=os.getenv("TELEGRAM_CHAT_ID", "").strip(),
         remotion_concurrency=max(1, int(os.getenv("REMOTION_CONCURRENCY", "2"))),

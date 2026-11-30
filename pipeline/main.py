@@ -186,6 +186,7 @@ def run_daily(args: argparse.Namespace) -> int:
     )
 
     youtube_video_id: str | None = None
+    publish_at: str | None = None
     publish_status = "rendered"
     if not (args.dry_run or settings.dry_run):
         creds = build_credentials(
@@ -193,15 +194,19 @@ def run_daily(args: argparse.Namespace) -> int:
             settings.youtube_client_secret,
             settings.youtube_refresh_token,
         )
-        youtube_video_id = upload_short(
+        youtube_video_id, publish_at = upload_short(
             creds=creds,
             mp4_path=out_mp4,
             blueprint=blueprint,
             privacy_status=settings.youtube_privacy_status,
+            publish_time_utc=settings.youtube_publish_time_utc,
         )
-        publish_status = (
-            "published" if settings.youtube_privacy_status == "public" else "uploaded_private"
-        )
+        if publish_at:
+            publish_status = "scheduled"
+        elif settings.youtube_privacy_status == "public":
+            publish_status = "published"
+        else:
+            publish_status = "uploaded_private"
 
     db.upsert_video_run(
         run_id=run_id,
@@ -223,6 +228,8 @@ def run_daily(args: argparse.Namespace) -> int:
         youtube_video_id=youtube_video_id,
         duration_seconds=duration_seconds,
         source_url=topic.source_url,
+        publish_status=publish_status,
+        publish_at=publish_at,
     )
     print(f"[main] Completed run_id={run_id} status={publish_status}")
     return 0
