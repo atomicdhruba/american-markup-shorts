@@ -24,6 +24,9 @@ concurrency:
   group: daily-short-pipeline
   cancel-in-progress: false
 
+permissions:
+  contents: write
+
 jobs:
   generate-and-upload:
     runs-on: ubuntu-latest
@@ -32,6 +35,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 10
 
       - name: Setup Python 3.11
         uses: actions/setup-python@v5
@@ -100,6 +105,31 @@ jobs:
             ARGS="$ARGS --run-id=${{ github.event.inputs.run_id }}"
           fi
           python -m pipeline.main $ARGS
+
+      - name: Commit updated newsroom wire and feeds to main
+        id: commit_site
+        if: ${{ github.event.inputs.dry_run != 'true' }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add site/data/news.json site/rss.xml site/sitemap.xml
+          if git diff --cached --quiet; then
+            echo "No newsroom feed updates to commit."
+            echo "updated=false" >> "$GITHUB_OUTPUT"
+          else
+            git commit -m "Publish daily news dispatch [skip ci]"
+            git pull --rebase origin main
+            git push origin HEAD:main
+            echo "updated=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy updated newsroom to Cloudflare Pages
+        if: ${{ github.event.inputs.dry_run != 'true' && steps.commit_site.outputs.updated == 'true' && vars.CLOUDFLARE_PROJECT_NAME != '' }}
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy site --project-name=${{ vars.CLOUDFLARE_PROJECT_NAME }} --branch=main
 
       - name: Alert on failure via Telegram
         if: failure()
