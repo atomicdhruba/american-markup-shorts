@@ -3,6 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://i.ytimg.com; connect-src 'self'; frame-src https://www.youtube-nocookie.com; base-uri 'self'; object-src 'none';"
+    />
     <title>404 Exhibit Not Found — American Markup</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link
@@ -26,17 +31,18 @@
       </div>
     </header>
 
-    <main class="container" style="padding: 72px 24px 96px; max-width: 720px;">
+    <main class="container error-shell">
       <span class="kicker-stamp">Missing Exhibit</span>
-      <h1 class="lead-headline" style="font-size: clamp(2.1rem, 4vw, 3.2rem);">
+      <h1 class="lead-headline error-title">
         This filing isn't in our ledger.
       </h1>
-      <p class="lead-deck" style="margin-bottom: 28px;">
-        The requested URL does not match a published exhibit, privacy filing, or terms page on
+      <p class="lead-deck error-deck">
+        The requested URL does not match a published exhibit, news dispatch, or compliance filing on
         americanmarkup.site.
       </p>
       <div class="lead-actions">
         <a class="btn-press" href="/">Return to Front Page</a>
+        <a class="link-quiet" href="/news/">News Wire</a>
         <a class="link-quiet" href="/privacy/">Privacy Filing</a>
       </div>
     </main>

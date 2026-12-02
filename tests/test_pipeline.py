@@ -1151,3 +1151,41 @@ def test_youtube_upload_and_update_status_disable_synthetic_media_and_public_sta
     assert captured_update["body"]["status"]["containsSyntheticMedia"] is False
     assert captured_update["body"]["status"]["publicStatsViewable"] is False
     assert res["publicStatsViewable"] is False
+
+
+def test_publish_news_dispatch_builds_safe_json_rss_and_sitemap(tmp_path) -> None:
+    import json
+    from pipeline.main import _demo_blueprint
+    from pipeline.site_publisher import publish_news_dispatch
+
+    site_dir = tmp_path / "site"
+    bp = _demo_blueprint()
+    bp.title = 'Costco vs <script>alert(1)</script> Pricing Breakdown'
+    topic = TopicCandidate(
+        slug="test-xss-escape",
+        title="Test XSS Escape Story",
+        source_name="Federal Reserve & SEC",
+        source_url="javascript:alert(1)",
+        summary="Grounded summary for newsroom test.",
+    )
+
+    news_path = publish_news_dispatch(
+        site_dir=site_dir,
+        topic=topic,
+        blueprint=bp,
+        youtube_video_id="MYwAxvS-BjY",
+        published_at="2026-12-02",
+    )
+    data = json.loads(news_path.read_text(encoding="utf-8"))
+    assert len(data["items"]) == 1
+    assert data["items"][0]["issue_no"] == "EX-01"
+    assert data["items"][0]["source_url"] == "https://americanmarkup.site/"
+
+    rss_text = (site_dir / "rss.xml").read_text(encoding="utf-8")
+    assert "<script>" not in rss_text
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in rss_text
+    assert "MYwAxvS-BjY" in rss_text
+
+    sitemap_text = (site_dir / "sitemap.xml").read_text(encoding="utf-8")
+    assert "https://americanmarkup.site/news/" in sitemap_text
+    assert "https://americanmarkup.site/rss.xml" in sitemap_text

@@ -52,6 +52,24 @@ const EXHIBITS = {
   },
 };
 
+const STATE = {
+  items: [],
+  filter: "all",
+  query: "",
+};
+
+function safeHttpsUrl(url) {
+  if (typeof url !== "string") return "https://americanmarkup.site/";
+  const trimmed = url.trim();
+  return trimmed.startsWith("https://") ? trimmed : "https://americanmarkup.site/";
+}
+
+function safeYouTubeId(id) {
+  if (typeof id !== "string") return null;
+  const trimmed = id.trim();
+  return /^[A-Za-z0-9_-]{6,16}$/.test(trimmed) ? trimmed : null;
+}
+
 function renderReceipt(key) {
   const data = EXHIBITS[key];
   if (!data) return;
@@ -67,11 +85,11 @@ function renderReceipt(key) {
   root.querySelector("[data-field='note']").textContent = data.note;
 
   const watchLink = root.querySelector("[data-field='watchLink']");
-  watchLink.href = data.watchUrl;
+  watchLink.href = safeHttpsUrl(data.watchUrl);
   watchLink.textContent = data.watchLabel;
 
   const sourceLink = root.querySelector("[data-field='sourceLink']");
-  sourceLink.href = data.sourceUrl;
+  sourceLink.href = safeHttpsUrl(data.sourceUrl);
 
   const list = root.querySelector("[data-field='rows']");
   list.replaceChildren(
@@ -91,16 +109,157 @@ function renderReceipt(key) {
   );
 }
 
-document.addEventListener("DOMContentLoaded", () => {
-  const tabs = Array.from(document.querySelectorAll(".slip-tab[data-exhibit]"));
-  if (!tabs.length) return;
+function buildNewsRow(item) {
+  const tr = document.createElement("tr");
+  tr.id = String(item.slug || "");
 
-  tabs.forEach((tab) => {
-    tab.addEventListener("click", () => {
-      tabs.forEach((t) => t.setAttribute("aria-selected", String(t === tab)));
-      renderReceipt(tab.dataset.exhibit);
+  const tdId = document.createElement("td");
+  tdId.className = "ledger-id";
+  tdId.textContent = String(item.issue_no || "EX-00");
+
+  const dateSpan = document.createElement("span");
+  dateSpan.className = "ledger-sub";
+  dateSpan.textContent = String(item.published_at || "");
+  tdId.append(dateSpan);
+
+  const tdSubject = document.createElement("td");
+  const titleSpan = document.createElement("span");
+  titleSpan.className = "ledger-subject";
+  titleSpan.textContent = String(item.headline || "");
+  const dekSpan = document.createElement("span");
+  dekSpan.className = "ledger-sub";
+  dekSpan.textContent = String(item.dek || "");
+  tdSubject.append(titleSpan, dekSpan);
+
+  const tdCat = document.createElement("td");
+  const pill = document.createElement("span");
+  pill.className = "ledger-pill";
+  pill.textContent = String(item.category || "US Business");
+  const stat = document.createElement("span");
+  stat.className = "ledger-sub stat-badge";
+  stat.textContent = String(item.key_stat || "");
+  tdCat.append(pill, stat);
+
+  const tdCitation = document.createElement("td");
+  tdCitation.className = "mono";
+  const srcLink = document.createElement("a");
+  srcLink.href = safeHttpsUrl(item.source_url);
+  srcLink.target = "_blank";
+  srcLink.rel = "noopener noreferrer";
+  srcLink.textContent = String(item.source_name || "Source");
+  tdCitation.append(srcLink);
+
+  const tdAction = document.createElement("td");
+  const actionLink = document.createElement("a");
+  actionLink.className = "ledger-link";
+  actionLink.target = "_blank";
+  actionLink.rel = "noopener noreferrer";
+
+  const ytId = safeYouTubeId(item.youtube_video_id);
+  if (ytId) {
+    actionLink.href = `https://www.youtube.com/watch?v=${ytId}`;
+    actionLink.textContent = "Watch Short ↗";
+  } else {
+    actionLink.href = safeHttpsUrl(item.source_url);
+    actionLink.textContent = "Primary Source ↗";
+  }
+  tdAction.append(actionLink);
+
+  tr.append(tdId, tdSubject, tdCat, tdCitation, tdAction);
+  return tr;
+}
+
+function renderNewsWire() {
+  const tbody = document.getElementById("news-wire-body");
+  if (!tbody) return;
+
+  const limitAttr = tbody.dataset.limit ? Number(tbody.dataset.limit) : 0;
+  const query = STATE.query.toLowerCase();
+
+  const matches = STATE.items.filter((item) => {
+    const catOk = STATE.filter === "all" || item.category_slug === STATE.filter;
+    if (!catOk) return false;
+    if (!query) return true;
+    const blob = `${item.headline || ""} ${item.dek || ""} ${item.source_name || ""} ${item.category || ""}`.toLowerCase();
+    return blob.includes(query);
+  });
+
+  const shown = limitAttr > 0 && STATE.filter === "all" && !query ? matches.slice(0, limitAttr) : matches;
+
+  if (!shown.length) {
+    const emptyTr = document.createElement("tr");
+    const emptyTd = document.createElement("td");
+    emptyTd.colSpan = 5;
+    emptyTd.className = "wire-empty";
+    emptyTd.textContent = "No matching dispatches in this category.";
+    emptyTr.append(emptyTd);
+    tbody.replaceChildren(emptyTr);
+    return;
+  }
+
+  tbody.replaceChildren(...shown.map(buildNewsRow));
+}
+
+function updateTicker(items) {
+  const headlineEl = document.getElementById("ticker-headline");
+  const statEl = document.getElementById("ticker-stat");
+  if (!headlineEl || !items.length) return;
+
+  const lead = items[0];
+  headlineEl.textContent = String(lead.headline || "");
+  if (statEl && lead.key_stat) {
+    statEl.textContent = `[${String(lead.key_stat)} · ${String(lead.source_name || "Cited")}]`;
+  }
+}
+
+async function initNewsWire() {
+  const tbody = document.getElementById("news-wire-body");
+  if (!tbody) return;
+
+  const dataPath = tbody.dataset.src || "./data/news.json";
+  try {
+    const resp = await fetch(dataPath, { credentials: "omit" });
+    if (!resp.ok) return;
+    const payload = await resp.json();
+    if (!payload || !Array.isArray(payload.items)) return;
+
+    STATE.items = payload.items;
+    updateTicker(STATE.items);
+    renderNewsWire();
+  } catch {
+    // Keep server-rendered fallback rows intact if offline
+  }
+
+  document.querySelectorAll(".filter-btn[data-filter]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      STATE.filter = btn.dataset.filter || "all";
+      document.querySelectorAll(".filter-btn[data-filter]").forEach((b) => {
+        b.setAttribute("aria-pressed", String(b === btn));
+      });
+      renderNewsWire();
     });
   });
 
-  renderReceipt("cards");
+  const searchInput = document.getElementById("wire-search");
+  if (searchInput) {
+    searchInput.addEventListener("input", (evt) => {
+      STATE.query = String(evt.target.value || "").trim();
+      renderNewsWire();
+    });
+  }
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  const tabs = Array.from(document.querySelectorAll(".slip-tab[data-exhibit]"));
+  if (tabs.length) {
+    tabs.forEach((tab) => {
+      tab.addEventListener("click", () => {
+        tabs.forEach((t) => t.setAttribute("aria-selected", String(t === tab)));
+        renderReceipt(tab.dataset.exhibit);
+      });
+    });
+    renderReceipt("cards");
+  }
+
+  initNewsWire();
 });

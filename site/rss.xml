@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>The American Markup — US Business &amp; Fintech Wire</title>
+    <link>https://americanmarkup.site/news/</link>
+    <atom:link href="https://americanmarkup.site/rss.xml" rel="self" type="application/rss+xml" />
+    <description>Daily source-cited dispatches on US pricing mechanics, fintech, and corporate margins.</description>
+    <language>en-us</language>
+    <lastBuildDate>Wed, 02 Dec 2026 03:40:46 +0000</lastBuildDate>
+    <item>
+      <title>Who Really Pays For Your 2% Cash Back Card?</title>
+      <link>https://www.youtube.com/watch?v=MYwAxvS-BjY</link>
+      <guid isPermaLink="false">https://americanmarkup.site/news/evergreen-credit-card-interchange-fees</guid>
+      <pubDate>Mon, 30 Nov 2026 00:00:00 +0000</pubDate>
+      <category>Fintech</category>
+      <description>Every rewards card swipe triggers a 1.5% to 3.5% merchant interchange fee that retailers bake into everyday shelf prices for card and cash shoppers alike. Key takeaway: Cash buyers subsidize rewards cardholders through retail markups. (Source: Federal Reserve)</description>
+    </item>
+    <item>
+      <title>Why Netflix Raises Prices and Nobody Cancels</title>
+      <link>https://americanmarkup.site/news/#evergreen-netflix-churn-price-hikes</link>
+      <guid isPermaLink="false">https://americanmarkup.site/news/evergreen-netflix-churn-price-hikes</guid>
+      <pubDate>Mon, 30 Nov 2026 00:00:00 +0000</pubDate>
+      <category>Consumer Econ</category>
+      <description>Netflix raises US subscription tiers every 12 to 18 months while retaining over 95% of subscribers through household catalog lock-in. Key takeaway: Low monthly churn turns modest US price bumps into high-margin cash flow. (Source: Netflix Investor Relations)</description>
+    </item>
+    <item>
+      <title>Why Costco Doesn't Care About Making Profit on Groceries</title>
+      <link>https://americanmarkup.site/news/#evergreen-costco-membership-model</link>
+      <guid isPermaLink="false">https://americanmarkup.site/news/evergreen-costco-membership-model</guid>
+      <pubDate>Sun, 29 Nov 2026 00:00:00 +0000</pubDate>
+      <category>Retail</category>
+      <description>Costco caps retail markups near 14% to 15% and keeps its $1.50 hot dog unchanged because annual membership fees above 90% renewal drive operating profit. Key takeaway: Warehouse stores sell annual memberships, not low-margin groceries. (Source: Costco Investor Relations)</description>
+    </item>
+    <item>
+      <title>How Starbucks Quietly Operates Like a Billion-Dollar Bank</title>
+      <link>https://americanmarkup.site/news/#evergreen-starbucks-stored-float-bank</link>
+      <guid isPermaLink="false">https://americanmarkup.site/news/evergreen-starbucks-stored-float-bank</guid>
+      <pubDate>Sat, 28 Nov 2026 00:00:00 +0000</pubDate>
+      <category>Fintech</category>
+      <description>Customers preload over $1 billion onto Starbucks cards and app balances, creating an interest-free cash float plus unredeemed breakage before coffee pours. Key takeaway: Prepaid app wallets fund expansion without paying bank interest. (Source: Starbucks Investor Filings)</description>
+    </item>
+    <item>
+      <title>Why Apple's Fastest Growing Revenue Isn't iPhones</title>
+      <link>https://americanmarkup.site/news/#evergreen-apple-services-margin-shift</link>
+      <guid isPermaLink="false">https://americanmarkup.site/news/evergreen-apple-services-margin-shift</guid>
+      <pubDate>Fri, 27 Nov 2026 00:00:00 +0000</pubDate>
+      <category>Big Tech</category>
+      <description>Apple Services — App Store, iCloud, Apple Pay, and subscriptions — generates over $85B annually near 72% gross margin versus roughly 36% on hardware. Key takeaway: Installed devices act as distribution rails for high-margin recurring fees. (Source: Apple 10-K)</description>
+    </item>
+    <item>
+      <title>How Stripe Blocks Card Fraud in Under 40 Milliseconds</title>
+      <link>https://americanmarkup.site/news/#evergreen-stripe-fraud-40ms</link>
+      <guid isPermaLink="false">https://americanmarkup.site/news/evergreen-stripe-fraud-40ms</guid>
+      <pubDate>Thu, 26 Nov 2026 00:00:00 +0000</pubDate>
+      <category>Fintech</category>
+      <description>Stripe Radar scores hundreds of telemetry signals and cross-network embeddings during live checkout before buyers feel a single frame of latency. Key takeaway: Shared payment network data beats isolated single-merchant fraud rules. (Source: Stripe Radar Docs)</description>
+    </item>
+    <item>
+      <title>Why US Airlines Intentionally Sell More Tickets Than Seats</title>
+      <link>https://americanmarkup.site/news/#evergreen-airline-overbooking-math</link>
+      <guid isPermaLink="false">https://americanmarkup.site/news/evergreen-airline-overbooking-math</guid>
+      <pubDate>Wed, 25 Nov 2026 00:00:00 +0000</pubDate>
+      <category>Consumer Econ</category>
+      <description>Carriers model historical no-show curves per route and resolve over 90% of oversold bumps via voluntary travel voucher auctions. Key takeaway: Yield curves turn perishable empty seats into lower base fares. (Source: US Dept. of Transportation)</description>
+    </item>
+    <item>
+      <title>Why Every AI Lab Pays NVIDIA $30,000 Per GPU</title>
+      <link>https://americanmarkup.site/news/#evergreen-nvidia-gpu-moat</link>
+      <guid isPermaLink="false">https://americanmarkup.site/news/evergreen-nvidia-gpu-moat</guid>
+      <pubDate>Tue, 24 Nov 2026 00:00:00 +0000</pubDate>
+      <category>Big Tech</category>
+      <description>Nearly two decades of CUDA software tooling and networking lock-in make migrating foundational AI workloads cost years of engineering rewrites. Key takeaway: Software switching costs protect hardware pricing power. (Source: NVIDIA Investor Filings)</description>
+    </item>
+  </channel>
+</rss>

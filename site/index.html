@@ -3,12 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>American Markup — US Business, Pricing &amp; Fintech Mechanics</title>
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://i.ytimg.com; connect-src 'self'; frame-src https://www.youtube-nocookie.com; base-uri 'self'; object-src 'none';"
+    />
+    <title>The American Markup — US Business, Pricing &amp; Fintech News</title>
     <meta
       name="description"
-      content="Source-backed 40-second explainers dissecting the hidden economics, pricing tricks, and margin mechanics behind everyday American brands."
+      content="Source-cited US business news, consumer pricing investigations, and 40-second economic dossiers tracking how modern American companies actually make money."
     />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="alternate" type="application/rss+xml" title="The American Markup RSS" href="./rss.xml" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -24,9 +30,9 @@
     <header class="masthead">
       <div class="container">
         <div class="dateline-bar">
-          <span>VOL. I &bull; ARCHIVAL LEDGER EDITION</span>
+          <span>VOL. I &bull; US BUSINESS &amp; FINTECH WIRE</span>
           <span class="dateline-live">DAILY AT 12:30 PM EST &bull; @AMERICANMARKUP</span>
-          <span>1080&times;1920 TELEMETRY SERIES</span>
+          <span>PRIMARY SOURCES &bull; NO SPONSORED PUMP</span>
         </div>
 
         <div class="wordmark-row">
@@ -36,23 +42,31 @@
           </div>
           <a class="wordmark" href="./">The American Markup</a>
           <div class="wordmark-aside wordmark-aside--right">
-            Consumer Pricing<br />
+            US Pricing Desk<br />
             Fintech &amp; Unit Economics
           </div>
         </div>
 
         <nav class="subnav" aria-label="Primary">
           <a href="./" aria-current="page">Front Page</a>
-          <a href="#exhibits">Exhibit Index</a>
+          <a href="./news/">News Wire</a>
           <a href="#methodology">Methodology</a>
+          <a href="#community">Community</a>
           <a href="./privacy/">Privacy Filing</a>
-          <a href="./terms/">Terms</a>
-          <a href="https://www.youtube.com/@americanmarkup" target="_blank" rel="noopener noreferrer">
-            YouTube Channel &nearr;
-          </a>
+          <a href="./rss.xml">RSS Feed</a>
         </nav>
       </div>
     </header>
+
+    <div class="wire-ticker" aria-label="Latest Wire">
+      <div class="container wire-ticker-inner">
+        <span class="ticker-tag">Latest Wire</span>
+        <span id="ticker-headline" class="ticker-headline">
+          Who Really Pays For Your 2% Cash Back Card?
+        </span>
+        <span id="ticker-stat" class="ticker-stat">[3.5% · Federal Reserve]</span>
+      </div>
+    </div>
 
     <main id="main-content" class="container">
       <section class="spread" aria-label="Lead Issue and Interactive Receipt">
@@ -63,9 +77,9 @@
               Every <em>$1.50</em> price tag hides a <em>$65</em> spreadsheet behind it.
             </h1>
             <p class="lead-deck">
-              American Markup breaks down how US retailers, credit card networks, airlines, and
-              AI platforms actually make money — distilled into crisp 40-second visual dossiers
-              cited from public filings and federal datasets.
+              The American Markup covers US business news, pricing mechanics, card networks, and
+              corporate margin plays &mdash; pairing verified filings with crisp 40-second video
+              dispatches.
             </p>
           </div>
 
@@ -78,18 +92,18 @@
             >
               Watch @americanmarkup
             </a>
-            <a class="link-quiet" href="#exhibits">Exhibits &darr;</a>
+            <a class="link-quiet" href="./news/">All Dispatches &rarr;</a>
             <a class="link-quiet" href="./privacy/">Privacy Filing</a>
           </div>
 
           <div class="lead-metrics" aria-label="Editorial Specifications">
             <div class="metric-cell">
               <span class="metric-num">12:30 PM</span>
-              <span class="metric-label">EST Daily Release</span>
+              <span class="metric-label">EST Daily Wire</span>
             </div>
             <div class="metric-cell">
               <span class="metric-num">~35s</span>
-              <span class="metric-label">Target Short Runtime</span>
+              <span class="metric-label">Video Companion</span>
             </div>
             <div class="metric-cell">
               <span class="metric-num">0%</span>
@@ -172,93 +186,108 @@
 
       <section id="exhibits" class="section-band" aria-labelledby="exhibits-heading">
         <div class="section-header">
-          <h2 id="exhibits-heading" class="section-title">Published &amp; Catalogued Exhibits</h2>
-          <span class="section-kicker">VERIFIED MECHANICS &bull; NO CLICKBAIT SPECULATION</span>
+          <h2 id="exhibits-heading" class="section-title">US Business &amp; Fintech Wire</h2>
+          <span class="section-kicker">AUTO-INDEXED FROM PRIMARY DISPATCHES</span>
+        </div>
+
+        <div class="wire-controls">
+          <div class="filter-tabs" role="group" aria-label="Filter dispatches by desk">
+            <button type="button" class="filter-btn" data-filter="all" aria-pressed="true">All Wires</button>
+            <button type="button" class="filter-btn" data-filter="fintech" aria-pressed="false">Fintech</button>
+            <button type="button" class="filter-btn" data-filter="consumer-econ" aria-pressed="false">Consumer Econ</button>
+            <button type="button" class="filter-btn" data-filter="big-tech" aria-pressed="false">Big Tech</button>
+            <button type="button" class="filter-btn" data-filter="retail" aria-pressed="false">Retail</button>
+          </div>
+          <label class="skip-link" for="wire-search">Search news wire</label>
+          <input
+            id="wire-search"
+            class="wire-search"
+            type="search"
+            placeholder="Search company or metric..."
+            aria-label="Search company or metric"
+          />
         </div>
 
         <table class="ledger-table">
           <thead>
             <tr>
               <th>Exhibit</th>
-              <th>Subject &amp; Underlying Economic Hook</th>
-              <th>Category</th>
+              <th>Dispatch Headline &amp; Summary</th>
+              <th>Desk &amp; Figure</th>
               <th>Citation</th>
               <th>Action</th>
             </tr>
           </thead>
-          <tbody>
+          <tbody id="news-wire-body" data-src="./data/news.json" data-limit="6">
             <tr>
-              <td class="ledger-id">EX-01</td>
+              <td class="ledger-id">EX-08</td>
               <td>
                 <span class="ledger-subject">Who Really Pays For Your 2% Cash Back Card?</span>
                 <span class="ledger-sub">Interchange fees between 1.5% and 3.5% lift retail shelf prices for cash shoppers too.</span>
               </td>
-              <td><span class="ledger-pill">Fintech</span></td>
-              <td class="mono">Federal Reserve</td>
+              <td><span class="ledger-pill">Fintech</span><span class="ledger-sub stat-badge">3.5%</span></td>
+              <td class="mono"><a href="https://www.federalreserve.gov/" target="_blank" rel="noopener noreferrer">Federal Reserve</a></td>
               <td>
                 <a class="ledger-link" href="https://www.youtube.com/watch?v=MYwAxvS-BjY" target="_blank" rel="noopener noreferrer">
-                  Watch 35s &nearr;
-                </a>
-              </td>
-            </tr>
-            <tr>
-              <td class="ledger-id">EX-02</td>
-              <td>
-                <span class="ledger-subject">Why Netflix Raises Prices and Nobody Cancels</span>
-                <span class="ledger-sub">High switching inertia keeps churn contained even through 12&ndash;18 month US price tiers.</span>
-              </td>
-              <td><span class="ledger-pill">Consumer Econ</span></td>
-              <td class="mono">Netflix IR</td>
-              <td>
-                <a class="ledger-link" href="https://ir.netflix.net/" target="_blank" rel="noopener noreferrer">
-                  Filing &nearr;
-                </a>
-              </td>
-            </tr>
-            <tr>
-              <td class="ledger-id">EX-03</td>
-              <td>
-                <span class="ledger-subject">How Starbucks Quietly Operates Like a Billion-Dollar Bank</span>
-                <span class="ledger-sub">Over $1B in preloaded app &amp; gift card balances creates an interest-free operating float.</span>
-              </td>
-              <td><span class="ledger-pill">Fintech Float</span></td>
-              <td class="mono">Starbucks IR</td>
-              <td>
-                <a class="ledger-link" href="https://investor.starbucks.com/" target="_blank" rel="noopener noreferrer">
-                  Filing &nearr;
-                </a>
-              </td>
-            </tr>
-            <tr>
-              <td class="ledger-id">EX-04</td>
-              <td>
-                <span class="ledger-subject">Why Apple's Fastest Growing Margin Isn't Hardware</span>
-                <span class="ledger-sub">Services delivers ~$85B/year near 72% gross margin versus roughly 36% on devices.</span>
-              </td>
-              <td><span class="ledger-pill">Big Tech</span></td>
-              <td class="mono">Apple 10-K</td>
-              <td>
-                <a class="ledger-link" href="https://investor.apple.com/" target="_blank" rel="noopener noreferrer">
-                  Filing &nearr;
-                </a>
-              </td>
-            </tr>
-            <tr>
-              <td class="ledger-id">EX-05</td>
-              <td>
-                <span class="ledger-subject">How Stripe Scores Card Fraud in Under 40 Milliseconds</span>
-                <span class="ledger-sub">Feature stores + gradient-boosted embeddings evaluate checkout risk before latency hits.</span>
-              </td>
-              <td><span class="ledger-pill">Payments</span></td>
-              <td class="mono">Stripe Radar</td>
-              <td>
-                <a class="ledger-link" href="https://stripe.com/guides/payment-fraud-radar" target="_blank" rel="noopener noreferrer">
-                  Docs &nearr;
+                  Watch Short &nearr;
                 </a>
               </td>
             </tr>
           </tbody>
         </table>
+      </section>
+
+      <section id="community" class="section-band" aria-labelledby="community-heading">
+        <div class="section-header">
+          <h2 id="community-heading" class="section-title">Reader Desk &amp; Partnerships</h2>
+          <span class="section-kicker">GROWTH &bull; SYNDICATION &bull; COMMUNITY</span>
+        </div>
+
+        <div class="community-grid">
+          <div class="brief-card">
+            <div>
+              <span class="kicker-stamp">Follow the Wire</span>
+              <h3>Never miss a daily US margin breakdown</h3>
+              <p>
+                Subscribe on YouTube for daily 12:30 PM EST dispatches or pull our open XML news
+                feed directly into Feedly, Reader, or research dashboards.
+              </p>
+            </div>
+            <div class="brief-actions">
+              <a
+                class="btn-press"
+                href="https://www.youtube.com/@americanmarkup?sub_confirmation=1"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Subscribe on YouTube
+              </a>
+              <a class="link-quiet" href="./rss.xml">Subscribe via RSS 2.0</a>
+            </div>
+          </div>
+
+          <div class="brief-card">
+            <div>
+              <span class="kicker-stamp">Editorial Tips &amp; Sponsors</span>
+              <h3>Spotted a hidden fee or want to reach US decision-makers?</h3>
+              <p>
+                We investigate real US consumer pricing anomalies, platform fees, and B2B fintech
+                margins. Pitch a company pricing mystery or request sponsor media rates.
+              </p>
+            </div>
+            <div class="brief-actions">
+              <a
+                class="btn-press"
+                href="https://www.youtube.com/@americanmarkup/community"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Pitch a Topic
+              </a>
+              <a class="link-quiet" href="./news/">Explore Full Archive</a>
+            </div>
+          </div>
+        </div>
       </section>
 
       <section id="methodology" class="section-band" aria-labelledby="method-heading">
@@ -271,10 +300,9 @@
           <div class="method-col">
             <h3>Primary-Source Grounding</h3>
             <p>
-              Every episode originates from verifiable public earnings releases, federal regulatory
-              reports, or US business journalism. Every figure rendered in our motion-graphics
-              ledgers passes an automated factual verification gate against its source summary
-              before production begins.
+              Every story and Short originates from verifiable public earnings releases, federal
+              regulatory reports, or US business journalism. Figures pass an automated factual review
+              gate against cited sources before publication.
             </p>
             <ul class="source-list" aria-label="Trusted Source Feeds">
               <li>CNBC Business &amp; Finance</li>
@@ -286,16 +314,15 @@
           </div>
 
           <div class="method-col">
-            <h3>Strict Non-Advisory Policy &amp; Synthetic Media</h3>
+            <h3>Strict Non-Advisory Policy &amp; Transparency</h3>
             <p>
               American Markup publishes educational analysis of corporate pricing mechanics and
               consumer economics &mdash; never personalized stock picks, credit card application
               recommendations, tax strategies, or investment advice.
             </p>
             <p>
-              Episodes utilize programmatic motion graphics and synthesized voice narration clearly
-              disclosed on YouTube (<code>containsSyntheticMedia</code>) in compliance with YouTube
-              Partner Program transparency policies.
+              Video breakdowns combine programmatic motion graphics with synthesized voice narration,
+              disclosed transparently alongside primary-source citations.
             </p>
           </div>
         </div>
@@ -306,9 +333,10 @@
       <div class="container footer-grid">
         <span>&copy; 2026 The American Markup &bull; americanmarkup.site &bull; Educational Analysis Only</span>
         <div class="footer-links">
+          <a href="./news/">News Wire</a>
+          <a href="./rss.xml">RSS</a>
           <a href="./privacy/">Privacy Policy</a>
           <a href="./terms/">Terms of Service</a>
-          <a href="https://github.com/atomicdhruba" target="_blank" rel="noopener noreferrer">Publisher GitHub</a>
           <a href="https://www.youtube.com/@americanmarkup" target="_blank" rel="noopener noreferrer">@americanmarkup</a>
         </div>
       </div>

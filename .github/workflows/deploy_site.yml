@@ -1,0 +1,38 @@
+name: Deploy Newsroom Website
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "site/**"
+      - ".github/workflows/deploy_site.yml"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-cloudflare-pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout private repository
+        uses: actions/checkout@v4
+
+      - name: Verify security headers & newsroom feeds exist
+        run: |
+          test -f site/_headers
+          test -f site/.well-known/security.txt
+          test -f site/data/news.json
+          test -f site/rss.xml
+          test -f site/sitemap.xml
+
+      - name: Deploy static newsroom directly from private repo to Cloudflare Pages
+        if: ${{ vars.CLOUDFLARE_PROJECT_NAME != '' }}
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy site --project-name=${{ vars.CLOUDFLARE_PROJECT_NAME }} --branch=main

@@ -18,6 +18,7 @@ from .media_fetcher import populate_scene_broll
 from .models import RemotionProps, ShortBlueprint
 from .renderer import prepare_remotion_public, render_short_mp4
 from .script_generator import create_verified_blueprint
+from .site_publisher import publish_news_dispatch, sync_site_feeds
 from .telegram_notifier import send_short_preview, send_weekly_summary
 from .thumbnail import generate_thumbnail
 from .tts_kokoro import select_voice, synthesize_short_audio
@@ -308,6 +309,15 @@ def run_daily(args: argparse.Namespace) -> int:
         comment_posted=comment_posted,
     )
 
+    if not (args.dry_run or settings.dry_run) and (settings.root_dir / "site").exists():
+        publish_news_dispatch(
+            site_dir=settings.root_dir / "site",
+            topic=topic,
+            blueprint=blueprint,
+            youtube_video_id=youtube_video_id,
+        )
+        print(f"[site] Updated newsroom wire + RSS/sitemap for run_id={run_id}")
+
     send_short_preview(
         bot_token=settings.telegram_bot_token,
         chat_id=settings.telegram_chat_id,
@@ -464,6 +474,14 @@ def run_check_db() -> int:
     return 0
 
 
+def run_sync_site() -> int:
+    """Rebuild RSS 2.0 feed and XML sitemap from site/data/news.json."""
+    settings = load_settings()
+    news_json = sync_site_feeds(settings.root_dir / "site")
+    print(f"[site] Synchronized RSS & sitemap from {news_json}")
+    return 0
+
+
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="US Tech Shorts Automated Pipeline")
     parser.add_argument("--run-id", default="", help="Override run_id (default: UTC YYYY-MM-DD)")
@@ -483,6 +501,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         default=[],
         help="Optional YouTube video ID(s) for --sync-video-settings",
     )
+    parser.add_argument("--sync-site", action="store_true", help="Rebuild site/rss.xml and site/sitemap.xml")
     parser.add_argument("--check-db", action="store_true", help="Apply schema and verify Neon connection")
     return parser.parse_args(argv)
 
@@ -491,6 +510,8 @@ if __name__ == "__main__":
     cli_args = parse_args(sys.argv[1:])
     if cli_args.check_db:
         raise SystemExit(run_check_db())
+    if cli_args.sync_site:
+        raise SystemExit(run_sync_site())
     if cli_args.post_comments:
         raise SystemExit(run_post_comments())
     if cli_args.sync_video_settings:

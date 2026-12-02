@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https://i.ytimg.com; connect-src 'self'; frame-src https://www.youtube-nocookie.com; base-uri 'self'; object-src 'none';"
+    />
+    <title>News Wire &amp; Archive — The American Markup</title>
+    <meta
+      name="description"
+      content="Complete searchable wire of US business, fintech, retail, and consumer economics dispatches from The American Markup."
+    />
+    <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
+    <link rel="alternate" type="application/rss+xml" title="The American Markup RSS" href="../rss.xml" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Libre+Franklin:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../styles.css" />
+    <script type="module" src="../app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to news wire</a>
+
+    <header class="masthead">
+      <div class="container">
+        <div class="dateline-bar">
+          <span>COMPLETE WIRE ARCHIVE &bull; AMERICANMARKUP.SITE</span>
+          <span class="dateline-live">DAILY AT 12:30 PM EST</span>
+          <span>PRIMARY SOURCES CITED</span>
+        </div>
+
+        <div class="wordmark-row">
+          <div class="wordmark-aside">
+            US Business News<br />
+            Fintech &amp; Retail
+          </div>
+          <a class="wordmark" href="../">The American Markup</a>
+          <div class="wordmark-aside wordmark-aside--right">
+            RSS &amp; Archive<br />
+            Zero Paywalls
+          </div>
+        </div>
+
+        <nav class="subnav" aria-label="Primary">
+          <a href="../">Front Page</a>
+          <a href="./" aria-current="page">News Wire</a>
+          <a href="../#methodology">Methodology</a>
+          <a href="../#community">Community</a>
+          <a href="../privacy/">Privacy Filing</a>
+          <a href="../rss.xml">RSS Feed</a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main-content" class="container">
+      <section class="archive-hero">
+        <span class="kicker-stamp">Full Archive &bull; Verified Dispatches</span>
+        <h1>US Business &amp; Consumer Economics Wire</h1>
+        <p class="lead-deck">
+          Every published Short and primary-source breakdown archived by desk, date, and core
+          economic figure. Subscribe via <a href="../rss.xml">RSS 2.0</a> or watch directly on
+          <a href="https://www.youtube.com/@americanmarkup" target="_blank" rel="noopener noreferrer">@americanmarkup</a>.
+        </p>
+      </section>
+
+      <section class="section-band" aria-label="Searchable Wire Index">
+        <div class="wire-controls">
+          <div class="filter-tabs" role="group" aria-label="Filter archive by desk">
+            <button type="button" class="filter-btn" data-filter="all" aria-pressed="true">All Wires</button>
+            <button type="button" class="filter-btn" data-filter="fintech" aria-pressed="false">Fintech</button>
+            <button type="button" class="filter-btn" data-filter="consumer-econ" aria-pressed="false">Consumer Econ</button>
+            <button type="button" class="filter-btn" data-filter="big-tech" aria-pressed="false">Big Tech</button>
+            <button type="button" class="filter-btn" data-filter="retail" aria-pressed="false">Retail</button>
+          </div>
+          <label class="skip-link" for="wire-search">Search news archive</label>
+          <input
+            id="wire-search"
+            class="wire-search"
+            type="search"
+            placeholder="Search company or metric..."
+            aria-label="Search company or metric"
+          />
+        </div>
+
+        <table class="ledger-table">
+          <thead>
+            <tr>
+              <th>Exhibit</th>
+              <th>Dispatch Headline &amp; Summary</th>
+              <th>Desk &amp; Figure</th>
+              <th>Citation</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="news-wire-body" data-src="../data/news.json">
+            <tr>
+              <td class="ledger-id">EX-08</td>
+              <td>
+                <span class="ledger-subject">Who Really Pays For Your 2% Cash Back Card?</span>
+                <span class="ledger-sub">Interchange fees between 1.5% and 3.5% lift retail shelf prices for cash shoppers too.</span>
+              </td>
+              <td><span class="ledger-pill">Fintech</span><span class="ledger-sub stat-badge">3.5%</span></td>
+              <td class="mono"><a href="https://www.federalreserve.gov/" target="_blank" rel="noopener noreferrer">Federal Reserve</a></td>
+              <td>
+                <a class="ledger-link" href="https://www.youtube.com/watch?v=MYwAxvS-BjY" target="_blank" rel="noopener noreferrer">
+                  Watch Short &nearr;
+                </a>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-grid">
+        <span>&copy; 2026 The American Markup &bull; Complete Wire Archive</span>
+        <div class="footer-links">
+          <a href="../">Front Page</a>
+          <a href="../rss.xml">RSS</a>
+          <a href="../privacy/">Privacy Policy</a>
+          <a href="../terms/">Terms of Service</a>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>
