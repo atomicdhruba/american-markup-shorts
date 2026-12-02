@@ -6,66 +6,93 @@
     <title>Terms of Service — American Markup</title>
     <meta
       name="description"
-      content="Terms of Service and educational disclaimer for American Markup."
+      content="Terms of Service and educational non-advisory disclaimer for American Markup."
     />
+    <link rel="icon" type="image/svg+xml" href="../favicon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Libre+Franklin:wght@400;500;600;700&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..600&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="../styles.css" />
   </head>
   <body>
-    <header>
-      <div class="container nav">
-        <a class="brand" href="../">
-          <span class="brand-mark">AM</span>
-          <span>AMERICAN MARKUP</span>
-        </a>
-        <nav class="nav-links" aria-label="Primary">
-          <a href="../">Home</a>
-          <a href="../privacy/">Privacy Policy</a>
-          <a href="./">Terms</a>
+    <a class="skip-link" href="#main-content">Skip to terms</a>
+
+    <header class="masthead">
+      <div class="container">
+        <div class="dateline-bar">
+          <span>EXHIBIT B &bull; EDITORIAL TERMS</span>
+          <span class="dateline-live">AMERICANMARKUP.SITE</span>
+          <span>EFFECTIVE DEC 2, 2026</span>
+        </div>
+
+        <div class="wordmark-row">
+          <div class="wordmark-aside">Non-Advisory Notice<br />Educational Analysis</div>
+          <a class="wordmark" href="../">The American Markup</a>
+          <div class="wordmark-aside wordmark-aside--right">US Business<br />Source Cited</div>
+        </div>
+
+        <nav class="subnav" aria-label="Primary">
+          <a href="../">Front Page</a>
+          <a href="../#exhibits">Exhibit Index</a>
+          <a href="../privacy/">Privacy Filing</a>
+          <a href="./" aria-current="page">Terms</a>
         </nav>
       </div>
     </header>
 
-    <main class="container legal">
-      <span class="badge">Editorial Terms</span>
-      <h1>Terms of Service</h1>
-      <p class="updated">Effective Date: December 2, 2026 &bull; Domain: americanmarkup.site</p>
+    <main id="main-content" class="container docket-layout">
+      <aside class="docket-rail" aria-label="Terms Sections">
+        <h2 class="docket-rail-title">Terms Docket</h2>
+        <ol>
+          <li><a href="#sec-edu">Educational Only</a></li>
+          <li><a href="#sec-sources">Source Accuracy</a></li>
+          <li><a href="#sec-third">Third-Party Links</a></li>
+        </ol>
+      </aside>
 
-      <div class="legal-box">
-        <h2>1. Educational Purpose Only</h2>
-        <p>
-          Content published on <strong>americanmarkup.site</strong> and
-          <strong>@americanmarkup</strong> examines corporate business models, consumer pricing,
-          and technology economics strictly for general informational and educational purposes.
-          Nothing published constitutes personalized financial, investment, tax, or legal advice.
-        </p>
+      <article class="docket-body">
+        <span class="docket-meta">Docket AM-TOS-2026 &bull; Domain: americanmarkup.site</span>
+        <h1>Terms of Service</h1>
 
-        <h2>2. Sources &amp; Accuracy</h2>
-        <p>
-          Metrics and case studies summarize publicly available corporate filings, regulatory
-          reports, and business journalism. Figures are accurate to the cited sources at the time
-          of publication.
-        </p>
+        <section id="sec-edu" class="docket-section">
+          <h2>1. Educational &amp; Informational Purpose Only</h2>
+          <p>
+            Content published on <strong>americanmarkup.site</strong> and the
+            <strong>@americanmarkup</strong> YouTube channel examines corporate business models,
+            pricing strategies, payment networks, and consumer economics strictly for general
+            educational commentary. Nothing published constitutes personalized financial, investment,
+            tax, credit, or legal advice.
+          </p>
+        </section>
 
-        <h2>3. External Services</h2>
-        <p>
-          Channel viewing and community interactions on YouTube remain subject to YouTube's Terms
-          of Service and Google's Privacy Policy.
-        </p>
-      </div>
+        <section id="sec-sources" class="docket-section">
+          <h2>2. Source Grounding &amp; Point-in-Time Data</h2>
+          <p>
+            Visual figures summarize cited investor filings, regulatory datasets, and business news
+            reporting available on the publication date. Corporate fees, pricing tiers, and economic
+            statistics are subject to subsequent change by the respective companies.
+          </p>
+        </section>
+
+        <section id="sec-third" class="docket-section">
+          <h2>3. External Platforms</h2>
+          <p>
+            Video playback, comments, and interactions linked on YouTube remain governed by YouTube's
+            Terms of Service and Google's Privacy Policy.
+          </p>
+        </section>
+      </article>
     </main>
 
-    <footer>
-      <div class="container footer-inner">
-        <span>&copy; 2026 American Markup</span>
+    <footer class="site-footer">
+      <div class="container footer-grid">
+        <span>&copy; 2026 The American Markup &bull; Editorial Terms</span>
         <div class="footer-links">
-          <a href="../">Home</a>
-          <a href="../privacy/">Privacy Policy</a>
+          <a href="../">Front Page</a>
+          <a href="../privacy/">Privacy Filing</a>
         </div>
       </div>
     </footer>
