@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Privacy Policy — American Markup</title>
+    <meta
+      name="description"
+      content="Privacy Policy and Google API Services User Data disclosure for American Markup."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="../styles.css" />
+  </head>
+  <body>
+    <header>
+      <div class="container nav">
+        <a class="brand" href="../">
+          <span class="brand-mark">AM</span>
+          <span>AMERICAN MARKUP</span>
+        </a>
+        <nav class="nav-links" aria-label="Primary">
+          <a href="../">Home</a>
+          <a href="./">Privacy Policy</a>
+          <a href="../terms/">Terms</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="container legal">
+      <span class="badge">Legal &amp; API Compliance</span>
+      <h1>Privacy Policy</h1>
+      <p class="updated">Effective Date: December 2, 2026 &bull; Domain: americanmarkup.site</p>
+
+      <div class="legal-box">
+        <h2>1. Overview</h2>
+        <p>
+          American Markup operates <strong>americanmarkup.site</strong> and the official
+          <strong>@americanmarkup</strong> YouTube channel. Our static website is purely
+          informational and does not require account registration, sell user data, or serve
+          third-party advertising trackers.
+        </p>
+
+        <h2>2. Google &amp; YouTube API Data Usage</h2>
+        <p>
+          American Markup uses a private internal publishing application authorized exclusively by
+          the channel owner via Google OAuth 2.0 to automate video scheduling and analytics review
+          on our owned YouTube channel. Depending on granted scopes, the application accesses:
+        </p>
+        <ul>
+          <li>
+            <strong>YouTube Upload &amp; Channel Management (<code>https://www.googleapis.com/auth/youtube</code>):</strong>
+            Used solely to upload rendered Short videos, set publish schedules, apply video
+            metadata/thumbnails, and post author comments on American Markup videos.
+          </li>
+          <li>
+            <strong>YouTube Analytics Read-Only (<code>https://www.googleapis.com/auth/yt-analytics.readonly</code>):</strong>
+            Used solely to aggregate channel retention metrics (views, average view
+            duration, and average percentage viewed) inside our private Postgres database to
+            improve future editorial pacing.
+          </li>
+        </ul>
+        <p>
+          We do <strong>not</strong> access, store, or process data from external public Google
+          accounts, nor do we transfer or sell Google user data to third parties or data brokers.
+        </p>
+
+        <h2>3. Google API Services User Data Policy</h2>
+        <p>
+          American Markup's use and transfer of information received from Google APIs adheres to the
+          <a
+            href="https://developers.google.com/terms/api-services-user-data-policy"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Google API Services User Data Policy
+          </a>,
+          including the Limited Use requirements.
+        </p>
+
+        <h2>4. Data Storage, Security &amp; Revocation</h2>
+        <p>
+          OAuth credentials and channel analytics snapshots are stored exclusively in encrypted
+          CI secrets and access-controlled database infrastructure managed by the channel owner.
+          Access can be revoked at any time from your
+          <a
+            href="https://myaccount.google.com/permissions"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Google Account Permissions
+          </a>
+          page.
+        </p>
+
+        <h2>5. Contact</h2>
+        <p>
+          For privacy questions or data deletion requests regarding <strong>americanmarkup.site</strong>
+          or <strong>@americanmarkup</strong>, contact the publisher via GitHub at
+          <a href="https://github.com/atomicdhruba" target="_blank" rel="noopener noreferrer">
+            github.com/atomicdhruba
+          </a>
+          or YouTube at
+          <a href="https://www.youtube.com/@americanmarkup" target="_blank" rel="noopener noreferrer">
+            youtube.com/@americanmarkup
+          </a>.
+        </p>
+      </div>
+    </main>
+
+    <footer>
+      <div class="container footer-inner">
+        <span>&copy; 2026 American Markup</span>
+        <div class="footer-links">
+          <a href="../">Home</a>
+          <a href="../terms/">Terms of Service</a>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>
