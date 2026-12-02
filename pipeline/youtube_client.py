@@ -139,6 +139,24 @@ def set_thumbnail(
         return False
 
 
+def get_video_privacy_status(
+    *,
+    creds: Credentials,
+    video_id: str,
+) -> str | None:
+    """Fetch current privacyStatus ('public', 'unlisted', 'private') via videos.list (1 unit)."""
+    youtube = build("youtube", "v3", credentials=creds, cache_discovery=False)
+    try:
+        resp = youtube.videos().list(part="status", id=video_id).execute()
+        items = resp.get("items", [])
+        if not items:
+            return None
+        return str(items[0].get("status", {}).get("privacyStatus", "")).lower() or None
+    except HttpError as err:
+        print(f"[youtube] Warning: privacy check failed for {video_id} (HTTP {err.resp.status})")
+        return None
+
+
 def post_top_comment(
     *,
     creds: Credentials,

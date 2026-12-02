@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from typing import Any, Callable, Optional, TypeVar
@@ -121,10 +122,49 @@ class QuoteHighlightPayload(BaseModel):
     context: str
 
 
+class ReceiptLineItemPayload(BaseModel):
+    label: str
+    amount: str
+    highlight: bool
+    tag: str
+
+
+class ReceiptBreakdownPayload(BaseModel):
+    receipt_title: str
+    items: list[ReceiptLineItemPayload]
+    total_label: str
+    total_value: str
+    stamp_text: str
+
+
+class DollarSplitSegmentPayload(BaseModel):
+    label: str
+    share_pct: float
+    display_amount: str
+    highlight: bool
+
+
+class DollarSplitPayload(BaseModel):
+    split_title: str
+    total_bill: str
+    segments: list[DollarSplitSegmentPayload]
+    footnote: str
+
+
+class DotGridPayload(BaseModel):
+    grid_title: str
+    highlighted_count: int
+    extra_count: int
+    stat_headline: str
+    stat_label: str
+    subtext: str
+
+
 class GeminiSceneDTO(BaseModel):
     scene_type: str
     narration: str
     sfx: str
+    broll_query: Optional[str] = None
     hook_split: Optional[HookSplitPayload] = None
     stat_counter: Optional[StatCounterPayload] = None
     bar_chart: Optional[BarChartPayload] = None
@@ -134,6 +174,9 @@ class GeminiSceneDTO(BaseModel):
     comparison_table: Optional[ComparisonTablePayload] = None
     timeline_stack: Optional[TimelineStackPayload] = None
     quote_highlight: Optional[QuoteHighlightPayload] = None
+    receipt_breakdown: Optional[ReceiptBreakdownPayload] = None
+    dollar_split: Optional[DollarSplitPayload] = None
+    dot_grid: Optional[DotGridPayload] = None
 
 
 class GeminiBlueprintDTO(BaseModel):
@@ -164,6 +207,20 @@ BANNED_YMYL_PATTERNS = [
     r"\bmedical\s+advice\b",
     r"\bget\s+rich\s+quick\b",
     r"\btax\s+evasion\b",
+]
+
+VALID_SFX = {"whoosh", "pop", "tick", "stamp", "cash"}
+HOOK_STYLES: tuple[str, ...] = (
+    "shock_metric",
+    "hidden_mechanism",
+    "costly_mistake",
+    "contrarian_myth",
+)
+STALE_OPENER_PATTERNS = [
+    r"^\s*did\s+you\s+know\b",
+    r"^\s*hey\s+guys\b",
+    r"^\s*in\s+today'?s\s+video\b",
+    r"^\s*welcome\s+back\b",
 ]
 
 
@@ -225,7 +282,10 @@ def _dto_to_blueprint(dto: GeminiBlueprintDTO) -> ShortBlueprint:
         payload = payload_obj.model_dump()
         payload["scene_type"] = st
         payload["narration"] = sc.narration.strip()
-        payload["sfx"] = sc.sfx.strip() if sc.sfx.strip() in {"whoosh", "pop", "tick"} else "whoosh"
+        if sc.broll_query and sc.broll_query.strip():
+            payload["broll_query"] = sc.broll_query.strip()[:60]
+        clean_sfx = sc.sfx.strip()
+        payload["sfx"] = clean_sfx if clean_sfx in VALID_SFX else "whoosh"
         scenes.append(payload)
 
     return ShortBlueprint.model_validate(
@@ -237,10 +297,28 @@ def _dto_to_blueprint(dto: GeminiBlueprintDTO) -> ShortBlueprint:
             "description": dto.description.strip(),
             "tags": [t.strip() for t in dto.tags if t.strip()],
             "pinned_comment": dto.pinned_comment.strip(),
-            "synthetic_media_disclosure": True,
+            "synthetic_media_disclosure": False,
             "scenes": scenes,
         }
     )
+
+
+def pick_preferred_hook_style(weights: dict[str, dict[str, float]], seed_key: str) -> str:
+    """Deterministically rotate hook styles weighted by analytics performance."""
+    hook_w = weights.get("hook_style", {})
+    weighted_styles = [(style, max(0.2, float(hook_w.get(style, 1.0)))) for style in HOOK_STYLES]
+    total = sum(w for _, w in weighted_styles)
+    digest_int = int.from_bytes(
+        hashlib.sha256((seed_key or "american-markup").encode("utf-8")).digest()[:8],
+        "big",
+    )
+    target = (digest_int % 10000) / 10000.0 * total
+    cursor = 0.0
+    for style, weight in weighted_styles:
+        cursor += weight
+        if target <= cursor:
+            return style
+    return HOOK_STYLES[0]
 
 
 def _pick_weighted_guidance(weights: dict[str, dict[str, float]]) -> str:
@@ -259,7 +337,7 @@ def select_best_topic(
     model: str,
     candidates: list[TopicCandidate],
 ) -> TopicCandidate:
-    """Ask Gemini to pick the single most visual, high-retention US Business/Tech story."""
+    """Ask Gemini to pick the most relatable US consumer-markup / money-mechanics story."""
     if len(candidates) == 1:
         return candidates[0]
 
@@ -269,11 +347,11 @@ def select_best_topic(
         for idx, c in enumerate(batch)
     )
     prompt = (
-        "You are an elite US YouTube Shorts producer for a 'US Business, Fintech & Tech Money' channel.\n"
-        "Pick the single topic index below that maximizes BOTH US adult viewer share AND advertiser RPM.\n"
-        "PREFER: US household brands (Costco, Apple, Chase, Uber, Amazon, Netflix, airlines), "
-        "consumer pricing psychology, credit/fintech mechanics, and AI business economics.\n"
-        "AVOID: obscure developer-only coding news, partisan politics, or personal stock-picking advice.\n\n"
+        "You are an elite US YouTube Shorts producer for 'American Markup' (everyday US consumer economics & hidden business mechanics).\n"
+        "Pick the single topic index below that gives everyday US adults the strongest 'Wait, I pay for THAT?!' moment AND high advertiser RPM.\n"
+        "PREFER: US household brands (Costco, Starbucks, Target, Amazon, Chase, Uber, Netflix, airlines, Ticketmaster), "
+        "receipt markups, junk/service fees, loyalty lock-in, credit/fintech mechanics, and pricing psychology.\n"
+        "AVOID: dry Fed rate/bond chatter, executive reshuffles, obscure B2B SaaS/coding news, partisan politics, or personal stock-picking advice.\n\n"
         f"Candidates:\n{listing}"
     )
     parsed = _generate_structured(client, model, prompt, TopicSelection, temperature=0.2)
@@ -287,6 +365,7 @@ def generate_blueprint(
     topic: TopicCandidate,
     weights: dict[str, dict[str, float]],
     feedback: list[str] | None = None,
+    preferred_hook_style: str | None = None,
 ) -> ShortBlueprint:
     """Generate a structured, loop-ready ShortBlueprint grounded in the source story."""
     feedback_block = ""
@@ -296,37 +375,66 @@ def generate_blueprint(
             + "\n- ".join(feedback)
         )
 
-    prompt = f"""You are a US YouTube Shorts scriptwriter and motion-graphics director for the channel "American Markup".
+    hook_directive = (
+        f'- Target `hook_style`: "{preferred_hook_style}" (unless the source clearly fits another style better).'
+        if preferred_hook_style in HOOK_STYLES
+        else "- Choose the sharpest `hook_style` for this topic."
+    )
 
-SOURCE TOPIC (stay strictly grounded in these facts and verified business/engineering context — NEVER invent fake percentages, revenue numbers, or fake quotes):
+    prompt = f"""You are the lead writer and motion director for "American Markup", a viral US YouTube Shorts show explaining the hidden markups, fees, and business math behind everyday American spending.
+
+SOURCE TOPIC (stay strictly grounded in these facts and verified context — NEVER invent fake percentages, dollar amounts, or quotes):
 Title: {topic.title}
 Source: {topic.source_name} ({topic.source_url})
 Summary: {topic.summary}
 
 ADAPTIVE STRATEGY WEIGHTS:
 {_pick_weighted_guidance(weights)}
+{hook_directive}
+
+HOOK STYLE PLAYBOOK (Scene 0 MUST create immediate tension in its first 7 words):
+- "shock_metric": Lead with a jaw-dropping dollar figure on an everyday item (e.g. "Why a 79-dollar printer needs 3,000-dollar ink...").
+- "hidden_mechanism": Expose an invisible receipt/app trick happening behind the scenes (e.g. "Every tap in this coffee app funds...").
+- "costly_mistake": Show how a normal habit quietly costs regular shoppers extra money (e.g. "Paying cash at checkout quietly charges you...").
+- "contrarian_myth": Frame a common belief as a trap, NEVER as a flat true-sounding statement (e.g. "Think your bank pays for two percent cash back? Think again.").
+
+STORYTELLING & RETENTION ARCHITECTURE (CRITICAL):
+1. PERSONAL WALLET STAKES: Frame the story around an everyday US shopper's receipt, bill, or habit—NOT dry corporate MBA jargon.
+2. VOICE vs. VISUAL SEPARATION:
+   - Spoken `narration` tells the story in punchy, natural spoken American English (use contractions like "you're", "doesn't", "that's", short active sentences).
+   - On-screen visuals show PROOF ONLY (receipt line items, dollar splits, numbers, 2-5 word labels). NEVER repeat the spoken sentence inside a card!
+3. EXACT NUMBER PARITY & CLEAN TEXT:
+   - Every spoken number MUST match the on-screen visual number (if screen shows "$1.6B", narration MUST say "$1.6 billion", NEVER "over one billion").
+   - Never insert unnatural hyphens (write "unregulated", not "un-regulated").
+4. FAST VISUAL PACING (6 to 8 scenes, 80 to 125 words total, ~28-38 seconds):
+   - Keep each middle scene crisp (12-20 spoken words) so the graphic switches every ~2.5-4 seconds.
+   - NEVER use the same `scene_type` twice in a row.
+5. SEAMLESS SPOKEN LOOP:
+   - Scene N (`loop_closer`) narration MUST end mid-clause ("...which is why", "...so every time you", "...until you realize") with NO trailing period or ellipsis, connecting grammatically straight into Scene 0's first word!
+   - `loop_prompt` must be a sharp 2-4 word editorial cue (e.g. "FOLLOW THE MONEY ->" or "CHECK THE RECEIPT ->"), NEVER "Watch again".
+6. DEBATE-DRIVEN PINNED COMMENT:
+   - Write a short two-sided opinion prompt that sparks US viewer replies (e.g. "Smart loyalty engine or sneaky markup? Drop your take"), NEVER "Did you know...?".
+7. POLICY SAFE: Zero personal financial, investing, card-application, medical, or legal advice. Zero filler ("Hey guys", "Did you know", "In today's video").
 
 FIELD ENUM & LENGTH CONTRACT:
 - `hook_style`: one of "contrarian_myth", "shock_metric", "hidden_mechanism", "costly_mistake"
 - `sub_niche`: one of "us_business_money", "consumer_economics", "fintech_and_cards", "ai_business_models", "big_tech_money"
 - `accent_color`: hex string like "#38BDF8", "#22C55E", "#F59E0B", "#A855F7", or "#F43F5E"
-- `title`: 12-60 chars; `description`: 40-500 chars ending with `#shorts` + 3 hashtags and `{topic.source_name}`; `tags`: 5-8 items; `pinned_comment`: 10-150 chars.
-- `scenes`: 5 to 6 scenes total. Each scene sets `scene_type`, `narration`, `sfx` ("whoosh" | "pop" | "tick"), and ONLY the matching payload object for its `scene_type`:
-  * Scene 0 MUST have `scene_type="hook_split"` with `hook_split` populated (`kicker` <=28 chars, `headline` <=54 chars, `left_label`/`right_label` <=22 chars, `left_value`/`right_value` <=18 chars).
-  * Middle scenes (3-4 scenes) MUST use at least 2 distinct types from:
+- `title`: 12-60 chars; `description`: 40-500 chars ending with `#shorts` + 3 hashtags and `{topic.source_name}`; `tags`: 5-8 items; `pinned_comment`: 10-160 chars.
+- `scenes`: 6 to 8 scenes total. Each sets `scene_type`, `narration`, `sfx` ("whoosh" | "pop" | "tick" | "stamp" | "cash"), `broll_query` (concrete 2-4 word visual search query for real background video/photo, e.g. "grocery store checkout", "credit card terminal", "counting dollar bills", "coffee barista pouring", "airport terminal crowd" — NEVER abstract words like "economics"), and ONLY the matching payload object:
+  * Scene 0 MUST be `"hook_split"` (`kicker` <=28, `headline` <=54, `left_label`/`right_label` <=22, `left_value`/`right_value` <=18).
+  * Middle scenes (4-6 scenes) MUST pick at least 3 distinct visual types from:
+    - `"receipt_breakdown"` (`receipt_title` <=34, 2-4 `items` with `label` <=26, `amount` <=14, `highlight` bool, `tag` <=14; `total_label` <=20, `total_value` <=14, `stamp_text` <=20) — ideal for showing hidden fees/markups on a receipt!
+    - `"dollar_split"` (`split_title` <=40, `total_bill` <=18, 2-4 `segments` with `label` <=20, `share_pct` 1-100 summing ~100, `display_amount` <=14, `highlight` bool; `footnote` <=48) — ideal for who keeps each slice of $1 or $100!
+    - `"dot_grid"` (`grid_title` <=42, `highlighted_count` 1-100, `extra_count` 0-20, `stat_headline` <=16, `stat_label` <=34, `subtext` <=72) — ideal for ratios/percentages like 90% renewals or 104/100 seats!
     - `"stat_counter"` (`eyebrow` <=30, `number_prefix` <=4, `target_number`, `number_suffix` <=8, `decimals` 0-2, `caption` <=70)
-    - `"bar_chart"` (`chart_title` <=44, 2-4 `bars` with `label` <=18, `value` > 0, `display_value` <=14, `highlight` bool; `footnote` <=48)
+    - `"bar_chart"` (`chart_title` <=44, 2-4 `bars` with `label` <=18, `value` >0, `display_value` <=14, `highlight` bool; `footnote` <=48)
     - `"flow_diagram"` (`diagram_title` <=44, exactly 3 `steps` with `title` <=22, `detail` <=42)
     - `"callout_card"` (`badge` <=26, `headline` <=54, `highlight_phrase` <=42, `subtext` <=80)
     - `"comparison_table"` (`table_title` <=44, `left_header` <=18, `right_header` <=18, 2-4 `rows` with `feature` <=22, `left_value` <=14, `right_value` <=14, `winner`: "left"|"right"|"tie")
     - `"timeline_stack"` (`timeline_title` <=44, 3-5 `events` with `year` <=12, `event` <=36, `detail` <=48)
-    - `"quote_highlight"` (`quote` <=120, `attribution` <=36, `context` <=80) — only quote real documented figures or verified facts from the source.
-  * Final scene MUST have `scene_type="loop_closer"` with `loop_closer` populated (`takeaway_label` <=28 chars, `payoff_headline` <=56 chars, `loop_prompt` <=46 chars) whose spoken ending connects seamlessly into Scene 0's first phrase.
-
-STRICT VIRAL & POLICY RULES:
-1. Write for everyday US adults (American English, US dollars, relatable US consumer/business angle). Zero filler ("Hey guys", "Did you know", "In today's video").
-2. Total spoken words across all `scenes[].narration` MUST be 75 to 115 words (~28-40 seconds spoken).
-3. NEVER give personal financial, investing, credit-card-application, medical, or legal advice. Strictly educational business analysis.{feedback_block}"""
+    - `"quote_highlight"` (`quote` <=120, `attribution` <=36, `context` <=80)
+  * Final scene MUST be `"loop_closer"` (`takeaway_label` <=28, `payoff_headline` <=56, `loop_prompt` <=46).{feedback_block}"""
 
     dto = _generate_structured(client, model, prompt, GeminiBlueprintDTO, temperature=0.55)
     return _dto_to_blueprint(dto)
@@ -338,8 +446,17 @@ def _deterministic_policy_check(blueprint: ShortBlueprint) -> list[str]:
     for pattern in BANNED_YMYL_PATTERNS:
         if re.search(pattern, full_text, flags=re.IGNORECASE):
             issues.append(f"Matched restricted YMYL/spam phrase: {pattern}")
+    opener = blueprint.scenes[0].narration
+    for pattern in STALE_OPENER_PATTERNS:
+        if re.search(pattern, opener, flags=re.IGNORECASE):
+            issues.append("Scene 0 uses a stale filler opener; hook immediately with tension or wallet stakes")
+            break
     if len(set(s.scene_type for s in blueprint.scenes)) < 4:
         issues.append("Need at least 4 distinct scene types for high visual retention")
+    for prev, curr in zip(blueprint.scenes, blueprint.scenes[1:]):
+        if prev.scene_type == curr.scene_type:
+            issues.append(f"Adjacent scenes repeat scene_type='{curr.scene_type}'; vary visual templates every beat")
+            break
     return issues
 
 
@@ -367,8 +484,10 @@ def review_blueprint(
         f"Draft JSON:\n{json.dumps(blueprint.model_dump(), indent=2)}\n\n"
         "Score factual_score and retention_score from 1 to 10.\n"
         "Reject (`approved=false`) if:\n"
-        "- It invents unsupported numbers/claims contradicting the source.\n"
-        "- The opening scene feels generic or slow.\n"
+        "- It invents unsupported numbers/claims contradicting the source, OR spoken narration numbers mismatch on-screen scene numbers.\n"
+        "- Scene 0 sounds like a slow Wikipedia definition or states a myth without tension in the first 7 words.\n"
+        "- Visual cards parrot the full spoken narration sentence instead of showing crisp proof/labels.\n"
+        "- The final loop_closer narration does not connect grammatically into Scene 0's first word.\n"
         "- It gives personalized investing, medical, or legal advice.\n"
         "- Visual text exceeds container lengths or feels repetitive."
     )
@@ -393,7 +512,7 @@ def format_seo_description(blueprint: ShortBlueprint, topic: TopicCandidate) -> 
     formatted = (
         f"{body}\n\n"
         f"Source: {topic.source_name} ({topic.source_url})\n"
-        "Follow American Markup for daily 40-second breakdowns on US business, pricing & fintech."
+        "Follow American Markup for daily 35-second breakdowns on US business, pricing & fintech."
     )
     return formatted[:1450]
 
@@ -405,6 +524,7 @@ def _draft_and_review_topic(
     topic: TopicCandidate,
     weights: dict[str, dict[str, float]],
     max_attempts: int,
+    preferred_hook_style: str | None = None,
 ) -> tuple[ShortBlueprint | None, CriticVerdict | None, Exception | None]:
     feedback: list[str] | None = None
     last_blueprint: ShortBlueprint | None = None
@@ -413,7 +533,14 @@ def _draft_and_review_topic(
 
     for _ in range(max_attempts):
         try:
-            blueprint = generate_blueprint(client, model, topic, weights, feedback=feedback)
+            blueprint = generate_blueprint(
+                client,
+                model,
+                topic,
+                weights,
+                feedback=feedback,
+                preferred_hook_style=preferred_hook_style,
+            )
         except (ValidationError, ValueError) as exc:
             last_error = exc
             feedback = [f"Schema/length validation failed: {exc}"]
@@ -438,6 +565,7 @@ def create_verified_blueprint(
     max_attempts: int = 3,
     max_topic_fallbacks: int = 2,
     on_topic_rejected: Callable[[TopicCandidate, list[str]], None] | None = None,
+    seed_key: str = "",
 ) -> tuple[TopicCandidate, ShortBlueprint, CriticVerdict]:
     """Select best topic, generate blueprint, and pass Critic QA with topic fallback."""
     if not api_key:
@@ -454,6 +582,7 @@ def create_verified_blueprint(
     primary = select_best_topic(client, model, candidates)
     ordered_topics = [primary] + [c for c in candidates if c.slug != primary.slug]
     topic_pool = ordered_topics[: max(1, max_topic_fallbacks)]
+    target_hook = pick_preferred_hook_style(weights, seed_key or primary.slug)
 
     last_topic = primary
     last_blueprint: ShortBlueprint | None = None
@@ -467,6 +596,7 @@ def create_verified_blueprint(
             topic=topic,
             weights=weights,
             max_attempts=max_attempts,
+            preferred_hook_style=target_hook,
         )
         last_topic = topic
         if bp is not None:

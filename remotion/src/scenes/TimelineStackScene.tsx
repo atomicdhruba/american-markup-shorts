@@ -21,20 +21,21 @@ export const TimelineStackScene: React.FC<Props> = ({ data, accentColor }) => {
   return (
     <AbsoluteFill
       style={{
-        padding: "240px 72px 580px 72px",
+        padding: "185px 135px 460px 64px",
         display: "flex",
         flexDirection: "column",
         justifyContent: "center",
-        gap: 28,
+        gap: 26,
       }}
     >
       <h2
         style={{
           margin: 0,
-          fontSize: 54,
-          lineHeight: 1.12,
-          fontWeight: 700,
-          color: "#F8FAFC",
+          fontSize: 52,
+          lineHeight: 1.08,
+          fontWeight: 800,
+          color: "#FFFFFF",
+          textShadow: "0 6px 24px rgba(0, 0, 0, 0.85)",
         }}
       >
         {title}
@@ -45,10 +46,22 @@ export const TimelineStackScene: React.FC<Props> = ({ data, accentColor }) => {
           display: "flex",
           flexDirection: "column",
           gap: 0,
-          paddingLeft: 48,
-          borderLeft: `4px solid ${accentColor}44`,
+          padding: "26px 26px 8px 64px",
+          borderRadius: 26,
+          backgroundColor: "rgba(8, 12, 22, 0.72)",
+          backdropFilter: "blur(14px)",
+          border: "1px solid rgba(255, 255, 255, 0.16)",
         }}
       >
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 0,
+            paddingLeft: 32,
+            borderLeft: `4px solid ${accentColor}66`,
+          }}
+        >
         {rawEvents.map((evt, idx) => {
           const delay = idx * 8;
           const reveal = interpolate(frame, [delay + 4, delay + 18], [0, 1], {
@@ -74,7 +87,7 @@ export const TimelineStackScene: React.FC<Props> = ({ data, accentColor }) => {
               <div
                 style={{
                   position: "absolute",
-                  left: -62,
+                  left: -46,
                   top: 10,
                   width: 24,
                   height: 24,
@@ -108,7 +121,7 @@ export const TimelineStackScene: React.FC<Props> = ({ data, accentColor }) => {
                 style={{
                   fontSize: 28,
                   fontWeight: 500,
-                  color: "#94A3B8",
+                  color: "#CBD5E1",
                   lineHeight: 1.3,
                 }}
               >
@@ -117,6 +130,7 @@ export const TimelineStackScene: React.FC<Props> = ({ data, accentColor }) => {
             </div>
           );
         })}
+        </div>
       </div>
     </AbsoluteFill>
   );

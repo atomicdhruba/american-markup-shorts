@@ -24,20 +24,21 @@ export const ComparisonTableScene: React.FC<Props> = ({ data, accentColor }) => 
   return (
     <AbsoluteFill
       style={{
-        padding: "240px 72px 580px 72px",
+        padding: "185px 135px 460px 64px",
         display: "flex",
         flexDirection: "column",
         justifyContent: "center",
-        gap: 28,
+        gap: 26,
       }}
     >
       <h2
         style={{
           margin: 0,
-          fontSize: 54,
-          lineHeight: 1.12,
-          fontWeight: 700,
-          color: "#F8FAFC",
+          fontSize: 52,
+          lineHeight: 1.08,
+          fontWeight: 800,
+          color: "#FFFFFF",
+          textShadow: "0 6px 24px rgba(0, 0, 0, 0.85)",
         }}
       >
         {title}
@@ -46,9 +47,11 @@ export const ComparisonTableScene: React.FC<Props> = ({ data, accentColor }) => 
       <div
         style={{
           width: "100%",
-          borderRadius: 28,
-          backgroundColor: "rgba(15, 23, 42, 0.90)",
-          border: "1px solid rgba(148, 163, 184, 0.2)",
+          borderRadius: 26,
+          backgroundColor: "rgba(8, 12, 22, 0.76)",
+          backdropFilter: "blur(14px)",
+          border: "1px solid rgba(255, 255, 255, 0.18)",
+          boxShadow: "0 20px 44px rgba(0, 0, 0, 0.5)",
           overflow: "hidden",
         }}
       >

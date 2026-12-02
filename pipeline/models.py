@@ -19,6 +19,9 @@ SubNiche = Literal[
 ]
 
 
+SfxName = Literal["whoosh", "pop", "tick", "stamp", "cash"]
+
+
 class TopicCandidate(BaseModel):
     """Candidate story discovered from curated tech/business RSS or APIs."""
 
@@ -40,8 +43,9 @@ class HookSplitScene(BaseModel):
     left_value: str = Field(..., max_length=18)
     right_label: str = Field(..., max_length=22)
     right_value: str = Field(..., max_length=18)
+    broll_query: str = Field(default="american retail checkout", max_length=60)
     narration: str = Field(..., min_length=15, max_length=220)
-    sfx: Literal["whoosh", "pop", "tick"] = "whoosh"
+    sfx: SfxName = "whoosh"
 
 
 class StatCounterScene(BaseModel):
@@ -54,8 +58,9 @@ class StatCounterScene(BaseModel):
     number_suffix: str = Field(default="", max_length=8, description="Unit like B, M, %, ms, x")
     decimals: int = Field(default=0, ge=0, le=2)
     caption: str = Field(..., max_length=70)
+    broll_query: str = Field(default="us dollar cash money", max_length=60)
     narration: str = Field(..., min_length=15, max_length=260)
-    sfx: Literal["whoosh", "pop", "tick"] = "pop"
+    sfx: SfxName = "pop"
 
 
 class BarDatum(BaseModel):
@@ -74,8 +79,9 @@ class BarChartScene(BaseModel):
     chart_title: str = Field(..., max_length=44)
     bars: list[BarDatum] = Field(..., min_length=2, max_length=4)
     footnote: str = Field(default="", max_length=48)
+    broll_query: str = Field(default="retail shopping aisle", max_length=60)
     narration: str = Field(..., min_length=15, max_length=260)
-    sfx: Literal["whoosh", "pop", "tick"] = "tick"
+    sfx: SfxName = "tick"
 
 
 class FlowStep(BaseModel):
@@ -91,8 +97,9 @@ class FlowDiagramScene(BaseModel):
     scene_type: Literal["flow_diagram"] = "flow_diagram"
     diagram_title: str = Field(..., max_length=44)
     steps: list[FlowStep] = Field(..., min_length=3, max_length=3)
+    broll_query: str = Field(default="credit card terminal payment", max_length=60)
     narration: str = Field(..., min_length=20, max_length=280)
-    sfx: Literal["whoosh", "pop", "tick"] = "whoosh"
+    sfx: SfxName = "whoosh"
 
 
 class CalloutCardScene(BaseModel):
@@ -103,8 +110,9 @@ class CalloutCardScene(BaseModel):
     headline: str = Field(..., max_length=54)
     highlight_phrase: str = Field(..., max_length=42)
     subtext: str = Field(..., max_length=80)
+    broll_query: str = Field(default="person checking receipt", max_length=60)
     narration: str = Field(..., min_length=15, max_length=260)
-    sfx: Literal["whoosh", "pop", "tick"] = "pop"
+    sfx: SfxName = "pop"
 
 
 class LoopCloserScene(BaseModel):
@@ -113,9 +121,10 @@ class LoopCloserScene(BaseModel):
     scene_type: Literal["loop_closer"] = "loop_closer"
     takeaway_label: str = Field(..., max_length=28)
     payoff_headline: str = Field(..., max_length=58)
-    loop_prompt: str = Field(..., max_length=48, description="Short CTA/loop hint like WATCH AGAIN ->")
+    loop_prompt: str = Field(..., max_length=48, description="Short editorial loop cue like FOLLOW THE DOLLAR ->")
+    broll_query: str = Field(default="cash register checkout store", max_length=60)
     narration: str = Field(..., min_length=15, max_length=220)
-    sfx: Literal["whoosh", "pop", "tick"] = "whoosh"
+    sfx: SfxName = "whoosh"
 
 
 class ComparisonRow(BaseModel):
@@ -135,8 +144,9 @@ class ComparisonTableScene(BaseModel):
     left_header: str = Field(..., max_length=18)
     right_header: str = Field(..., max_length=18)
     rows: list[ComparisonRow] = Field(..., min_length=2, max_length=4)
+    broll_query: str = Field(default="american consumer shopping", max_length=60)
     narration: str = Field(..., min_length=15, max_length=260)
-    sfx: Literal["whoosh", "pop", "tick"] = "tick"
+    sfx: SfxName = "tick"
 
 
 class TimelineEvent(BaseModel):
@@ -153,8 +163,9 @@ class TimelineStackScene(BaseModel):
     scene_type: Literal["timeline_stack"] = "timeline_stack"
     timeline_title: str = Field(..., max_length=44)
     events: list[TimelineEvent] = Field(..., min_length=3, max_length=5)
+    broll_query: str = Field(default="wall street city skyline", max_length=60)
     narration: str = Field(..., min_length=15, max_length=280)
-    sfx: Literal["whoosh", "pop", "tick"] = "tick"
+    sfx: SfxName = "tick"
 
 
 class QuoteHighlightScene(BaseModel):
@@ -164,8 +175,69 @@ class QuoteHighlightScene(BaseModel):
     quote: str = Field(..., max_length=120)
     attribution: str = Field(..., max_length=36)
     context: str = Field(default="", max_length=80)
+    broll_query: str = Field(default="newspaper financial documents", max_length=60)
     narration: str = Field(..., min_length=15, max_length=260)
-    sfx: Literal["whoosh", "pop", "tick"] = "pop"
+    sfx: SfxName = "pop"
+
+
+class ReceiptLineItem(BaseModel):
+    """Single line item on a stylized consumer receipt."""
+
+    label: str = Field(..., max_length=26)
+    amount: str = Field(..., max_length=14)
+    highlight: bool = False
+    tag: str = Field(default="", max_length=14)
+
+
+class ReceiptBreakdownScene(BaseModel):
+    """Itemized receipt showing hidden fees, markups, or price splits."""
+
+    scene_type: Literal["receipt_breakdown"] = "receipt_breakdown"
+    receipt_title: str = Field(..., max_length=34)
+    items: list[ReceiptLineItem] = Field(..., min_length=2, max_length=4)
+    total_label: str = Field(..., max_length=20)
+    total_value: str = Field(..., max_length=14)
+    stamp_text: str = Field(..., max_length=20)
+    broll_query: str = Field(default="grocery store checkout receipt", max_length=60)
+    narration: str = Field(..., min_length=15, max_length=260)
+    sfx: SfxName = "stamp"
+
+
+class DollarSplitSegment(BaseModel):
+    """Single slice in a DollarSplitScene stacked bill breakdown."""
+
+    label: str = Field(..., max_length=20)
+    share_pct: float = Field(..., gt=0, le=100)
+    display_amount: str = Field(..., max_length=14)
+    highlight: bool = False
+
+
+class DollarSplitScene(BaseModel):
+    """Visualizes how $1 or $100 splits across stakeholders."""
+
+    scene_type: Literal["dollar_split"] = "dollar_split"
+    split_title: str = Field(..., max_length=40)
+    total_bill: str = Field(..., max_length=18)
+    segments: list[DollarSplitSegment] = Field(..., min_length=2, max_length=4)
+    footnote: str = Field(default="", max_length=48)
+    broll_query: str = Field(default="counting dollar bills cash", max_length=60)
+    narration: str = Field(..., min_length=15, max_length=260)
+    sfx: SfxName = "cash"
+
+
+class DotGridScene(BaseModel):
+    """10x10 visual grid turning percentages or ratios into instant visual proof."""
+
+    scene_type: Literal["dot_grid"] = "dot_grid"
+    grid_title: str = Field(..., max_length=42)
+    highlighted_count: int = Field(..., ge=1, le=100)
+    extra_count: int = Field(default=0, ge=0, le=20)
+    stat_headline: str = Field(..., max_length=16)
+    stat_label: str = Field(..., max_length=34)
+    subtext: str = Field(default="", max_length=72)
+    broll_query: str = Field(default="crowded american supermarket", max_length=60)
+    narration: str = Field(..., min_length=15, max_length=260)
+    sfx: SfxName = "pop"
 
 
 SceneInput = Annotated[
@@ -179,6 +251,9 @@ SceneInput = Annotated[
         ComparisonTableScene,
         TimelineStackScene,
         QuoteHighlightScene,
+        ReceiptBreakdownScene,
+        DollarSplitScene,
+        DotGridScene,
     ],
     Field(discriminator="scene_type"),
 ]
@@ -194,8 +269,8 @@ class ShortBlueprint(BaseModel):
     description: str = Field(..., min_length=30, max_length=1500)
     tags: list[str] = Field(..., min_length=5, max_length=10)
     pinned_comment: str = Field(..., min_length=10, max_length=180)
-    synthetic_media_disclosure: bool = True
-    scenes: list[SceneInput] = Field(..., min_length=5, max_length=7)
+    synthetic_media_disclosure: bool = False
+    scenes: list[SceneInput] = Field(..., min_length=5, max_length=9)
 
     @field_validator("title")
     @classmethod
@@ -209,9 +284,9 @@ class ShortBlueprint(BaseModel):
         if self.scenes[-1].scene_type != "loop_closer":
             raise ValueError("Last scene must be loop_closer for replay retention")
         total_words = sum(len(s.narration.split()) for s in self.scenes)
-        if not (55 <= total_words <= 140):
+        if not (55 <= total_words <= 155):
             raise ValueError(
-                f"Total narration word count {total_words} outside 55-140 word viral window"
+                f"Total narration word count {total_words} outside 55-155 word viral window"
             )
         return self
 
@@ -237,12 +312,14 @@ class CaptionWord(BaseModel):
 
 
 class RenderedSceneProps(BaseModel):
-    """Scene payload enriched with exact TTS audio timings for Remotion."""
+    """Scene payload enriched with exact TTS audio timings and B-roll background for Remotion."""
 
     scene_type: str
     durationInFrames: int
     startFrame: int
     audioFile: str
+    mediaFile: str = ""
+    mediaType: Literal["video", "image", "none"] = "none"
     sfx: str
     captions: list[CaptionWord]
     data: dict
@@ -257,6 +334,7 @@ class RemotionProps(BaseModel):
     height: int = 1920
     totalDurationInFrames: int
     accentColor: str
+    hookStyle: str = "hidden_mechanism"
     seriesBadge: str
     musicFile: str
     scenes: list[RenderedSceneProps]

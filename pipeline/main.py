@@ -14,6 +14,7 @@ from scripts.generate_audio_assets import ensure_audio_assets
 from .config import load_settings
 from .db import NeonDB
 from .discovery import fetch_candidate_topics, is_similar_to_recent
+from .media_fetcher import populate_scene_broll
 from .models import RemotionProps, ShortBlueprint
 from .renderer import prepare_remotion_public, render_short_mp4
 from .script_generator import create_verified_blueprint
@@ -23,6 +24,7 @@ from .tts_kokoro import select_voice, synthesize_short_audio
 from .youtube_client import (
     build_credentials,
     fetch_video_analytics,
+    get_video_privacy_status,
     post_top_comment,
     set_thumbnail,
     upload_short,
@@ -30,71 +32,90 @@ from .youtube_client import (
 
 
 def _demo_blueprint() -> ShortBlueprint:
-    """Deterministic offline blueprint for --demo-render verification without LLM/DB."""
+    """Deterministic offline blueprint for --demo-render showcasing receipt, dollar-split & dot-grid scenes."""
     return ShortBlueprint(
-        hook_style="shock_metric",
-        sub_niche="ai_architecture",
-        accent_color="#38BDF8",
-        title="How Stripe Stops Card Fraud in 40 Milliseconds",
+        hook_style="costly_mistake",
+        sub_niche="fintech_and_cards",
+        accent_color="#22C55E",
+        title="The Hidden 2% Tax Inside Your Cash Purchase",
         description=(
-            "Every time you tap a card online, Stripe evaluates hundreds of signals "
-            "before your payment finishes loading. #shorts #tech #ai #fintech"
+            "Paying cash at checkout doesn't dodge credit card rewards costs—merchants bake them "
+            "into every shelf tag. #shorts #fintech #cashback #economics"
         ),
-        tags=["stripe", "ai", "tech breakdown", "fraud detection", "software engineering", "shorts"],
-        pinned_comment="Did you think fraud checks ran after checkout or before?",
-        synthetic_media_disclosure=True,
+        tags=["credit card", "cash back", "american markup", "retail pricing", "economics", "shorts"],
+        pinned_comment="Fair pricing model or hidden tax on cash buyers? Drop your take below",
+        synthetic_media_disclosure=False,
         scenes=[
             {
                 "scene_type": "hook_split",
-                "kicker": "40MS FRAUD CHECK",
-                "headline": "Why Your Card Never Fails Slowly",
-                "left_label": "Human Review",
-                "left_value": "12 Min",
-                "right_label": "AI Model",
-                "right_value": "40 ms",
-                "narration": "Your card gets checked against billions of payments faster than you blink.",
+                "kicker": "CHECKOUT MARKUP",
+                "headline": "Paying Cash Still Costs You 2%",
+                "left_label": "What You Think",
+                "left_value": "Banks Pay",
+                "right_label": "Reality",
+                "right_value": "Shoppers Pay",
+                "broll_query": "grocery store checkout cash",
+                "narration": "Paying cash at checkout still costs you two percent. Your bank isn't paying for rewards.",
                 "sfx": "whoosh",
             },
             {
-                "scene_type": "stat_counter",
-                "eyebrow": "EVALUATION WINDOW",
-                "number_prefix": "",
-                "target_number": 40,
-                "number_suffix": " ms",
-                "decimals": 0,
-                "caption": "Total decision budget per checkout tap",
-                "narration": "Stripe Radar gets just forty milliseconds before checkout starts lagging.",
+                "scene_type": "receipt_breakdown",
+                "receipt_title": "YOUR $100 GROCERY BILL",
+                "items": [
+                    {"label": "Goods & Store Margin", "amount": "$97.00", "highlight": False, "tag": ""},
+                    {"label": "Baked-In Swipe Fee", "amount": "$3.00", "highlight": True, "tag": "HIDDEN MARKUP"},
+                ],
+                "total_label": "Shelf Total",
+                "total_value": "$100.00",
+                "stamp_text": "3% BUILT IN",
+                "broll_query": "shopping receipt supermarket",
+                "narration": "Every time a card swipes, stores lose up to three percent in processing fees.",
+                "sfx": "tick",
+            },
+            {
+                "scene_type": "dollar_split",
+                "split_title": "WHO KEEPS THE $3 SWIPE FEE",
+                "total_bill": "$3.00 FEE",
+                "segments": [
+                    {"label": "Card Issuing Bank", "share_pct": 70, "display_amount": "$2.10", "highlight": True},
+                    {"label": "Card Network & Tech", "share_pct": 30, "display_amount": "$0.90", "highlight": False},
+                ],
+                "footnote": "Issuers use that cut to fund 2% cash back",
+                "broll_query": "credit card payment machine",
+                "narration": "Most of that three dollar fee goes to the bank to fund points and perks.",
+                "sfx": "cash",
+            },
+            {
+                "scene_type": "dot_grid",
+                "grid_title": "EVERY SHOPPER PAYS THE MARKUP",
+                "highlighted_count": 100,
+                "extra_count": 0,
+                "stat_headline": "100%",
+                "stat_label": "Buyers face higher sticker prices",
+                "subtext": "Stores rarely discount cash, so cash buyers subsidize rewards.",
+                "broll_query": "supermarket shopping aisle",
+                "narration": "So stores raise shelf prices for everyone, meaning cash buyers pay more without rewards",
                 "sfx": "pop",
             },
             {
                 "scene_type": "flow_diagram",
-                "diagram_title": "REAL-TIME RISK PIPELINE",
+                "diagram_title": "THE REWARDS LOOP",
                 "steps": [
-                    {"title": "1. Collect Signals", "detail": "Device, IP, velocity, card BIN"},
-                    {"title": "2. Score Models", "detail": "Gradient trees + embeddings"},
-                    {"title": "3. Approve or Block", "detail": "Instant risk score verdict"},
+                    {"title": "1. Card Swipe", "detail": "Store pays 1.5% to 3.5% fee"},
+                    {"title": "2. Higher Shelf Tag", "detail": "Retailers bake fees into prices"},
+                    {"title": "3. Cash Subsidy", "detail": "Non-card buyers get zero rebate"},
                 ],
-                "narration": "First it collects device signals, then scores embeddings in parallel, then outputs one risk score.",
+                "broll_query": "us dollar bills cash",
+                "narration": "You pay the higher price either way at the register, which explains why",
                 "sfx": "whoosh",
             },
             {
-                "scene_type": "bar_chart",
-                "chart_title": "SIGNAL LATENCY BUDGET",
-                "bars": [
-                    {"label": "Network Parse", "value": 8, "display_value": "8ms", "highlight": False},
-                    {"label": "Feature Lookup", "value": 19, "display_value": "19ms", "highlight": True},
-                    {"label": "Model Inference", "value": 13, "display_value": "13ms", "highlight": False},
-                ],
-                "footnote": "Shared feature store cuts lookup time",
-                "narration": "Most of that time goes to feature lookups rather than the neural network itself.",
-                "sfx": "tick",
-            },
-            {
                 "scene_type": "loop_closer",
-                "takeaway_label": "NETWORK EFFECT",
-                "payoff_headline": "Every Transaction Trains Tomorrow's Defense",
-                "loop_prompt": "And that's why ->",
-                "narration": "Every blocked scam updates the shared graph instantly, which is why...",
+                "takeaway_label": "CHECK THE RECEIPT",
+                "payoff_headline": "Your Cash Covers Someone Else's Points",
+                "loop_prompt": "FOLLOW THE DOLLAR ->",
+                "broll_query": "modern retail cashier checkout",
+                "narration": "So every swipe quietly marks up the whole aisle, which explains why",
                 "sfx": "whoosh",
             },
         ],
@@ -112,6 +133,10 @@ def run_daily(args: argparse.Namespace) -> int:
     if audio_dir.exists():
         shutil.rmtree(audio_dir)
 
+    broll_dir = settings.remotion_dir / "public" / "broll"
+    if broll_dir.exists():
+        shutil.rmtree(broll_dir)
+
     selected_voice = select_voice(run_id, settings.kokoro_voice_pool, settings.kokoro_voice)
 
     if args.demo_render:
@@ -126,6 +151,11 @@ def run_daily(args: argparse.Namespace) -> int:
             speed=settings.kokoro_speed,
             fps=settings.fps,
             audio_out_dir=audio_dir,
+        )
+        props = populate_scene_broll(
+            props=props,
+            broll_dir=broll_dir,
+            pexels_api_key=settings.pexels_api_key,
         )
         props_path = prepare_remotion_public(
             props=props,
@@ -168,6 +198,7 @@ def run_daily(args: argparse.Namespace) -> int:
         candidates=fresh_candidates,
         weights=weights,
         on_topic_rejected=_record_rejected_topic,
+        seed_key=run_id,
     )
     topic_id = db.insert_topic_if_new(topic, status="used" if verdict.approved else "rejected")
     if not verdict.approved:
@@ -185,6 +216,11 @@ def run_daily(args: argparse.Namespace) -> int:
         speed=settings.kokoro_speed,
         fps=settings.fps,
         audio_out_dir=audio_dir,
+    )
+    props = populate_scene_broll(
+        props=props,
+        broll_dir=broll_dir,
+        pexels_api_key=settings.pexels_api_key,
     )
     duration_seconds = props.totalDurationInFrames / float(props.fps)
     props_path = prepare_remotion_public(
@@ -212,6 +248,7 @@ def run_daily(args: argparse.Namespace) -> int:
     youtube_video_id: str | None = None
     publish_at: str | None = None
     publish_status = "rendered"
+    comment_posted = False
     if not (args.dry_run or settings.dry_run):
         today_utc = datetime.now(timezone.utc).date()
         quota = db.get_daily_quota_usage(today_utc)
@@ -243,6 +280,7 @@ def run_daily(args: argparse.Namespace) -> int:
                 comment_text=blueprint.pinned_comment,
             ):
                 db.record_quota_usage(today_utc, 50)
+                comment_posted = True
 
         if publish_at:
             publish_status = "scheduled"
@@ -261,6 +299,7 @@ def run_daily(args: argparse.Namespace) -> int:
         publish_status=publish_status,
         youtube_video_id=youtube_video_id,
         youtube_privacy=settings.youtube_privacy_status,
+        comment_posted=comment_posted,
     )
 
     send_short_preview(
@@ -326,6 +365,45 @@ def run_weekly_maintenance() -> int:
     return 0
 
 
+def run_post_comments() -> int:
+    """Post engagement comments on scheduled Shorts once YouTube flips them to public."""
+    settings = load_settings()
+    if not settings.youtube_refresh_token:
+        print("[comments] Skipping (YOUTUBE_REFRESH_TOKEN missing)")
+        return 0
+
+    db = NeonDB(settings.database_url)
+    db.ensure_schema(settings.root_dir / "sql" / "001_init.sql")
+    pending = db.get_videos_pending_comment(days=7)
+    if not pending:
+        print("[comments] No pending videos awaiting engagement comments.")
+        return 0
+
+    today_utc = datetime.now(timezone.utc).date()
+    quota = db.get_daily_quota_usage(today_utc)
+    if quota["units_used"] + 60 > settings.youtube_daily_quota_limit:
+        print("[comments] Daily quota guard close to limit; skipping comment posting.")
+        return 0
+
+    creds = build_credentials(
+        settings.youtube_client_id,
+        settings.youtube_client_secret,
+        settings.youtube_refresh_token,
+    )
+    posted = 0
+    for row in pending:
+        yt_id = row["youtube_video_id"]
+        privacy = get_video_privacy_status(creds=creds, video_id=yt_id)
+        db.record_quota_usage(today_utc, 1)
+        if privacy in {"public", "unlisted"}:
+            if post_top_comment(creds=creds, video_id=yt_id, comment_text=row["pinned_comment"]):
+                db.record_quota_usage(today_utc, 50)
+                db.mark_comment_posted(row["id"], mark_published=(privacy == "public"))
+                posted += 1
+    print(f"[comments] Checked {len(pending)} pending videos, posted {posted} comment(s).")
+    return 0
+
+
 def run_check_db() -> int:
     """Verify Neon Postgres connection, apply schema, and test read/write round-trip."""
     settings = load_settings()
@@ -344,6 +422,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--demo-render", action="store_true", help="Offline render test (no DB/Gemini/YT)")
     parser.add_argument("--force", action="store_true", help="Re-run even if run_id exists in Neon")
     parser.add_argument("--weekly", action="store_true", help="Run weekly analytics sync & Neon backup")
+    parser.add_argument("--post-comments", action="store_true", help="Post pinned comments on newly published Shorts")
     parser.add_argument("--check-db", action="store_true", help="Apply schema and verify Neon connection")
     return parser.parse_args(argv)
 
@@ -352,4 +431,6 @@ if __name__ == "__main__":
     cli_args = parse_args(sys.argv[1:])
     if cli_args.check_db:
         raise SystemExit(run_check_db())
+    if cli_args.post_comments:
+        raise SystemExit(run_post_comments())
     raise SystemExit(run_weekly_maintenance() if cli_args.weekly else run_daily(cli_args))

@@ -25,12 +25,12 @@ export const SafeCaptions: React.FC<Props> = ({ captions, accentColor }) => {
         timestampMs: c.timestampMs,
         confidence: c.confidence,
       })),
-      combineTokensWithinMilliseconds: 950,
+      combineTokensWithinMilliseconds: 680,
     }).pages;
   }, [captions]);
 
   const activePage = pages.find(
-    (p) => timeMs >= p.startMs && timeMs <= p.startMs + p.durationMs + 120
+    (p) => timeMs >= p.startMs && timeMs <= p.startMs + p.durationMs + 100
   );
 
   if (!activePage) {
@@ -42,9 +42,9 @@ export const SafeCaptions: React.FC<Props> = ({ captions, accentColor }) => {
     <div
       style={{
         position: "absolute",
-        bottom: 430,
-        left: 72,
-        right: 170,
+        bottom: 350,
+        left: 64,
+        right: 155,
         display: "flex",
         justifyContent: "center",
         pointerEvents: "none",
@@ -56,40 +56,47 @@ export const SafeCaptions: React.FC<Props> = ({ captions, accentColor }) => {
           flexWrap: "wrap",
           justifyContent: "center",
           alignItems: "center",
-          gap: "12px 22px",
-          padding: "16px 24px",
-          borderRadius: 20,
-          backgroundColor: "rgba(6, 9, 19, 0.72)",
-          border: "1px solid rgba(255, 255, 255, 0.12)",
+          gap: "8px 18px",
+          padding: "8px 12px",
         }}
       >
         {activePage.tokens.map((token, idx) => {
+          const wordText = token.text.trim();
           const isSpoken = timeMs >= token.fromMs && timeMs <= token.toMs + 60;
+          const isMetric = /[$%\d]/.test(wordText);
           const popFrame = Math.max(0, frame - Math.floor((token.fromMs / 1000) * fps));
           const wordScale = isSpoken
             ? 1 +
-              0.1 *
+              0.08 *
                 spring({
                   frame: popFrame,
                   fps,
-                  config: { damping: 14, stiffness: 280 },
+                  config: { damping: 14, stiffness: 300 },
                 })
             : 1;
+
+          const wordColor = isSpoken
+            ? accentColor
+            : isMetric
+              ? "#FDE047"
+              : "#FFFFFF";
 
           return (
             <span
               key={`${token.fromMs}-${idx}`}
               style={{
-                fontSize: 50,
-                fontWeight: 700,
-                lineHeight: 1.15,
-                color: isSpoken ? accentColor : "#F8FAFC",
-                textShadow: "0 4px 18px rgba(0, 0, 0, 0.9)",
+                fontSize: 58,
+                fontWeight: 800,
+                lineHeight: 1.12,
+                color: wordColor,
+                WebkitTextStroke: "3px #020617",
+                paintOrder: "stroke fill",
+                textShadow: "0 6px 20px rgba(0, 0, 0, 0.95)",
                 scale: String(wordScale),
                 display: "inline-block",
               }}
             >
-              {token.text.trim()}
+              {wordText}
             </span>
           );
         })}

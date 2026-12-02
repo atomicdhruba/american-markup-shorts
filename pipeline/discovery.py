@@ -291,6 +291,94 @@ EVERGREEN_BANK: list[TopicCandidate] = [
         ),
         keywords=["shrinkflation", "pricing", "consumer", "inflation", "retail"],
     ),
+    TopicCandidate(
+        slug="evergreen-hotel-resort-fees",
+        title="Why US Hotels Hide $45 Per Night Behind Mandatory Resort Fees",
+        source_name="US Business Case Bank",
+        source_url="https://www.ftc.gov/",
+        summary=(
+            "Hotels advertise artificially low base rates on booking sites, then tack on mandatory "
+            "$35-$55 nightly resort or destination fees at checkout so comparison pages look cheaper."
+        ),
+        keywords=["hotel", "resort", "fees", "checkout", "markup"],
+    ),
+    TopicCandidate(
+        slug="evergreen-concert-service-fees",
+        title="Why a $100 Concert Ticket Costs $138 at Checkout",
+        source_name="US Business Case Bank",
+        source_url="https://www.justice.gov/",
+        summary=(
+            "Ticketing platforms add 25% to 35% in service, facility, and order processing fees "
+            "that get split between venues, promoters, and ticketing companies while taking the blame."
+        ),
+        keywords=["ticket", "concert", "fees", "checkout", "pricing"],
+    ),
+    TopicCandidate(
+        slug="evergreen-printer-ink-markup",
+        title="Why a $79 Printer Needs $3,000-Per-Gallon Ink Cartridges",
+        source_name="US Business Case Bank",
+        source_url="https://www.ftc.gov/",
+        summary=(
+            "Printer makers sell hardware at near-cost or a loss and lock cartridges with chips "
+            "because replacement ink yields massive 60%+ gross margins over the printer's life."
+        ),
+        keywords=["printer", "ink", "markup", "hardware", "subscription"],
+    ),
+    TopicCandidate(
+        slug="evergreen-gym-membership-math",
+        title="How $15-a-Month Gyms Make Money When Nobody Shows Up",
+        source_name="US Business Case Bank",
+        source_url="https://investor.planetfitness.com/",
+        summary=(
+            "Budget US gyms sell thousands of low-friction monthly memberships knowing roughly "
+            "two-thirds of members rarely visit, keeping capacity empty while collecting recurring dues."
+        ),
+        keywords=["gym", "membership", "subscription", "breakage", "pricing"],
+    ),
+    TopicCandidate(
+        slug="evergreen-airport-water-markup",
+        title="Why a $1 Bottle of Water Costs $6 Past Airport Security",
+        source_name="US Business Case Bank",
+        source_url="https://www.faa.gov/",
+        summary=(
+            "Once travelers pass TSA, captive concessions pay high airport rent and revenue-share "
+            "fees, turning everyday snacks and bottled water into 300%+ markup items."
+        ),
+        keywords=["airport", "water", "markup", "travel", "pricing"],
+    ),
+    TopicCandidate(
+        slug="evergreen-extended-warranty-margin",
+        title="Why Cashiers Always Push the $40 Extended Protection Plan",
+        source_name="US Business Case Bank",
+        source_url="https://www.ftc.gov/",
+        summary=(
+            "Modern electronics fail far less during the 2-year window than shoppers fear, letting "
+            "retailers keep roughly 50% or more of extended warranty premiums as pure profit."
+        ),
+        keywords=["warranty", "retail", "checkout", "margin", "electronics"],
+    ),
+    TopicCandidate(
+        slug="evergreen-bnpl-merchant-fees",
+        title="How '0% Interest' Pay-in-4 Apps Still Make Billions",
+        source_name="US Business Case Bank",
+        source_url="https://www.consumerfinance.gov/",
+        summary=(
+            "Buy Now Pay Later apps charge merchants 4% to 6% per order—double standard card fees—"
+            "because splitting checkout payments lifts average shopper cart sizes by 20% or more."
+        ),
+        keywords=["bnpl", "checkout", "fees", "fintech", "retail"],
+    ),
+    TopicCandidate(
+        slug="evergreen-grocery-loyalty-pricing",
+        title="Why Grocery Stores Charge 25% More Unless You Scan Their App",
+        source_name="US Business Case Bank",
+        source_url="https://www.ftc.gov/",
+        summary=(
+            "Digital-only loyalty discounts let supermarkets raise baseline shelf prices for casual "
+            "shoppers while collecting purchase history data to sell targeted retail media ads."
+        ),
+        keywords=["grocery", "loyalty", "pricing", "receipt", "data"],
+    ),
 ]
 
 US_HIGH_RPM_TERMS = {
@@ -300,11 +388,19 @@ US_HIGH_RPM_TERMS = {
     "credit", "card", "bank", "fee", "fees", "price", "prices", "pricing",
     "subscription", "profit", "revenue", "billion", "million", "dollar", "dollars",
     "ai", "fintech", "retail", "consumer", "mortgage", "insurance", "rent",
+    "receipt", "markup", "hidden", "junk", "resort", "ticket", "tipping",
+    "shrinkflation", "grocery", "warranty", "hotel", "gym", "loyalty", "checkout",
+    "bnpl", "cashback", "airport", "wallet",
 }
 
 LOW_US_FIT_TERMS = {
     "cricket", "bollywood", "rupee", "lakh", "crore", "kernel", "rust", "linux",
     "compiler", "kubernetes", "debian",
+}
+
+DRY_CORPORATE_TERMS = {
+    "treasury", "yield", "appoints", "board", "ebitda", "dividend", "guidance",
+    "parliament", "senate", "macroeconomic", "basis",
 }
 
 STOPWORDS = {
@@ -339,12 +435,13 @@ def score_us_money_appeal(candidate: TopicCandidate) -> float:
 
     score += 2.0 * len(tokens & US_HIGH_RPM_TERMS)
     score -= 4.0 * len(tokens & LOW_US_FIT_TERMS)
+    score -= 2.5 * len(tokens & DRY_CORPORATE_TERMS)
 
     if re.search(r"\$\s?\d+", blob):
         score += 3.5
     if re.search(r"\b\d+(\.\d+)?%\b", blob):
         score += 2.0
-    if any(w in blob for w in ("why ", "how ", "secret", "cost", "actually", "loses", "makes")):
+    if any(w in blob for w in ("why ", "how ", "secret", "cost", "actually", "loses", "makes", "hidden", "markup")):
         score += 1.5
     return score
 

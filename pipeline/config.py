@@ -41,6 +41,7 @@ class Settings:
     telegram_bot_token: str
     telegram_chat_id: str
 
+    pexels_api_key: str
     kokoro_voice_pool: list[str]
 
     remotion_concurrency: int
@@ -72,8 +73,8 @@ def load_settings() -> Settings:
         gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.6-flash").strip(),
         kokoro_model_path=kokoro_model,
         kokoro_voices_path=kokoro_voices,
-        kokoro_voice=os.getenv("KOKORO_VOICE", "af_heart").strip(),
-        kokoro_speed=float(os.getenv("KOKORO_SPEED", "1.05")),
+        kokoro_voice=os.getenv("KOKORO_VOICE", "am_michael").strip(),
+        kokoro_speed=float(os.getenv("KOKORO_SPEED", "1.14")),
         youtube_client_id=os.getenv("YOUTUBE_CLIENT_ID", "").strip(),
         youtube_client_secret=os.getenv("YOUTUBE_CLIENT_SECRET", "").strip(),
         youtube_refresh_token=os.getenv("YOUTUBE_REFRESH_TOKEN", "").strip(),
@@ -82,10 +83,11 @@ def load_settings() -> Settings:
         youtube_daily_quota_limit=max(1600, int(os.getenv("YOUTUBE_DAILY_QUOTA_LIMIT", "4800"))),
         telegram_bot_token=os.getenv("TELEGRAM_BOT_TOKEN", "").strip(),
         telegram_chat_id=os.getenv("TELEGRAM_CHAT_ID", "").strip(),
+        pexels_api_key=os.getenv("PEXELS_API_KEY", "").strip(),
         kokoro_voice_pool=[
             v.strip()
             for v in os.getenv(
-                "KOKORO_VOICE_POOL", "af_heart,am_michael,af_bella,am_fenrir"
+                "KOKORO_VOICE_POOL", "am_michael,af_heart"
             ).split(",")
             if v.strip()
         ],

@@ -61,7 +61,7 @@ def generate_thumbnail(
     output_path: Path,
     kicker: str = "AMERICAN MARKUP",
 ) -> Path:
-    """Create a branded 1080x1920 thumbnail JPEG with centered title and kicker pill."""
+    """Create a branded 1080x1920 editorial thumbnail JPEG with grid, card frame & kicker pill."""
     width, height = 1080, 1920
     img = Image.new("RGBA", (width, height))
     draw = ImageDraw.Draw(img, "RGBA")
@@ -69,42 +69,75 @@ def generate_thumbnail(
     top_col, bottom_col = _GRADIENT_MAP.get(accent_color.upper(), _DEFAULT_GRADIENT)
     _draw_gradient(draw, width, height, top_col, bottom_col)
 
-    accent_rgba = _hex_to_rgba(accent_color)
-    draw.rectangle([(0, 0), (width, 10)], fill=accent_rgba)
+    # Subtle architectural grid overlay
+    grid_rgba = (255, 255, 255, 18)
+    for gx in range(0, width, 72):
+        draw.line([(gx, 0), (gx, height)], fill=grid_rgba, width=1)
+    for gy in range(0, height, 72):
+        draw.line([(0, gy), (width, gy)], fill=grid_rgba, width=1)
 
-    title_font = _load_font(82)
-    wrapped = textwrap.fill(title.strip(), width=16) or title.strip()
+    accent_rgba = _hex_to_rgba(accent_color)
+    draw.rectangle([(0, 0), (width, 12)], fill=accent_rgba)
+
+    # Top series badge
+    series_font = _load_font(30)
+    series_txt = "AMERICAN MARKUP"
+    sb = draw.textbbox((0, 0), series_txt, font=series_font)
+    sw = sb[2] - sb[0]
+    draw.rounded_rectangle(
+        [(width - sw) // 2 - 28, 120, (width + sw) // 2 + 28, 182],
+        radius=28,
+        fill=(6, 9, 19, 190),
+        outline=_hex_to_rgba(accent_color, 180),
+        width=2,
+    )
+    draw.text(((width - sw) // 2, 134), series_txt, font=series_font, fill=(248, 250, 252, 255))
+
+    title_font = _load_font(84)
+    wrapped = textwrap.fill(title.strip(), width=15) or title.strip()
     lines = wrapped.split("\n")[:5]
-    line_height = 104
+    line_height = 106
     total_text_height = line_height * len(lines)
     start_y = max(560, (height - total_text_height) // 2 + 40)
 
+    # Translucent dark focal card frame behind hook title
+    card_top = max(310, start_y - 190)
+    card_bottom = min(height - 250, start_y + total_text_height + 90)
+    draw.rounded_rectangle(
+        [64, card_top, width - 64, card_bottom],
+        radius=36,
+        fill=(6, 9, 19, 185),
+        outline=_hex_to_rgba(accent_color, 150),
+        width=3,
+    )
+
     kicker_font = _load_font(40)
-    kicker_bbox = draw.textbbox((0, 0), kicker, font=kicker_font)
+    kicker_clean = kicker.strip().upper()[:26] or "THE MARKUP"
+    kicker_bbox = draw.textbbox((0, 0), kicker_clean, font=kicker_font)
     kw = kicker_bbox[2] - kicker_bbox[0]
     kh = kicker_bbox[3] - kicker_bbox[1]
     kicker_x = (width - kw) // 2
-    kicker_y = max(280, start_y - kh - 84)
+    kicker_y = max(card_top + 46, start_y - kh - 84)
     pad = 26
     draw.rounded_rectangle(
         [kicker_x - pad, kicker_y - 14, kicker_x + kw + pad, kicker_y + kh + 14],
         radius=18,
         fill=accent_rgba,
     )
-    draw.text((kicker_x, kicker_y - 4), kicker, font=kicker_font, fill=(6, 9, 19, 255))
+    draw.text((kicker_x, kicker_y - 4), kicker_clean, font=kicker_font, fill=(6, 9, 19, 255))
 
     for i, line in enumerate(lines):
         line_bbox = draw.textbbox((0, 0), line, font=title_font)
         lw = line_bbox[2] - line_bbox[0]
         lx = (width - lw) // 2
         ly = start_y + i * line_height
-        draw.text((lx + 4, ly + 4), line, font=title_font, fill=(2, 6, 23, 145))
+        draw.text((lx + 4, ly + 4), line, font=title_font, fill=(2, 6, 23, 180))
         draw.text((lx, ly), line, font=title_font, fill=(248, 250, 252, 255))
 
-    bar_y = height - 200
-    draw.rectangle([(60, bar_y), (width - 60, bar_y + 4)], fill=_hex_to_rgba(accent_color, 136))
-    brand_font = _load_font(36)
-    draw.text((60, bar_y + 22), "AMERICAN MARKUP  •  US BUSINESS & FINTECH", font=brand_font, fill=(203, 213, 225, 255))
+    bar_y = height - 190
+    draw.rectangle([(64, bar_y), (width - 64, bar_y + 4)], fill=_hex_to_rgba(accent_color, 160))
+    brand_font = _load_font(34)
+    draw.text((64, bar_y + 22), "US BUSINESS  •  HIDDEN FEES  •  FINTECH", font=brand_font, fill=(226, 232, 240, 255))
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     img.convert("RGB").save(str(output_path), "JPEG", quality=92)

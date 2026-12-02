@@ -17,7 +17,7 @@ export const StatCounterScene: React.FC<Props> = ({ data, accentColor }) => {
   const decimals = Math.min(2, Math.max(0, Number(data.decimals ?? 0)));
   const caption = String(data.caption ?? "");
 
-  const progress = interpolate(frame, [2, 34], [0, 1], {
+  const progress = interpolate(frame, [2, 26], [0, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
     easing: Easing.bezier(0.16, 1, 0.3, 1),
@@ -29,24 +29,34 @@ export const StatCounterScene: React.FC<Props> = ({ data, accentColor }) => {
     fps,
     config: { damping: 18, stiffness: 160 },
   });
+  const captionReveal = spring({
+    frame: Math.max(0, frame - 26),
+    fps,
+    config: { damping: 16, stiffness: 170 },
+  });
+  const settleGlow = frame >= 28 ? 1 + 0.015 * Math.sin(((frame - 28) / fps) * Math.PI * 1.6) : 1;
 
   return (
     <AbsoluteFill
       style={{
-        padding: "240px 140px 580px 72px",
+        padding: "185px 135px 460px 64px",
         display: "flex",
         flexDirection: "column",
         justifyContent: "center",
         alignItems: "flex-start",
-        gap: 28,
+        gap: 26,
       }}
     >
       <span
         style={{
-          fontSize: 30,
-          fontWeight: 700,
-          letterSpacing: "0.1em",
-          color: accentColor,
+          padding: "8px 18px",
+          borderRadius: 10,
+          backgroundColor: accentColor,
+          color: "#060913",
+          fontSize: 26,
+          fontWeight: 800,
+          letterSpacing: "0.08em",
+          boxShadow: "0 8px 24px rgba(0, 0, 0, 0.45)",
         }}
       >
         {eyebrow.toUpperCase()}
@@ -55,23 +65,20 @@ export const StatCounterScene: React.FC<Props> = ({ data, accentColor }) => {
       <div
         style={{
           width: "100%",
-          padding: "48px 40px",
-          borderRadius: 32,
-          backgroundColor: "rgba(15, 23, 42, 0.88)",
-          border: `2px solid ${accentColor}66`,
           display: "flex",
           flexDirection: "column",
-          gap: 24,
-          scale: String(interpolate(cardSpring, [0, 1], [0.92, 1])),
+          gap: 22,
+          scale: String(interpolate(cardSpring, [0, 1], [0.92, 1]) * settleGlow),
         }}
       >
         <div
           style={{
-            fontSize: 136,
-            fontWeight: 700,
-            lineHeight: 1,
+            fontSize: 164,
+            fontWeight: 800,
+            lineHeight: 0.95,
             fontVariantNumeric: "tabular-nums",
             color: "#FFFFFF",
+            textShadow: "0 10px 34px rgba(0, 0, 0, 0.92)",
           }}
         >
           <span style={{ color: accentColor }}>{prefix}</span>
@@ -83,10 +90,11 @@ export const StatCounterScene: React.FC<Props> = ({ data, accentColor }) => {
         <div
           style={{
             width: "100%",
-            height: 14,
+            height: 16,
             borderRadius: 999,
-            backgroundColor: "rgba(148, 163, 184, 0.2)",
+            backgroundColor: "rgba(255, 255, 255, 0.22)",
             overflow: "hidden",
+            boxShadow: "0 6px 20px rgba(0, 0, 0, 0.55)",
           }}
         >
           <div
@@ -99,17 +107,30 @@ export const StatCounterScene: React.FC<Props> = ({ data, accentColor }) => {
           />
         </div>
 
-        <p
+        <div
           style={{
-            margin: 0,
-            fontSize: 44,
-            lineHeight: 1.25,
-            fontWeight: 600,
-            color: "#CBD5E1",
+            alignSelf: "flex-start",
+            padding: "18px 24px",
+            borderRadius: 18,
+            backgroundColor: "rgba(8, 12, 22, 0.74)",
+            backdropFilter: "blur(14px)",
+            border: "1px solid rgba(255, 255, 255, 0.16)",
+            opacity: frame >= 20 ? captionReveal : 0.35,
+            translate: `0px ${(1 - captionReveal) * 12}px`,
           }}
         >
-          {caption}
-        </p>
+          <p
+            style={{
+              margin: 0,
+              fontSize: 40,
+              lineHeight: 1.24,
+              fontWeight: 700,
+              color: "#F8FAFC",
+            }}
+          >
+            {caption}
+          </p>
+        </div>
       </div>
     </AbsoluteFill>
   );

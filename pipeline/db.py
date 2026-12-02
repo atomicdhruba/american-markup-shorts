@@ -221,6 +221,7 @@ class NeonDB:
         publish_status: str,
         youtube_video_id: str | None = None,
         youtube_privacy: str = "private",
+        comment_posted: bool = False,
         error_message: str | None = None,
     ) -> str:
         """Create or update a daily video record safely."""
@@ -232,18 +233,19 @@ class NeonDB:
                         run_id, topic_id, hook_style, sub_niche, title, description, tags,
                         pinned_comment, script_json, scene_props_json, voice_id,
                         duration_seconds, synthetic_media_flag, youtube_video_id,
-                        youtube_privacy, publish_status, error_message
+                        youtube_privacy, publish_status, comment_posted, error_message
                     )
                     VALUES (
                         %s, %s::uuid, %s, %s, %s, %s, %s,
                         %s, %s, %s, %s,
                         %s, %s, %s,
-                        %s, %s, %s
+                        %s, %s, %s, %s
                     )
                     ON CONFLICT (run_id) DO UPDATE SET
                         youtube_video_id = COALESCE(EXCLUDED.youtube_video_id, videos.youtube_video_id),
                         youtube_privacy = EXCLUDED.youtube_privacy,
                         publish_status = EXCLUDED.publish_status,
+                        comment_posted = (videos.comment_posted OR EXCLUDED.comment_posted),
                         error_message = EXCLUDED.error_message,
                         updated_at = NOW()
                     RETURNING id::text
@@ -265,6 +267,7 @@ class NeonDB:
                         youtube_video_id,
                         youtube_privacy,
                         publish_status,
+                        comment_posted,
                         error_message,
                     ),
                 )
@@ -273,6 +276,45 @@ class NeonDB:
             return row["id"]
 
         return self._run_with_retry(_op)
+
+    def get_videos_pending_comment(self, days: int = 7) -> list[dict[str, Any]]:
+        """List recent uploaded videos whose pinned engagement comment has not been posted."""
+        def _op(conn: psycopg.Connection[Any]) -> list[dict[str, Any]]:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT id::text, youtube_video_id, pinned_comment, publish_status
+                    FROM videos
+                    WHERE youtube_video_id IS NOT NULL
+                      AND comment_posted = FALSE
+                      AND COALESCE(pinned_comment, '') <> ''
+                      AND created_at >= NOW() - (%s || ' days')::interval
+                    ORDER BY created_at DESC
+                    """,
+                    (days,),
+                )
+                return cur.fetchall()
+
+        return self._run_with_retry(_op)
+
+    def mark_comment_posted(self, video_uuid: str, *, mark_published: bool = False) -> None:
+        """Record that the top engagement comment was posted (and optionally sync status)."""
+        def _op(conn: psycopg.Connection[Any]) -> None:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE videos
+                    SET comment_posted = TRUE,
+                        publish_status = CASE WHEN %s THEN 'published' ELSE publish_status END,
+                        youtube_privacy = CASE WHEN %s THEN 'public' ELSE youtube_privacy END,
+                        updated_at = NOW()
+                    WHERE id = %s::uuid
+                    """,
+                    (mark_published, mark_published, video_uuid),
+                )
+            conn.commit()
+
+        self._run_with_retry(_op)
 
     def get_uploaded_videos_for_analytics(self, days: int = 30) -> list[dict[str, Any]]:
         """List recent YouTube video IDs to fetch retention analytics."""

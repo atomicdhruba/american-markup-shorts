@@ -8,7 +8,7 @@ Risk-hardened, `\$0/month` automated YouTube Shorts pipeline targeting a **US En
 2. **Grounded Script + Critic QA (`pipeline/script_generator.py`)**: Uses `gemini-2.5-flash` with strict Pydantic schemas (`ShortBlueprint` + `CriticVerdict`) enforcing 75–115 spoken words, loop closers, zero fabricated metrics, and zero YMYL medical/financial-advice claims.
 3. **Free CPU Voiceover (`pipeline/tts_kokoro.py`)**: Synthesizes each scene individually via **Kokoro-82M ONNX** (`Apache-2.0`), extracts word-level `Caption[]` timings, and normalizes audio to `-14 LUFS` with FFmpeg.
 4. **Programmatic Motion Graphics (`remotion/`)**: Renders `1080×1920` `30fps` H.264 Shorts across 6 modular kinetic scenes (`HookSplit`, `StatCounter`, `BarChart`, `FlowDiagram`, `CalloutCard`, `LoopCloser`) with Shorts UI safe-zone captions (`@remotion/captions`).
-5. **Resumable Upload + Telegram Gate (`pipeline/youtube_client.py`, `pipeline/telegram_notifier.py`)**: Uploads via YouTube Data API v3 (`uploadType=resumable`, `containsSyntheticMedia=true`, default `privacyStatus=private`), then sends the MP4 preview + copy-ready metadata + Studio link to Telegram.
+5. **Resumable Upload + Telegram Gate (`pipeline/youtube_client.py`, `pipeline/telegram_notifier.py`)**: Uploads via YouTube Data API v3 (`uploadType=resumable`, `containsSyntheticMedia=false`, default `privacyStatus=private`), then sends the MP4 preview + copy-ready metadata + Studio link to Telegram.
 6. **Weekly Self-Optimization (`.github/workflows/weekly_analytics.yml`)**: Syncs YouTube Analytics retention metrics into Neon, updates `prompt_weights`, and archives a full JSON database backup.
 
 ---

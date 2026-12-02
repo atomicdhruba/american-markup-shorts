@@ -19,6 +19,7 @@ def test_demo_blueprint_validates_cleanly() -> None:
     assert bp.scenes[0].scene_type == "hook_split"
     assert bp.scenes[-1].scene_type == "loop_closer"
     assert len(bp.tags) >= 5
+    assert bp.synthetic_media_disclosure is False
 
 
 def test_blueprint_rejects_bad_scene_order() -> None:
@@ -278,6 +279,7 @@ def test_dto_to_blueprint_converts_valid_gemini_output() -> None:
     bp = _dto_to_blueprint(dto)
     assert bp.title == "Why Costco Keeps $1.50 Hot Dogs Forever"
     assert len(bp.scenes) == 5
+    assert bp.synthetic_media_disclosure is False
 
 
 def test_gemini_model_fallback_recovers_from_timeout() -> None:
@@ -400,6 +402,7 @@ def test_dto_to_blueprint_supports_new_scene_types() -> None:
     )
     bp = _dto_to_blueprint(dto)
     assert len(bp.scenes) == 5
+    assert bp.synthetic_media_disclosure is False
     assert [s.scene_type for s in bp.scenes] == [
         "hook_split",
         "comparison_table",
@@ -571,6 +574,7 @@ def test_dry_run_pipeline_e2e_mocked(tmp_path, monkeypatch) -> None:
         youtube_daily_quota_limit=4800,
         telegram_bot_token="tok",
         telegram_chat_id="123",
+        pexels_api_key="",
         remotion_concurrency=2,
         fps=30,
         dry_run=True,
@@ -612,6 +616,7 @@ def test_dry_run_pipeline_e2e_mocked(tmp_path, monkeypatch) -> None:
         ),
     )
     monkeypatch.setattr(pm, "prepare_remotion_public", lambda **kw: tmp_path / "props.json")
+    monkeypatch.setattr(pm, "populate_scene_broll", lambda **kw: kw["props"])
 
     def fake_render(**kw):
         kw["output_mp4"].parent.mkdir(parents=True, exist_ok=True)
@@ -688,6 +693,7 @@ def test_daily_quota_guard_blocks_upload_over_limit(tmp_path, monkeypatch) -> No
         youtube_daily_quota_limit=4800,
         telegram_bot_token="",
         telegram_chat_id="",
+        pexels_api_key="",
         remotion_concurrency=2,
         fps=30,
         dry_run=False,
@@ -729,7 +735,335 @@ def test_daily_quota_guard_blocks_upload_over_limit(tmp_path, monkeypatch) -> No
         ),
     )
     monkeypatch.setattr(pm, "prepare_remotion_public", lambda **kw: tmp_path / "props.json")
+    monkeypatch.setattr(pm, "populate_scene_broll", lambda **kw: kw["props"])
     monkeypatch.setattr(pm, "render_short_mp4", lambda **kw: kw["output_mp4"])
 
     with pytest.raises(RuntimeError, match="Daily YouTube quota guard triggered"):
         pm.run_daily(pm.parse_args(["--run-id=test-quota-01"]))
+
+
+def test_dto_to_blueprint_supports_engagement_scene_types() -> None:
+    from pipeline.script_generator import (
+        DollarSplitPayload,
+        DollarSplitSegmentPayload,
+        DotGridPayload,
+        GeminiBlueprintDTO,
+        GeminiSceneDTO,
+        HookSplitPayload,
+        LoopCloserPayload,
+        ReceiptBreakdownPayload,
+        ReceiptLineItemPayload,
+        _dto_to_blueprint,
+    )
+
+    dto = GeminiBlueprintDTO(
+        hook_style="costly_mistake",
+        sub_niche="consumer_economics",
+        accent_color="#F59E0B",
+        title="Why a $100 Concert Ticket Costs $138 at Checkout",
+        description="Checkout service fees drive concert ticket totals higher. #shorts #tickets #fees",
+        tags=["tickets", "fees", "consumer", "economics", "shorts"],
+        pinned_comment="Would you rather see the full fee upfront or at checkout?",
+        scenes=[
+            GeminiSceneDTO(
+                scene_type="hook_split",
+                narration="A one hundred dollar ticket turns into one hundred thirty eight dollars right at checkout.",
+                sfx="whoosh",
+                hook_split=HookSplitPayload(
+                    kicker="CHECKOUT SHOCK",
+                    headline="Why Tickets Jump 38% at Checkout",
+                    left_label="Face Value",
+                    left_value="$100",
+                    right_label="Total Paid",
+                    right_value="$138",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="receipt_breakdown",
+                narration="Service, facility, and processing fees stack thirty eight dollars onto one seat.",
+                sfx="stamp",
+                receipt_breakdown=ReceiptBreakdownPayload(
+                    receipt_title="TICKET CHECKOUT",
+                    items=[
+                        ReceiptLineItemPayload(label="Base Seat", amount="$100", highlight=False, tag=""),
+                        ReceiptLineItemPayload(label="Service & Facility", amount="$38", highlight=True, tag="HIDDEN FEE"),
+                    ],
+                    total_label="Final Charge",
+                    total_value="$138",
+                    stamp_text="38% MARKUP",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="dollar_split",
+                narration="That extra thirty eight dollars gets split between venues, promoters, and ticketing platforms.",
+                sfx="cash",
+                dollar_split=DollarSplitPayload(
+                    split_title="WHO KEEPS THE $38 FEE",
+                    total_bill="$38.00 FEE",
+                    segments=[
+                        DollarSplitSegmentPayload(label="Venue & Promoter", share_pct=65, display_amount="$24.70", highlight=True),
+                        DollarSplitSegmentPayload(label="Ticketing App", share_pct=35, display_amount="$13.30", highlight=False),
+                    ],
+                    footnote="Venues share fee revenue while apps take blame",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="dot_grid",
+                narration="Nearly every major arena contract builds these split fees into primary sales",
+                sfx="pop",
+                dot_grid=DotGridPayload(
+                    grid_title="FEE-SPLIT CONTRACTS",
+                    highlighted_count=85,
+                    extra_count=0,
+                    stat_headline="85%",
+                    stat_label="Major tours using fee splits",
+                    subtext="Drip pricing keeps headline ticket ads looking lower",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="loop_closer",
+                narration="Lower base prices pull buyers into checkout first, which explains why",
+                sfx="whoosh",
+                loop_closer=LoopCloserPayload(
+                    takeaway_label="DRIP PRICING",
+                    payoff_headline="Checkout Fees Subsidize the Face Price",
+                    loop_prompt="CHECK THE RECEIPT ->",
+                ),
+            ),
+        ],
+    )
+    bp = _dto_to_blueprint(dto)
+    assert [s.scene_type for s in bp.scenes] == [
+        "hook_split",
+        "receipt_breakdown",
+        "dollar_split",
+        "dot_grid",
+        "loop_closer",
+    ]
+    assert bp.scenes[1].sfx == "stamp"
+    assert bp.scenes[2].sfx == "cash"
+
+
+def test_normalize_narration_and_phoneme_alignment() -> None:
+    from types import SimpleNamespace
+    from pipeline.tts_kokoro import _extract_word_captions, normalize_narration_for_tts
+
+    display, counts, spoken = normalize_narration_for_tts("Starbucks holds $1.6B in un-regulated float.")
+    assert display == ["Starbucks", "holds", "$1.6B", "in", "unregulated", "float."]
+    assert spoken == "Starbucks holds one point six billion dollars in unregulated float."
+    assert counts == [1, 1, 5, 1, 1, 1]
+
+    # Build synthetic phoneme timings matching the 10 spoken words separated by spaces
+    spoken_words = spoken.split()
+    timings = []
+    t_cur = 0.1
+    for i, w in enumerate(spoken_words):
+        timings.append(SimpleNamespace(phoneme=w, start=t_cur, end=t_cur + 0.2))
+        t_cur += 0.22
+        if i < len(spoken_words) - 1:
+            timings.append(SimpleNamespace(phoneme=" ", start=t_cur - 0.02, end=t_cur))
+
+    audio = np.ones(24000 * 3, dtype=np.float32) * 0.1
+    captions = _extract_word_captions(
+        "Starbucks holds $1.6B in un-regulated float.",
+        audio,
+        24000,
+        timings,
+        display_words=display,
+        spoken_counts=counts,
+    )
+    assert [c.text.strip() for c in captions] == display
+    assert all(c.confidence == 1.0 for c in captions)
+    # $1.6B spans 5 spoken words (~5 * 0.22s = ~1080ms)
+    assert captions[2].endMs - captions[2].startMs >= 950
+
+
+def test_policy_check_rejects_stale_opener_and_adjacent_duplicate_scenes() -> None:
+    from pipeline.main import _demo_blueprint
+
+    bp_stale = _demo_blueprint()
+    bp_stale.scenes[0].narration = "Did you know credit cards cost stores money at checkout?"
+    issues_stale = _deterministic_policy_check(bp_stale)
+    assert any("stale filler opener" in r for r in issues_stale)
+
+    bp_dup = _demo_blueprint()
+    bp_dup.scenes[2] = bp_dup.scenes[1].model_copy()
+    issues_dup = _deterministic_policy_check(bp_dup)
+    assert any("Adjacent scenes repeat" in r for r in issues_dup)
+
+
+def test_pick_preferred_hook_style_rotates_weighted_styles() -> None:
+    from pipeline.script_generator import pick_preferred_hook_style
+
+    weights = {
+        "hook_style": {
+            "contrarian_myth": 1.3,
+            "shock_metric": 1.3,
+            "hidden_mechanism": 1.2,
+            "costly_mistake": 1.2,
+        }
+    }
+    picked = {pick_preferred_hook_style(weights, f"2026-12-{d:02d}") for d in range(1, 25)}
+    assert len(picked) >= 3
+
+
+def test_post_comments_posts_only_when_public(tmp_path, monkeypatch) -> None:
+    from types import SimpleNamespace
+    from pipeline import main as pm
+
+    posted_calls: list[tuple[str, str]] = []
+    marked_calls: list[tuple[str, bool]] = []
+
+    class CommentDB:
+        def __init__(self, url: str) -> None:
+            pass
+
+        def ensure_schema(self, path) -> None:
+            pass
+
+        def get_videos_pending_comment(self, days: int = 7):
+            return [
+                {"id": "uuid-pub", "youtube_video_id": "yt-pub", "pinned_comment": "Worth it?", "publish_status": "scheduled"},
+                {"id": "uuid-priv", "youtube_video_id": "yt-priv", "pinned_comment": "Wait?", "publish_status": "scheduled"},
+            ]
+
+        def get_daily_quota_usage(self, usage_date):
+            return {"units_used": 0, "uploads_count": 0}
+
+        def record_quota_usage(self, usage_date, units: int, *, is_upload: bool = False):
+            return units
+
+        def mark_comment_posted(self, video_uuid: str, *, mark_published: bool = False):
+            marked_calls.append((video_uuid, mark_published))
+
+    fake_settings = SimpleNamespace(
+        root_dir=tmp_path,
+        database_url="postgresql://mock/mock",
+        youtube_client_id="cid",
+        youtube_client_secret="csec",
+        youtube_refresh_token="rtok",
+        youtube_daily_quota_limit=4800,
+    )
+    (tmp_path / "sql").mkdir(parents=True)
+    (tmp_path / "sql" / "001_init.sql").write_text("", encoding="utf-8")
+
+    monkeypatch.setattr(pm, "load_settings", lambda: fake_settings)
+    monkeypatch.setattr(pm, "NeonDB", CommentDB)
+    monkeypatch.setattr(pm, "build_credentials", lambda *a: object())
+    monkeypatch.setattr(pm, "get_video_privacy_status", lambda *, creds, video_id: "public" if video_id == "yt-pub" else "private")
+    monkeypatch.setattr(
+        pm,
+        "post_top_comment",
+        lambda *, creds, video_id, comment_text: posted_calls.append((video_id, comment_text)) or True,
+    )
+
+    rc = pm.run_post_comments()
+    assert rc == 0
+    assert posted_calls == [("yt-pub", "Worth it?")]
+    assert marked_calls == [("uuid-pub", True)]
+
+
+def test_populate_scene_broll_uses_openverse_fallback(tmp_path, monkeypatch) -> None:
+    from io import BytesIO
+    from PIL import Image
+    from pipeline import media_fetcher as mf
+    from pipeline.models import RemotionProps, RenderedSceneProps
+
+    buf = BytesIO()
+    Image.new("RGB", (800, 600), (20, 90, 140)).save(buf, format="JPEG")
+    sample_jpg = buf.getvalue()
+
+    class DummyResp:
+        def __init__(self, status_code: int, json_data=None, content: bytes = b""):
+            self.status_code = status_code
+            self._json = json_data
+            self.content = content
+
+        def json(self):
+            return self._json
+
+    class DummyClient:
+        def __init__(self, **kw):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url, **kw):
+            if "openverse.org" in url:
+                return DummyResp(
+                    200,
+                    json_data={
+                        "results": [
+                            {"url": "https://example.com/photo1.jpg", "width": 800, "height": 600}
+                        ]
+                    },
+                )
+            return DummyResp(200, content=sample_jpg)
+
+    monkeypatch.setattr(mf.httpx, "Client", DummyClient)
+    props = RemotionProps(
+        runId="test-broll",
+        fps=30,
+        totalDurationInFrames=120,
+        accentColor="#22C55E",
+        seriesBadge="AMERICAN MARKUP",
+        musicFile="sfx/ambient_bed.wav",
+        scenes=[
+            RenderedSceneProps(
+                scene_type="hook_split",
+                durationInFrames=120,
+                startFrame=0,
+                audioFile="render_audio/scene_0.wav",
+                sfx="whoosh",
+                captions=[],
+                data={"broll_query": "grocery store checkout"},
+            )
+        ],
+    )
+    out = mf.populate_scene_broll(props=props, broll_dir=tmp_path / "broll", pexels_api_key="")
+    assert out.scenes[0].mediaType == "image"
+    assert out.scenes[0].mediaFile == "broll/scene_0.jpg"
+    assert (tmp_path / "broll" / "scene_0.jpg").exists()
+    with Image.open(tmp_path / "broll" / "scene_0.jpg") as im:
+        assert im.size == (1080, 1920)
+
+
+def test_edge_tts_fallback_to_kokoro_on_error(tmp_path, monkeypatch) -> None:
+    from types import SimpleNamespace
+    from pipeline import tts_kokoro as tk
+    from pipeline.main import _demo_blueprint
+
+    bp = _demo_blueprint()
+    bp.scenes = bp.scenes[:5]
+    (tmp_path / "m.onnx").write_bytes(b"m")
+    (tmp_path / "v.bin").write_bytes(b"v")
+
+    class DummyKokoro:
+        def __init__(self, mp, vp):
+            pass
+
+        def create_timed(self, text, *, voice, speed, lang):
+            sr = 24000
+            audio = np.ones(int(sr * 1.4), dtype=np.float32) * 0.2
+            return audio, sr, []
+
+    monkeypatch.setattr(tk, "_try_edge_tts_scene", lambda **kw: None)
+    monkeypatch.setattr(tk, "Kokoro", DummyKokoro)
+    monkeypatch.setattr(tk, "_normalize_wav_ffmpeg", lambda src, dst: dst.write_bytes(src.read_bytes()))
+
+    props = tk.synthesize_short_audio(
+        run_id="fallback-test",
+        blueprint=bp,
+        model_path=tmp_path / "m.onnx",
+        voices_path=tmp_path / "v.bin",
+        voice_id="am_michael",
+        speed=1.14,
+        fps=30,
+        audio_out_dir=tmp_path / "audio",
+    )
+    assert len(props.scenes) == 5
+    assert all(s.audioFile.startswith("render_audio/scene_") for s in props.scenes)

@@ -7,6 +7,7 @@ export const DEFAULT_SHORT_PROPS: ShortProps = {
   height: 1920,
   totalDurationInFrames: 450,
   accentColor: "#38BDF8",
+  hookStyle: "shock_metric",
   seriesBadge: "AMERICAN MARKUP",
   musicFile: "sfx/ambient_bed.wav",
   scenes: [

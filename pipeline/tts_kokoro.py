@@ -1,7 +1,8 @@
-"""Kokoro-82M ONNX voiceover synthesizer with word-level Caption alignment and LUFS normalization."""
+"""Neural TTS voiceover synthesizer (Edge-TTS primary + Kokoro-82M ONNX fallback) with exact word alignment."""
 
 from __future__ import annotations
 
+import asyncio
 import math
 import re
 import shutil
@@ -13,10 +14,175 @@ import numpy as np
 import soundfile as sf
 from kokoro_onnx import Kokoro
 
+try:
+    import edge_tts
+except ImportError:  # pragma: no cover - optional in minimal test envs
+    edge_tts = None  # type: ignore[assignment]
+
 from .models import CaptionWord, RenderedSceneProps, RemotionProps, ShortBlueprint
 
 SAMPLE_RATE = 24000
-SCENE_TAIL_PAD_MS = 180
+SCENE_TAIL_PAD_MS = 75
+
+EDGE_VOICE_MAP: dict[str, str] = {
+    "am_michael": "en-US-AndrewMultilingualNeural",
+    "af_heart": "en-US-AvaMultilingualNeural",
+    "am_adam": "en-US-BrianNeural",
+    "af_bella": "en-US-EmmaMultilingualNeural",
+    "am_fenrir": "en-US-SteffanNeural",
+}
+
+_ONES = (
+    "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
+    "ten", "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen",
+    "seventeen", "eighteen", "nineteen",
+)
+_TENS = ("", "", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety")
+_MAGNITUDE_WORDS = {
+    "k": "thousand",
+    "m": "million",
+    "b": "billion",
+    "t": "trillion",
+}
+
+
+def _int_to_words(n: int) -> list[str]:
+    if n < 0:
+        return ["minus", *_int_to_words(-n)]
+    if n < 20:
+        return [_ONES[n]]
+    if n < 100:
+        tens, rem = divmod(n, 10)
+        return [_TENS[tens]] + ([_ONES[rem]] if rem else [])
+    if n < 1000:
+        hundreds, rem = divmod(n, 100)
+        return [_ONES[hundreds], "hundred"] + (_int_to_words(rem) if rem else [])
+    if n < 1_000_000:
+        thousands, rem = divmod(n, 1000)
+        return _int_to_words(thousands) + ["thousand"] + (_int_to_words(rem) if rem else [])
+    if n < 1_000_000_000:
+        millions, rem = divmod(n, 1_000_000)
+        return _int_to_words(millions) + ["million"] + (_int_to_words(rem) if rem else [])
+    billions, rem = divmod(n, 1_000_000_000)
+    return _int_to_words(billions) + ["billion"] + (_int_to_words(rem) if rem else [])
+
+
+def _decimal_str_to_words(num_str: str) -> list[str]:
+    clean = num_str.replace(",", "")
+    if "." not in clean:
+        val = int(clean)
+        # Pronounce modern 4-digit years like 1978 or 2026 naturally
+        if 1900 <= val <= 2099 and len(clean) == 4 and val % 100 != 0 and not (2000 <= val <= 2009):
+            hi, lo = divmod(val, 100)
+            lo_words = ["oh", _ONES[lo]] if lo < 10 else _int_to_words(lo)
+            return _int_to_words(hi) + lo_words
+        return _int_to_words(val)
+    whole_s, frac_s = clean.split(".", 1)
+    words = _int_to_words(int(whole_s or "0")) + ["point"]
+    for ch in frac_s:
+        words.append(_ONES[int(ch)])
+    return words
+
+
+def _expand_token_to_spoken(raw_word: str) -> tuple[str, list[str]]:
+    """Return cleaned display word and its natural English spoken-word expansion."""
+    # Fix awkward LLM prefix hyphens like un-regulated -> unregulated
+    display = re.sub(r"\b(un|non|pre|re|co|anti|over|under)-([a-z]{3,})\b", r"\1\2", raw_word, flags=re.IGNORECASE)
+    stripped = display.strip(" \t\r\n\"'()[]")
+    trailing_punct = ""
+    while stripped and stripped[-1] in ".,!?;:—":
+        trailing_punct = stripped[-1] + trailing_punct
+        stripped = stripped[:-1]
+
+    if not stripped:
+        return display, []
+
+    # Handle range like 14-15% or $35-$55
+    range_match = re.fullmatch(r"(\$?\d[\d,]*(?:\.\d+)?)\s*[-–]\s*(\$?\d[\d,]*(?:\.\d+)?)(%?)", stripped)
+    if range_match:
+        left_tok, right_tok, pct = range_match.groups()
+        has_dollar = left_tok.startswith("$") or right_tok.startswith("$")
+        w_left = _decimal_str_to_words(left_tok.lstrip("$"))
+        w_right = _decimal_str_to_words(right_tok.lstrip("$"))
+        spoken = w_left + ["to"] + w_right
+        if pct:
+            spoken.append("percent")
+        elif has_dollar:
+            spoken.append("dollars")
+        return display, spoken
+
+    # Currency like $1.6B, $500M, $1.50, $139, +$220
+    money_match = re.fullmatch(r"([+-]?)\$(\d[\d,]*(?:\.\d+)?)([kKmMbBtT]?)\+?", stripped)
+    if money_match:
+        sign, num_s, mag = money_match.groups()
+        spoken: list[str] = ["plus"] if sign == "+" else (["minus"] if sign == "-" else [])
+        if mag:
+            spoken += _decimal_str_to_words(num_s) + [_MAGNITUDE_WORDS[mag.lower()], "dollars"]
+        elif "." in num_s and len(num_s.split(".", 1)[1]) == 2 and int(num_s.split(".", 1)[0] or "0") < 100:
+            whole_v = int(num_s.split(".", 1)[0] or "0")
+            cents_v = int(num_s.split(".", 1)[1])
+            if whole_v == 0:
+                spoken += _int_to_words(cents_v) + ["cents"]
+            elif cents_v == 0:
+                spoken += _int_to_words(whole_v) + ["dollar" if whole_v == 1 else "dollars"]
+            else:
+                spoken += _int_to_words(whole_v) + ["dollar" if whole_v == 1 else "dollars", "and"] + _int_to_words(cents_v) + ["cents"]
+        else:
+            unit = "dollar" if num_s == "1" else "dollars"
+            spoken += _decimal_str_to_words(num_s) + [unit]
+        if spoken and trailing_punct in {".", ",", "!", "?"}:
+            spoken[-1] += trailing_punct
+        return display, spoken
+
+    # Percentage, milliseconds, multipliers, plain numbers (e.g. 90%, 40ms, 2.5x, 2026)
+    unit_match = re.fullmatch(r"([+-]?)(\d[\d,]*(?:\.\d+)?)(%|ms|x|\+)?", stripped, flags=re.IGNORECASE)
+    if unit_match:
+        sign, num_s, unit = unit_match.groups()
+        spoken = ["plus"] if sign == "+" else (["minus"] if sign == "-" else [])
+        spoken += _decimal_str_to_words(num_s)
+        if unit == "%":
+            spoken.append("percent")
+        elif unit and unit.lower() == "ms":
+            spoken.append("milliseconds")
+        elif unit and unit.lower() == "x":
+            spoken.append("times")
+        elif unit == "+":
+            spoken.append("plus")
+        if spoken and trailing_punct in {".", ",", "!", "?"}:
+            spoken[-1] += trailing_punct
+        return display, spoken
+
+    # Hyphenated compound word like interest-free -> ["interest", "free"]
+    if "-" in stripped and not stripped.startswith("-"):
+        parts = [re.sub(r"[^a-zA-Z0-9']", "", p) for p in re.split(r"[-–—]+", stripped)]
+        parts = [p for p in parts if p]
+        if parts:
+            if trailing_punct in {".", ",", "!", "?"}:
+                parts[-1] += trailing_punct
+            return display, parts
+
+    clean = re.sub(r"[^a-zA-Z0-9']", "", stripped)
+    if not clean:
+        return display, []
+    if trailing_punct in {".", ",", "!", "?"}:
+        clean += trailing_punct
+    return display, [clean]
+
+
+def normalize_narration_for_tts(narration: str) -> tuple[list[str], list[int], str]:
+    """Convert display narration into spoken-friendly text plus token-count map per word."""
+    raw_words = narration.replace("—", " ").replace("–", "-").strip().split()
+    display_words: list[str] = []
+    spoken_counts: list[int] = []
+    spoken_tokens: list[str] = []
+    for raw in raw_words:
+        disp, expanded = _expand_token_to_spoken(raw)
+        if not disp:
+            continue
+        display_words.append(disp)
+        spoken_counts.append(len(expanded))
+        spoken_tokens.extend(expanded)
+    return display_words, spoken_counts, " ".join(spoken_tokens)
 
 SUB_NICHE_MUSIC_MAP: dict[str, str] = {
     "us_business_money": "sfx/ambient_bed.wav",
@@ -76,20 +242,54 @@ def _active_speech_bounds_ms(audio: np.ndarray, sr: int) -> tuple[int, int]:
     return start_ms, max(start_ms + 200, end_ms)
 
 
+def _group_phoneme_timings(timings: list[Any]) -> list[tuple[float, float]]:
+    """Collapse Kokoro phoneme Timing items into space-delimited word spans (seconds)."""
+    groups: list[tuple[float, float]] = []
+    cur_start: float | None = None
+    cur_end: float | None = None
+    for t in timings:
+        phoneme = getattr(t, "phoneme", None)
+        start = getattr(t, "start", None)
+        end = getattr(t, "end", None)
+        if phoneme is None or start is None or end is None:
+            continue
+        p_str = str(phoneme)
+        s_val = float(start)
+        e_val = float(end)
+        if p_str.strip() == "":
+            if cur_start is not None and cur_end is not None:
+                groups.append((cur_start, max(cur_start + 0.04, cur_end)))
+                cur_start = None
+                cur_end = None
+            continue
+        if all(ch in ".,!?;:—-\"'()[]" for ch in p_str) and abs(e_val - s_val) < 1e-4:
+            continue
+        if cur_start is None:
+            cur_start = s_val
+        cur_end = e_val
+    if cur_start is not None and cur_end is not None:
+        groups.append((cur_start, max(cur_start + 0.04, cur_end)))
+    return groups
+
+
 def _extract_word_captions(
     narration: str,
     audio: np.ndarray,
     sr: int,
     timings: list[Any],
+    *,
+    display_words: list[str] | None = None,
+    spoken_counts: list[int] | None = None,
+    word_spans: list[tuple[float, float]] | None = None,
 ) -> list[CaptionWord]:
-    """Build Remotion Caption[] items using Kokoro timings when available or weighted speech bounds."""
-    words = narration.strip().split()
+    """Build Remotion Caption[] items using Edge-TTS/Kokoro word timings when available."""
+    words = display_words if display_words is not None else narration.strip().split()
     if not words:
         return []
 
     speech_start_ms, speech_end_ms = _active_speech_bounds_ms(audio, sr)
 
-    # Attempt direct alignment if timings carry word-like text items matching word count
+    # Attempt direct word-like alignment if timings carry word text items
     word_timings = [
         t for t in timings
         if getattr(t, "text", None) and str(getattr(t, "text", "")).strip()
@@ -113,10 +313,36 @@ def _extract_word_captions(
             )
         return captions
 
-    # If Kokoro returned phoneme/token timings, use their overall active span as tighter speech bounds
-    if word_timings:
-        first_s = min(float(t.start) for t in word_timings)
-        last_e = max(float(t.end) for t in word_timings)
+    # Exact word-span alignment (Edge-TTS WordBoundary spans or Kokoro phoneme groups)
+    phoneme_groups = word_spans if word_spans else _group_phoneme_timings(timings)
+    if phoneme_groups:
+        counts = spoken_counts if (spoken_counts and len(spoken_counts) == len(words)) else [1] * len(words)
+        if len(phoneme_groups) == sum(counts) and all(c > 0 for c in counts):
+            captions = []
+            cursor_g = 0
+            for idx, (word, cnt) in enumerate(zip(words, counts)):
+                slice_g = phoneme_groups[cursor_g : cursor_g + cnt]
+                cursor_g += cnt
+                s_ms = max(0, int(round(slice_g[0][0] * 1000)))
+                e_ms = max(s_ms + 70, int(round(slice_g[-1][1] * 1000)))
+                if captions and s_ms < captions[-1].startMs:
+                    s_ms = captions[-1].startMs
+                    e_ms = max(s_ms + 70, e_ms)
+                prefix = "" if idx == 0 else " "
+                captions.append(
+                    CaptionWord(
+                        text=f"{prefix}{word}",
+                        startMs=s_ms,
+                        endMs=e_ms,
+                        timestampMs=(s_ms + e_ms) // 2,
+                        confidence=1.0,
+                    )
+                )
+            return captions
+
+        # Use overall phoneme span as tight speech bounds for syllable fallback
+        first_s = phoneme_groups[0][0]
+        last_e = phoneme_groups[-1][1]
         if last_e > first_s:
             speech_start_ms = max(0, int(round(first_s * 1000)))
             speech_end_ms = max(speech_start_ms + 200, int(round(last_e * 1000)))
@@ -169,6 +395,74 @@ def _normalize_wav_ffmpeg(raw_wav: Path, out_wav: Path) -> None:
         raise RuntimeError(f"FFmpeg loudnorm failed: {proc.stderr[-400:]}")
 
 
+def _resolve_edge_voice(voice_id: str) -> str:
+    if voice_id.startswith("en-"):
+        return voice_id
+    return EDGE_VOICE_MAP.get(voice_id, "en-US-AndrewMultilingualNeural")
+
+
+async def _edge_tts_stream(
+    text: str,
+    edge_voice: str,
+    rate_str: str,
+    out_mp3: Path,
+) -> list[tuple[float, float]]:
+    assert edge_tts is not None
+    comm = edge_tts.Communicate(text, edge_voice, rate=rate_str, boundary="WordBoundary")
+    audio_buf = bytearray()
+    spans: list[tuple[float, float]] = []
+    async for chunk in comm.stream():
+        if chunk["type"] == "audio":
+            audio_buf.extend(chunk["data"])
+        elif chunk["type"] == "WordBoundary":
+            s_sec = float(chunk["offset"]) / 10_000_000.0
+            d_sec = max(0.05, float(chunk["duration"]) / 10_000_000.0)
+            spans.append((s_sec, s_sec + d_sec))
+    if not audio_buf:
+        raise RuntimeError("Edge-TTS returned empty audio stream")
+    out_mp3.write_bytes(bytes(audio_buf))
+    return spans
+
+
+def _try_edge_tts_scene(
+    *,
+    spoken_text: str,
+    voice_id: str,
+    speed: float,
+    raw_dir: Path,
+    idx: int,
+) -> tuple[np.ndarray, int, list[tuple[float, float]]] | None:
+    if edge_tts is None:
+        return None
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if not ffmpeg_bin:
+        return None
+
+    edge_voice = _resolve_edge_voice(voice_id)
+    pct = max(-25, min(40, int(round((speed - 1.0) * 100))))
+    rate_str = f"{pct:+d}%"
+    mp3_path = raw_dir / f"edge_{idx}.mp3"
+    wav_path = raw_dir / f"edge_{idx}.wav"
+
+    for attempt in range(2):
+        try:
+            spans = asyncio.run(_edge_tts_stream(spoken_text, edge_voice, rate_str, mp3_path))
+            proc = subprocess.run(
+                [ffmpeg_bin, "-y", "-i", str(mp3_path), "-ar", str(SAMPLE_RATE), "-ac", "1", str(wav_path)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if proc.returncode != 0 or not wav_path.exists():
+                raise RuntimeError("FFmpeg MP3->WAV decode failed")
+            data, sr = sf.read(str(wav_path), dtype="float32")
+            return data, int(sr), spans
+        except Exception as exc:
+            if attempt == 1:
+                print(f"[tts] Edge-TTS fallback to Kokoro on scene {idx} ({type(exc).__name__}: {exc})")
+    return None
+
+
 def synthesize_short_audio(
     *,
     run_id: str,
@@ -180,42 +474,70 @@ def synthesize_short_audio(
     fps: int,
     audio_out_dir: Path,
 ) -> RemotionProps:
-    """Synthesize per-scene narration with Kokoro-82M and return frame-exact RemotionProps."""
-    if not model_path.exists() or not voices_path.exists():
-        raise FileNotFoundError(
-            f"Kokoro model files missing ({model_path}, {voices_path}). "
-            "Run: python scripts/download_kokoro_models.py"
-        )
-
+    """Synthesize per-scene narration (Edge-TTS primary, Kokoro fallback) and return RemotionProps."""
     audio_out_dir.mkdir(parents=True, exist_ok=True)
     raw_dir = audio_out_dir / "_raw"
     raw_dir.mkdir(parents=True, exist_ok=True)
 
-    kokoro = Kokoro(str(model_path), str(voices_path))
-
+    kokoro: Kokoro | None = None
     rendered_scenes: list[RenderedSceneProps] = []
     frame_cursor = 0
 
+    total_scenes = len(blueprint.scenes)
     for idx, scene in enumerate(blueprint.scenes):
+        display_words, spoken_counts, spoken_text = normalize_narration_for_tts(scene.narration)
+        tts_input = spoken_text or scene.narration
         timings: list[Any] = []
-        try:
-            audio, sr, timings = kokoro.create_timed(
-                scene.narration,
-                voice=voice_id,
-                speed=speed,
-                lang="en-us",
-            )
-        except Exception:
-            audio, sr = kokoro.create(
-                scene.narration,
-                voice=voice_id,
-                speed=speed,
-                lang="en-us",
-            )
+        word_spans: list[tuple[float, float]] | None = None
 
-        # Append short natural breathing tail so transitions feel crisp
-        tail_samples = int(sr * (SCENE_TAIL_PAD_MS / 1000.0))
-        padded_audio = np.concatenate([audio.astype(np.float32), np.zeros(tail_samples, dtype=np.float32)])
+        edge_res = _try_edge_tts_scene(
+            spoken_text=tts_input,
+            voice_id=voice_id,
+            speed=speed,
+            raw_dir=raw_dir,
+            idx=idx,
+        )
+        if edge_res is not None:
+            audio_f32, sr, word_spans = edge_res
+        else:
+            if kokoro is None:
+                if not model_path.exists() or not voices_path.exists():
+                    raise FileNotFoundError(
+                        f"Kokoro model files missing ({model_path}, {voices_path}). "
+                        "Run: python scripts/download_kokoro_models.py"
+                    )
+                kokoro = Kokoro(str(model_path), str(voices_path))
+            try:
+                audio, sr, timings = kokoro.create_timed(
+                    tts_input,
+                    voice=voice_id,
+                    speed=speed,
+                    lang="en-us",
+                )
+            except Exception:
+                audio, sr = kokoro.create(
+                    tts_input,
+                    voice=voice_id,
+                    speed=speed,
+                    lang="en-us",
+                )
+            audio_f32 = audio.astype(np.float32)
+
+        is_last_scene = idx == total_scenes - 1
+        if is_last_scene and len(audio_f32) > 0:
+            # Trim trailing silence on final loop_closer scene so audio loops back cleanly to Frame 0
+            active = np.where(np.abs(audio_f32) > 0.004)[0]
+            if len(active) > 0:
+                keep_end = min(len(audio_f32), int(active[-1]) + int(sr * 0.025))
+                audio_f32 = audio_f32[:keep_end]
+
+        tail_ms = 0 if is_last_scene else SCENE_TAIL_PAD_MS
+        tail_samples = int(sr * (tail_ms / 1000.0))
+        padded_audio = (
+            np.concatenate([audio_f32, np.zeros(tail_samples, dtype=np.float32)])
+            if tail_samples > 0
+            else audio_f32
+        )
 
         raw_wav = raw_dir / f"scene_{idx}.wav"
         norm_wav = audio_out_dir / f"scene_{idx}.wav"
@@ -226,7 +548,15 @@ def synthesize_short_audio(
         duration_ms = int(round((info.frames / info.samplerate) * 1000))
         duration_frames = max(int(1.2 * fps), math.ceil(duration_ms / 1000.0 * fps))
 
-        captions = _extract_word_captions(scene.narration, audio, sr, timings)
+        captions = _extract_word_captions(
+            scene.narration,
+            audio_f32,
+            sr,
+            timings,
+            display_words=display_words,
+            spoken_counts=spoken_counts,
+            word_spans=word_spans,
+        )
         scene_dict = scene.model_dump()
         scene_type = scene_dict.pop("scene_type")
         sfx = scene_dict.pop("sfx", "whoosh")
@@ -253,6 +583,7 @@ def synthesize_short_audio(
         height=1920,
         totalDurationInFrames=frame_cursor,
         accentColor=blueprint.accent_color,
+        hookStyle=blueprint.hook_style,
         seriesBadge="AMERICAN MARKUP",
         musicFile=select_ambient_bed(blueprint.sub_niche, blueprint.hook_style),
         scenes=rendered_scenes,

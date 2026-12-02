@@ -29,33 +29,34 @@ export const QuoteHighlightScene: React.FC<Props> = ({ data, accentColor }) => {
   return (
     <AbsoluteFill
       style={{
-        padding: "240px 72px 580px 72px",
+        padding: "185px 135px 460px 64px",
         display: "flex",
         flexDirection: "column",
         justifyContent: "center",
-        gap: 32,
+        gap: 28,
       }}
     >
       <div
         style={{
-          padding: "48px 40px",
-          borderRadius: 32,
-          backgroundColor: "rgba(15, 23, 42, 0.92)",
-          border: `2px solid ${accentColor}55`,
+          padding: "44px 36px",
+          borderRadius: 22,
+          backgroundColor: "#FAF8F2",
+          border: `3px solid ${accentColor}`,
+          boxShadow: "0 28px 70px rgba(0, 0, 0, 0.72)",
           display: "flex",
           flexDirection: "column",
-          gap: 28,
-          scale: String(interpolate(cardSpring, [0, 1], [0.92, 1])),
+          gap: 24,
+          transform: `rotate(0.7deg) scale(${interpolate(cardSpring, [0, 1], [0.92, 1])})`,
         }}
       >
         {/* Giant quote mark */}
         <span
           style={{
-            fontSize: 160,
+            fontSize: 150,
             lineHeight: 0.6,
             fontWeight: 900,
-            color: accentColor,
-            opacity: quoteMarkReveal * 0.35,
+            color: "#0F172A",
+            opacity: quoteMarkReveal * 0.22,
             userSelect: "none",
           }}
         >
@@ -65,11 +66,11 @@ export const QuoteHighlightScene: React.FC<Props> = ({ data, accentColor }) => {
         {/* Quote text */}
         <p
           style={{
-            margin: "-40px 0 0 0",
-            fontSize: 52,
-            lineHeight: 1.22,
-            fontWeight: 700,
-            color: "#F8FAFC",
+            margin: "-36px 0 0 0",
+            fontSize: 50,
+            lineHeight: 1.2,
+            fontWeight: 800,
+            color: "#0F172A",
             fontStyle: "italic",
           }}
         >
@@ -81,17 +82,17 @@ export const QuoteHighlightScene: React.FC<Props> = ({ data, accentColor }) => {
           <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
             <div
               style={{
-                width: 48,
-                height: 4,
+                width: 44,
+                height: 5,
                 borderRadius: 2,
-                backgroundColor: accentColor,
+                backgroundColor: "#E11D48",
               }}
             />
             <span
               style={{
-                fontSize: 32,
-                fontWeight: 700,
-                color: accentColor,
+                fontSize: 30,
+                fontWeight: 800,
+                color: "#0F172A",
               }}
             >
               {attribution}
@@ -102,17 +103,26 @@ export const QuoteHighlightScene: React.FC<Props> = ({ data, accentColor }) => {
 
       {/* Context line below card */}
       {context ? (
-        <p
+        <div
           style={{
-            margin: 0,
-            fontSize: 34,
-            fontWeight: 500,
-            color: "#94A3B8",
-            lineHeight: 1.3,
+            padding: "14px 20px",
+            borderRadius: 14,
+            backgroundColor: "rgba(8, 12, 22, 0.76)",
+            backdropFilter: "blur(12px)",
           }}
         >
-          {context}
-        </p>
+          <p
+            style={{
+              margin: 0,
+              fontSize: 32,
+              fontWeight: 600,
+              color: "#E2E8F0",
+              lineHeight: 1.3,
+            }}
+          >
+            {context}
+          </p>
+        </div>
       ) : null}
     </AbsoluteFill>
   );

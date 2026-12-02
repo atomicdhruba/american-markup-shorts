@@ -29,7 +29,7 @@ export const CalloutCardScene: React.FC<Props> = ({ data, accentColor }) => {
   return (
     <AbsoluteFill
       style={{
-        padding: "240px 140px 580px 72px",
+        padding: "185px 135px 460px 64px",
         display: "flex",
         flexDirection: "column",
         justifyContent: "center",
@@ -38,25 +38,26 @@ export const CalloutCardScene: React.FC<Props> = ({ data, accentColor }) => {
     >
       <div
         style={{
-          padding: "44px 36px",
-          borderRadius: 32,
-          backgroundColor: "rgba(15, 23, 42, 0.92)",
-          border: `2px solid ${accentColor}77`,
+          padding: "42px 36px",
+          borderRadius: 22,
+          backgroundColor: "#FAF8F2",
+          border: `3px solid ${accentColor}`,
+          boxShadow: "0 28px 70px rgba(0, 0, 0, 0.72)",
           display: "flex",
           flexDirection: "column",
-          gap: 26,
-          scale: String(interpolate(cardSpring, [0, 1], [0.93, 1])),
+          gap: 22,
+          transform: `rotate(-0.8deg) scale(${interpolate(cardSpring, [0, 1], [0.93, 1])})`,
         }}
       >
         <span
           style={{
             alignSelf: "flex-start",
             padding: "8px 18px",
-            borderRadius: 10,
-            backgroundColor: accentColor,
-            color: "#060913",
-            fontSize: 26,
-            fontWeight: 700,
+            borderRadius: 8,
+            backgroundColor: "#0F172A",
+            color: accentColor,
+            fontSize: 24,
+            fontWeight: 800,
             letterSpacing: "0.08em",
           }}
         >
@@ -66,32 +67,32 @@ export const CalloutCardScene: React.FC<Props> = ({ data, accentColor }) => {
         <h2
           style={{
             margin: 0,
-            fontSize: 64,
-            lineHeight: 1.12,
-            fontWeight: 700,
-            color: "#F8FAFC",
+            fontSize: 60,
+            lineHeight: 1.1,
+            fontWeight: 800,
+            color: "#0F172A",
           }}
         >
           {headline}
         </h2>
 
-        <div style={{ position: "relative", alignSelf: "flex-start", padding: "10px 18px" }}>
+        <div style={{ position: "relative", alignSelf: "flex-start", padding: "8px 16px" }}>
           <div
             style={{
               position: "absolute",
               inset: 0,
               width: `${sweepPct}%`,
-              borderRadius: 14,
-              backgroundColor: `${accentColor}33`,
-              borderLeft: `6px solid ${accentColor}`,
+              borderRadius: 10,
+              backgroundColor: "#FEF08A",
+              borderLeft: "6px solid #E11D48",
             }}
           />
           <span
             style={{
               position: "relative",
-              fontSize: 46,
-              fontWeight: 700,
-              color: accentColor,
+              fontSize: 44,
+              fontWeight: 800,
+              color: "#0F172A",
             }}
           >
             {highlightPhrase}
@@ -101,10 +102,10 @@ export const CalloutCardScene: React.FC<Props> = ({ data, accentColor }) => {
         <p
           style={{
             margin: 0,
-            fontSize: 38,
+            fontSize: 36,
             lineHeight: 1.3,
-            fontWeight: 500,
-            color: "#CBD5E1",
+            fontWeight: 600,
+            color: "#334155",
           }}
         >
           {subtext}

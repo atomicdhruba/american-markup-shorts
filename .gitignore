@@ -17,8 +17,10 @@ models/
 out/
 remotion/out/
 remotion/public/render_audio/
+remotion/public/broll/
 remotion/public/props.json
 *.mp4
+*.jpg
 *.wav
 *.mp3
 *.onnx

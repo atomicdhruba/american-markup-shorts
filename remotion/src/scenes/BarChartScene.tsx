@@ -24,20 +24,21 @@ export const BarChartScene: React.FC<Props> = ({ data, accentColor }) => {
   return (
     <AbsoluteFill
       style={{
-        padding: "240px 140px 580px 72px",
+        padding: "185px 135px 460px 64px",
         display: "flex",
         flexDirection: "column",
         justifyContent: "center",
-        gap: 32,
+        gap: 28,
       }}
     >
       <h2
         style={{
           margin: 0,
-          fontSize: 56,
-          lineHeight: 1.12,
-          fontWeight: 700,
-          color: "#F8FAFC",
+          fontSize: 54,
+          lineHeight: 1.1,
+          fontWeight: 800,
+          color: "#FFFFFF",
+          textShadow: "0 6px 24px rgba(0, 0, 0, 0.85)",
         }}
       >
         {title}
@@ -46,13 +47,15 @@ export const BarChartScene: React.FC<Props> = ({ data, accentColor }) => {
       <div
         style={{
           width: "100%",
-          padding: "36px 32px",
+          padding: "32px 30px",
           borderRadius: 28,
-          backgroundColor: "rgba(15, 23, 42, 0.88)",
-          border: "1px solid rgba(148, 163, 184, 0.25)",
+          backgroundColor: "rgba(8, 12, 22, 0.74)",
+          backdropFilter: "blur(14px)",
+          border: "1px solid rgba(255, 255, 255, 0.18)",
+          boxShadow: "0 20px 44px rgba(0, 0, 0, 0.5)",
           display: "flex",
           flexDirection: "column",
-          gap: 28,
+          gap: 26,
         }}
       >
         {rawBars.map((bar, idx) => {

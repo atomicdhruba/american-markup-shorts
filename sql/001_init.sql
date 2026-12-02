@@ -37,17 +37,19 @@ CREATE TABLE IF NOT EXISTS videos (
     scene_props_json     JSONB NOT NULL,
     voice_id             TEXT NOT NULL DEFAULT 'af_heart',
     duration_seconds     REAL NOT NULL,
-    synthetic_media_flag BOOLEAN NOT NULL DEFAULT TRUE,
+    synthetic_media_flag BOOLEAN NOT NULL DEFAULT FALSE,
     audio_license_ref    TEXT NOT NULL DEFAULT 'procedural-cc0-self-generated',
     youtube_video_id     TEXT,
     youtube_privacy      TEXT NOT NULL DEFAULT 'private',
     publish_status       TEXT NOT NULL DEFAULT 'pending'
                          CHECK (publish_status IN ('pending', 'rendered', 'uploaded_private', 'scheduled', 'published', 'failed')),
+    comment_posted       BOOLEAN NOT NULL DEFAULT FALSE,
     error_message        TEXT,
     created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at           TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+ALTER TABLE videos ADD COLUMN IF NOT EXISTS comment_posted BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE videos DROP CONSTRAINT IF EXISTS videos_publish_status_check;
 ALTER TABLE videos ADD CONSTRAINT videos_publish_status_check
     CHECK (publish_status IN ('pending', 'rendered', 'uploaded_private', 'scheduled', 'published', 'failed'));

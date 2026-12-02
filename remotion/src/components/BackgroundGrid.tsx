@@ -3,13 +3,18 @@ import { AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig } from "remo
 
 type Props = {
   readonly accentColor: string;
+  readonly hookStyle?: string;
 };
 
-export const BackgroundGrid: React.FC<Props> = ({ accentColor }) => {
+export const BackgroundGrid: React.FC<Props> = ({ accentColor, hookStyle }) => {
   const frame = useCurrentFrame();
   const { durationInFrames } = useVideoConfig();
 
-  const shiftY = interpolate(frame, [0, durationInFrames], [0, -72], {
+  const shiftY = interpolate(frame, [0, durationInFrames], [0, -84], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });
+  const gridScale = interpolate(frame, [0, durationInFrames], [1, 1.045], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
@@ -17,8 +22,13 @@ export const BackgroundGrid: React.FC<Props> = ({ accentColor }) => {
   const pulseOpacity = interpolate(
     Math.sin((frame / 30) * Math.PI * 0.6),
     [-1, 1],
-    [0.14, 0.26]
+    [0.16, 0.28]
   );
+
+  const secondaryGlowColor =
+    hookStyle === "costly_mistake" || hookStyle === "shock_metric"
+      ? "#F43F5E"
+      : accentColor;
 
   return (
     <AbsoluteFill
@@ -27,15 +37,15 @@ export const BackgroundGrid: React.FC<Props> = ({ accentColor }) => {
         overflow: "hidden",
       }}
     >
-      {/* Subtle drifting architectural grid */}
+      {/* Subtle drifting architectural grid with slow camera drift */}
       <div
         style={{
           position: "absolute",
-          inset: "-120px",
+          inset: "-140px",
           backgroundImage:
-            "linear-gradient(to right, rgba(148, 163, 184, 0.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(148, 163, 184, 0.08) 1px, transparent 1px)",
+            "linear-gradient(to right, rgba(148, 163, 184, 0.085) 1px, transparent 1px), linear-gradient(to bottom, rgba(148, 163, 184, 0.085) 1px, transparent 1px)",
           backgroundSize: "72px 72px",
-          translate: `0px ${shiftY}px`,
+          transform: `translateY(${shiftY}px) scale(${gridScale})`,
         }}
       />
 
@@ -51,6 +61,20 @@ export const BackgroundGrid: React.FC<Props> = ({ accentColor }) => {
           borderRadius: "50%",
           background: `radial-gradient(circle, ${accentColor} 0%, transparent 68%)`,
           opacity: pulseOpacity,
+        }}
+      />
+
+      {/* Secondary lower mood glow */}
+      <div
+        style={{
+          position: "absolute",
+          bottom: -320,
+          right: -180,
+          width: 720,
+          height: 720,
+          borderRadius: "50%",
+          background: `radial-gradient(circle, ${secondaryGlowColor} 0%, transparent 70%)`,
+          opacity: pulseOpacity * 0.65,
         }}
       />
 
