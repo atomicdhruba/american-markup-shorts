@@ -1,7 +1,22 @@
 {
   "brand": "The American Markup",
-  "updated_at": "2026-12-02T03:35:00Z",
+  "updated_at": "2026-12-02T12:32:33Z",
   "items": [
+    {
+      "slug": "evergreen-hotel-resort-fees",
+      "published_at": "2026-12-02",
+      "category": "Consumer Econ",
+      "category_slug": "consumer-econ",
+      "headline": "Why US Hotels Hide $45 Per Night Behind Mandatory Resort Fees",
+      "dek": "Think the hotel room rate you see on booking sites is what you actually pay? Think again. The FTC reveals how mandatory resort fees artificially deflate comparison prices. US Business Case Bank",
+      "key_stat": "$195",
+      "takeaway": "Always check the final price before booking",
+      "source_name": "US Business Case Bank",
+      "source_url": "https://www.ftc.gov/",
+      "youtube_video_id": "P4-wI_qkbh0",
+      "hook_style": "contrarian_myth",
+      "issue_no": "EX-09"
+    },
     {
       "issue_no": "EX-08",
       "slug": "evergreen-credit-card-interchange-fees",
@@ -69,7 +84,7 @@
       "category": "Big Tech",
       "category_slug": "big-tech",
       "headline": "Why Apple's Fastest Growing Revenue Isn't iPhones",
-      "dek": "Apple Services — App Store, iCloud, Apple Pay, and subscriptions — generates over $85B annually near 72% gross margin versus roughly 36% on hardware.",
+      "dek": "Apple Services \u2014 App Store, iCloud, Apple Pay, and subscriptions \u2014 generates over $85B annually near 72% gross margin versus roughly 36% on hardware.",
       "key_stat": "72%",
       "takeaway": "Installed devices act as distribution rails for high-margin recurring fees.",
       "source_name": "Apple 10-K",
