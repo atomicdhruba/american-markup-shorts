@@ -56,6 +56,7 @@ def upload_short(
     blueprint: ShortBlueprint,
     privacy_status: str = "scheduled",
     publish_time_utc: str = "17:30",
+    public_stats_viewable: bool = False,
 ) -> tuple[str, str | None]:
     """Upload MP4 via resumable videos.insert (1,600 quota units) with optional publishAt."""
     youtube = build("youtube", "v3", credentials=creds, cache_discovery=False)
@@ -70,6 +71,7 @@ def upload_short(
         "privacyStatus": api_privacy,
         "selfDeclaredMadeForKids": False,
         "containsSyntheticMedia": blueprint.synthetic_media_disclosure,
+        "publicStatsViewable": public_stats_viewable,
     }
     if publish_at:
         status_payload["publishAt"] = publish_at
@@ -155,6 +157,48 @@ def get_video_privacy_status(
     except HttpError as err:
         print(f"[youtube] Warning: privacy check failed for {video_id} (HTTP {err.resp.status})")
         return None
+
+
+def update_video_status(
+    *,
+    creds: Credentials,
+    video_id: str,
+    contains_synthetic_media: bool | None = None,
+    public_stats_viewable: bool | None = None,
+) -> dict[str, Any]:
+    """Update status flags on an existing YouTube video via videos.list + videos.update (51 units)."""
+    youtube = build("youtube", "v3", credentials=creds, cache_discovery=False)
+    listed = youtube.videos().list(part="status", id=video_id).execute()
+    items = listed.get("items", [])
+    if not items:
+        raise ValueError(f"YouTube video not found: {video_id}")
+
+    cur = items[0].get("status", {})
+    next_status: dict[str, Any] = {
+        "privacyStatus": cur.get("privacyStatus", "private"),
+    }
+    for key in ("embeddable", "license", "selfDeclaredMadeForKids", "publicStatsViewable"):
+        if key in cur:
+            next_status[key] = cur[key]
+    if cur.get("privacyStatus") == "private" and cur.get("publishAt"):
+        next_status["publishAt"] = cur["publishAt"]
+    if contains_synthetic_media is not None:
+        next_status["containsSyntheticMedia"] = contains_synthetic_media
+    if public_stats_viewable is not None:
+        next_status["publicStatsViewable"] = public_stats_viewable
+
+    updated = (
+        youtube.videos()
+        .update(part="status", body={"id": video_id, "status": next_status})
+        .execute()
+    )
+    res_status = updated.get("status", {})
+    print(
+        f"[youtube] Updated status for {video_id}: "
+        f"containsSyntheticMedia={contains_synthetic_media} "
+        f"publicStatsViewable={res_status.get('publicStatsViewable')}"
+    )
+    return res_status
 
 
 def post_top_comment(

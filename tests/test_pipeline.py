@@ -572,6 +572,8 @@ def test_dry_run_pipeline_e2e_mocked(tmp_path, monkeypatch) -> None:
         youtube_privacy_status="scheduled",
         youtube_publish_time_utc="17:30",
         youtube_daily_quota_limit=4800,
+        youtube_synthetic_media=False,
+        youtube_public_stats_viewable=False,
         telegram_bot_token="tok",
         telegram_chat_id="123",
         pexels_api_key="",
@@ -691,6 +693,8 @@ def test_daily_quota_guard_blocks_upload_over_limit(tmp_path, monkeypatch) -> No
         youtube_privacy_status="scheduled",
         youtube_publish_time_utc="17:30",
         youtube_daily_quota_limit=4800,
+        youtube_synthetic_media=False,
+        youtube_public_stats_viewable=False,
         telegram_bot_token="",
         telegram_chat_id="",
         pexels_api_key="",
@@ -1067,3 +1071,83 @@ def test_edge_tts_fallback_to_kokoro_on_error(tmp_path, monkeypatch) -> None:
     )
     assert len(props.scenes) == 5
     assert all(s.audioFile.startswith("render_audio/scene_") for s in props.scenes)
+
+
+def test_youtube_upload_and_update_status_disable_synthetic_media_and_public_stats(tmp_path, monkeypatch) -> None:
+    from pipeline import youtube_client as yc
+    from pipeline.main import _demo_blueprint
+
+    captured_insert: dict = {}
+    captured_update: dict = {}
+    mp4 = tmp_path / "short.mp4"
+    mp4.write_bytes(b"mp4-bytes")
+
+    class FakeInsertReq:
+        def next_chunk(self):
+            return None, {"id": "vid123"}
+
+    class FakeVideosResource:
+        def insert(self, *, part, body, media_body):
+            captured_insert["part"] = part
+            captured_insert["body"] = body
+            return FakeInsertReq()
+
+        def list(self, *, part, id):
+            class _Exec:
+                def execute(self_inner):
+                    return {
+                        "items": [
+                            {
+                                "id": id,
+                                "status": {
+                                    "privacyStatus": "public",
+                                    "embeddable": True,
+                                    "license": "youtube",
+                                    "selfDeclaredMadeForKids": False,
+                                    "publicStatsViewable": True,
+                                },
+                            }
+                        ]
+                    }
+
+            return _Exec()
+
+        def update(self, *, part, body):
+            captured_update["part"] = part
+            captured_update["body"] = body
+
+            class _Exec:
+                def execute(self_inner):
+                    return {"status": body["status"]}
+
+            return _Exec()
+
+    class FakeYT:
+        def videos(self):
+            return FakeVideosResource()
+
+    monkeypatch.setattr(yc, "build", lambda *a, **kw: FakeYT())
+    monkeypatch.setattr(yc, "MediaFileUpload", lambda *a, **kw: object())
+
+    vid, _ = yc.upload_short(
+        creds=object(),  # type: ignore[arg-type]
+        mp4_path=mp4,
+        blueprint=_demo_blueprint(),
+        privacy_status="public",
+        public_stats_viewable=False,
+    )
+    assert vid == "vid123"
+    assert captured_insert["body"]["status"]["containsSyntheticMedia"] is False
+    assert captured_insert["body"]["status"]["publicStatsViewable"] is False
+
+    res = yc.update_video_status(
+        creds=object(),  # type: ignore[arg-type]
+        video_id="vid123",
+        contains_synthetic_media=False,
+        public_stats_viewable=False,
+    )
+    assert captured_update["body"]["status"]["privacyStatus"] == "public"
+    assert captured_update["body"]["status"]["embeddable"] is True
+    assert captured_update["body"]["status"]["containsSyntheticMedia"] is False
+    assert captured_update["body"]["status"]["publicStatsViewable"] is False
+    assert res["publicStatsViewable"] is False

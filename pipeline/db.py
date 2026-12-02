@@ -245,6 +245,7 @@ class NeonDB:
                         youtube_video_id = COALESCE(EXCLUDED.youtube_video_id, videos.youtube_video_id),
                         youtube_privacy = EXCLUDED.youtube_privacy,
                         publish_status = EXCLUDED.publish_status,
+                        synthetic_media_flag = EXCLUDED.synthetic_media_flag,
                         comment_posted = (videos.comment_posted OR EXCLUDED.comment_posted),
                         error_message = EXCLUDED.error_message,
                         updated_at = NOW()
@@ -333,6 +334,23 @@ class NeonDB:
                 return cur.fetchall()
 
         return self._run_with_retry(_op)
+
+    def mark_synthetic_media_flag(self, youtube_video_id: str, flag: bool) -> None:
+        """Sync stored synthetic_media_flag after updating an uploaded YouTube video."""
+        def _op(conn: psycopg.Connection[Any]) -> None:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE videos
+                    SET synthetic_media_flag = %s,
+                        updated_at = NOW()
+                    WHERE youtube_video_id = %s
+                    """,
+                    (flag, youtube_video_id),
+                )
+            conn.commit()
+
+        self._run_with_retry(_op)
 
     def upsert_analytics_snapshot(
         self,

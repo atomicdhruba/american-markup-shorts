@@ -37,6 +37,8 @@ class Settings:
     youtube_privacy_status: str
     youtube_publish_time_utc: str
     youtube_daily_quota_limit: int
+    youtube_synthetic_media: bool
+    youtube_public_stats_viewable: bool
 
     telegram_bot_token: str
     telegram_chat_id: str
@@ -81,6 +83,8 @@ def load_settings() -> Settings:
         youtube_privacy_status=privacy,
         youtube_publish_time_utc=os.getenv("YOUTUBE_PUBLISH_TIME_UTC", "17:30").strip(),
         youtube_daily_quota_limit=max(1600, int(os.getenv("YOUTUBE_DAILY_QUOTA_LIMIT", "4800"))),
+        youtube_synthetic_media=os.getenv("YOUTUBE_SYNTHETIC_MEDIA", "false").strip().lower() in {"1", "true", "yes"},
+        youtube_public_stats_viewable=os.getenv("YOUTUBE_PUBLIC_STATS_VIEWABLE", "false").strip().lower() in {"1", "true", "yes"},
         telegram_bot_token=os.getenv("TELEGRAM_BOT_TOKEN", "").strip(),
         telegram_chat_id=os.getenv("TELEGRAM_CHAT_ID", "").strip(),
         pexels_api_key=os.getenv("PEXELS_API_KEY", "").strip(),

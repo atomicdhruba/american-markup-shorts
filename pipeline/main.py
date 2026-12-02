@@ -27,6 +27,7 @@ from .youtube_client import (
     get_video_privacy_status,
     post_top_comment,
     set_thumbnail,
+    update_video_status,
     upload_short,
 )
 
@@ -207,6 +208,10 @@ def run_daily(args: argparse.Namespace) -> int:
             db.mark_topic_status(topic_id, "rejected", reason=reason)
         raise RuntimeError(f"Critic QA rejected draft: {reason}")
 
+    blueprint = blueprint.model_copy(
+        update={"synthetic_media_disclosure": bool(getattr(settings, "youtube_synthetic_media", False))}
+    )
+
     props = synthesize_short_audio(
         run_id=run_id,
         blueprint=blueprint,
@@ -268,6 +273,7 @@ def run_daily(args: argparse.Namespace) -> int:
             blueprint=blueprint,
             privacy_status=settings.youtube_privacy_status,
             publish_time_utc=settings.youtube_publish_time_utc,
+            public_stats_viewable=bool(getattr(settings, "youtube_public_stats_viewable", False)),
         )
         db.record_quota_usage(today_utc, 1600, is_upload=True)
 
@@ -404,6 +410,49 @@ def run_post_comments() -> int:
     return 0
 
 
+def run_sync_video_settings(video_ids: list[str] | None = None) -> int:
+    """Apply configured synthetic-media and public-stats flags to existing YouTube videos."""
+    settings = load_settings()
+    if not settings.youtube_refresh_token:
+        print("[sync-settings] Skipping (YOUTUBE_REFRESH_TOKEN missing)")
+        return 0
+
+    db = NeonDB(settings.database_url)
+    db.ensure_schema(settings.root_dir / "sql" / "001_init.sql")
+
+    targets = [vid.strip() for vid in (video_ids or []) if vid.strip()]
+    if not targets:
+        rows = db.get_uploaded_videos_for_analytics(days=365)
+        targets = [r["youtube_video_id"] for r in rows if r.get("youtube_video_id")]
+    if not targets:
+        print("[sync-settings] No uploaded YouTube video IDs found.")
+        return 0
+
+    creds = build_credentials(
+        settings.youtube_client_id,
+        settings.youtube_client_secret,
+        settings.youtube_refresh_token,
+    )
+    today_utc = datetime.now(timezone.utc).date()
+    synth_flag = bool(getattr(settings, "youtube_synthetic_media", False))
+    public_stats = bool(getattr(settings, "youtube_public_stats_viewable", False))
+
+    for yt_id in targets:
+        quota = db.get_daily_quota_usage(today_utc)
+        if quota["units_used"] + 55 > settings.youtube_daily_quota_limit:
+            print("[sync-settings] Daily quota guard close to limit; stopping early.")
+            break
+        update_video_status(
+            creds=creds,
+            video_id=yt_id,
+            contains_synthetic_media=synth_flag,
+            public_stats_viewable=public_stats,
+        )
+        db.record_quota_usage(today_utc, 51)
+        db.mark_synthetic_media_flag(yt_id, synth_flag)
+    return 0
+
+
 def run_check_db() -> int:
     """Verify Neon Postgres connection, apply schema, and test read/write round-trip."""
     settings = load_settings()
@@ -423,6 +472,17 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--force", action="store_true", help="Re-run even if run_id exists in Neon")
     parser.add_argument("--weekly", action="store_true", help="Run weekly analytics sync & Neon backup")
     parser.add_argument("--post-comments", action="store_true", help="Post pinned comments on newly published Shorts")
+    parser.add_argument(
+        "--sync-video-settings",
+        action="store_true",
+        help="Sync synthetic media & public stats flags on uploaded videos",
+    )
+    parser.add_argument(
+        "--video-id",
+        action="append",
+        default=[],
+        help="Optional YouTube video ID(s) for --sync-video-settings",
+    )
     parser.add_argument("--check-db", action="store_true", help="Apply schema and verify Neon connection")
     return parser.parse_args(argv)
 
@@ -433,4 +493,6 @@ if __name__ == "__main__":
         raise SystemExit(run_check_db())
     if cli_args.post_comments:
         raise SystemExit(run_post_comments())
+    if cli_args.sync_video_settings:
+        raise SystemExit(run_sync_video_settings(cli_args.video_id))
     raise SystemExit(run_weekly_maintenance() if cli_args.weekly else run_daily(cli_args))
