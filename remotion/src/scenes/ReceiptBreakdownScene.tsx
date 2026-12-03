@@ -15,7 +15,7 @@ type Props = {
 
 export const ReceiptBreakdownScene: React.FC<Props> = ({ data, accentColor }) => {
   const frame = useCurrentFrame();
-  const { fps } = useVideoConfig();
+  const { fps, durationInFrames } = useVideoConfig();
 
   const title = String(data.receipt_title ?? "CUSTOMER RECEIPT");
   const items = Array.isArray(data.items) ? (data.items as ReceiptItem[]) : [];
@@ -29,13 +29,14 @@ export const ReceiptBreakdownScene: React.FC<Props> = ({ data, accentColor }) =>
     config: { damping: 16, stiffness: 170 },
   });
 
-  const stampFrame = Math.max(0, frame - 36);
+  const stampAt = Math.max(14, Math.min(26, Math.floor(durationInFrames * 0.48)));
+  const stampFrame = Math.max(0, frame - stampAt);
   const stampSpring = spring({
     frame: stampFrame,
     fps,
     config: { damping: 11, stiffness: 260 },
   });
-  const stampVisible = frame >= 36;
+  const stampVisible = frame >= stampAt;
 
   return (
     <AbsoluteFill
@@ -98,8 +99,8 @@ export const ReceiptBreakdownScene: React.FC<Props> = ({ data, accentColor }) =>
         {/* Itemized rows */}
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           {items.map((item, idx) => {
-            const delay = 6 + idx * 8;
-            const rowProgress = interpolate(frame, [delay, delay + 10], [0, 1], {
+            const delay = 4 + idx * 6;
+            const rowProgress = interpolate(frame, [delay, delay + 8], [0, 1], {
               extrapolateLeft: "clamp",
               extrapolateRight: "clamp",
               easing: Easing.bezier(0.16, 1, 0.3, 1),

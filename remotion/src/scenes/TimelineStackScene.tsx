@@ -63,8 +63,8 @@ export const TimelineStackScene: React.FC<Props> = ({ data, accentColor }) => {
           }}
         >
         {rawEvents.map((evt, idx) => {
-          const delay = idx * 8;
-          const reveal = interpolate(frame, [delay + 4, delay + 18], [0, 1], {
+          const delay = idx * 5;
+          const reveal = interpolate(frame, [delay + 2, delay + 12], [0, 1], {
             extrapolateLeft: "clamp",
             extrapolateRight: "clamp",
             easing: Easing.bezier(0.16, 1, 0.3, 1),

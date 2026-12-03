@@ -46,7 +46,7 @@ export const SceneBackdrop: React.FC<Props> = ({
     <AbsoluteFill style={{ overflow: "hidden", backgroundColor: "#060913" }}>
       <AbsoluteFill
         style={{
-          filter: "brightness(0.62) contrast(1.12) saturate(0.95)",
+          filter: "brightness(0.68) contrast(1.10) saturate(1.04)",
           transform: `scale(${zoom}) translateX(${mediaType === "image" ? panX : 0}px)`,
         }}
       >
@@ -68,7 +68,7 @@ export const SceneBackdrop: React.FC<Props> = ({
       <AbsoluteFill
         style={{
           background:
-            "linear-gradient(180deg, rgba(6,9,19,0.72) 0%, rgba(6,9,19,0.20) 28%, rgba(6,9,19,0.30) 58%, rgba(6,9,19,0.88) 100%)",
+            "linear-gradient(180deg, rgba(6,9,19,0.65) 0%, rgba(6,9,19,0.18) 28%, rgba(6,9,19,0.28) 58%, rgba(6,9,19,0.86) 100%)",
         }}
       />
 

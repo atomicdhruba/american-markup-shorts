@@ -22,7 +22,8 @@ except ImportError:  # pragma: no cover - optional in minimal test envs
 from .models import CaptionWord, RenderedSceneProps, RemotionProps, ShortBlueprint
 
 SAMPLE_RATE = 24000
-SCENE_TAIL_PAD_MS = 75
+SCENE_TAIL_PAD_MS = 35
+MIN_SCENE_FRAMES = 30  # 1.0s floor at 30fps for rapid 1.5-3s visual cuts
 
 EDGE_VOICE_MAP: dict[str, str] = {
     "am_michael": "en-US-AndrewMultilingualNeural",
@@ -430,7 +431,7 @@ def _try_edge_tts_scene(
     voice_id: str,
     speed: float,
     raw_dir: Path,
-    idx: int,
+    idx: int | str,
 ) -> tuple[np.ndarray, int, list[tuple[float, float]]] | None:
     if edge_tts is None:
         return None
@@ -463,6 +464,107 @@ def _try_edge_tts_scene(
     return None
 
 
+def _trim_audio_silence(
+    audio: np.ndarray,
+    sr: int,
+    *,
+    lead_ms: int = 20,
+    tail_ms: int = 30,
+    trim_lead: bool = True,
+    trim_tail: bool = True,
+    word_spans: list[tuple[float, float]] | None = None,
+) -> tuple[np.ndarray, list[tuple[float, float]] | None]:
+    """Trim excess leading/trailing dead air and keep word_spans aligned."""
+    if len(audio) == 0 or (not trim_lead and not trim_tail):
+        return audio, word_spans
+    abs_audio = np.abs(audio)
+    peak = float(np.max(abs_audio))
+    if peak <= 1e-6:
+        return audio, word_spans
+    thr = max(0.004, peak * 0.015)
+    active = np.where(abs_audio > thr)[0]
+    if len(active) == 0:
+        return audio, word_spans
+
+    lead_samples = int(sr * (max(0, lead_ms) / 1000.0))
+    tail_samples = int(sr * (max(0, tail_ms) / 1000.0))
+    start_idx = max(0, int(active[0]) - lead_samples) if trim_lead else 0
+    end_idx = min(len(audio), int(active[-1]) + 1 + tail_samples) if trim_tail else len(audio)
+    trimmed = audio[start_idx:end_idx]
+
+    shifted_spans = word_spans
+    if word_spans is not None and start_idx > 0:
+        shift_s = start_idx / float(sr)
+        shifted_spans = [
+            (max(0.0, s - shift_s), max(0.05, e - shift_s))
+            for s, e in word_spans
+        ]
+    return trimmed, shifted_spans
+
+
+def _group_sentence_indices(narrations: list[str]) -> list[list[int]]:
+    """Group consecutive scenes that share one sentence so TTS keeps natural intonation."""
+    groups: list[list[int]] = []
+    cur: list[int] = []
+    for idx, text in enumerate(narrations):
+        cur.append(idx)
+        clean = text.strip()
+        if re.search(r"[.?!][\"')]*$", clean) or idx == len(narrations) - 1:
+            groups.append(cur)
+            cur = []
+    return groups
+
+
+def _synthesize_raw_speech(
+    *,
+    spoken_text: str,
+    voice_id: str,
+    speed: float,
+    raw_dir: Path,
+    tag: str,
+    kokoro_state: dict[str, Any],
+    model_path: Path,
+    voices_path: Path,
+) -> tuple[np.ndarray, int, list[Any], list[tuple[float, float]] | None]:
+    edge_res = _try_edge_tts_scene(
+        spoken_text=spoken_text,
+        voice_id=voice_id,
+        speed=speed,
+        raw_dir=raw_dir,
+        idx=tag,
+    )
+    if edge_res is not None:
+        audio_f32, sr, word_spans = edge_res
+        return audio_f32, sr, [], word_spans
+
+    kokoro = kokoro_state.get("instance")
+    if kokoro is None:
+        if not model_path.exists() or not voices_path.exists():
+            raise FileNotFoundError(
+                f"Kokoro model files missing ({model_path}, {voices_path}). "
+                "Run: python scripts/download_kokoro_models.py"
+            )
+        kokoro = Kokoro(str(model_path), str(voices_path))
+        kokoro_state["instance"] = kokoro
+
+    timings: list[Any] = []
+    try:
+        audio, sr, timings = kokoro.create_timed(
+            spoken_text,
+            voice=voice_id,
+            speed=speed,
+            lang="en-us",
+        )
+    except Exception:
+        audio, sr = kokoro.create(
+            spoken_text,
+            voice=voice_id,
+            speed=speed,
+            lang="en-us",
+        )
+    return audio.astype(np.float32), int(sr), timings, None
+
+
 def synthesize_short_audio(
     *,
     run_id: str,
@@ -474,64 +576,102 @@ def synthesize_short_audio(
     fps: int,
     audio_out_dir: Path,
 ) -> RemotionProps:
-    """Synthesize per-scene narration (Edge-TTS primary, Kokoro fallback) and return RemotionProps."""
+    """Synthesize flowing narration (Edge-TTS primary, Kokoro fallback) and return RemotionProps."""
     audio_out_dir.mkdir(parents=True, exist_ok=True)
     raw_dir = audio_out_dir / "_raw"
     raw_dir.mkdir(parents=True, exist_ok=True)
 
-    kokoro: Kokoro | None = None
+    kokoro_state: dict[str, Any] = {"instance": None}
+    scene_payloads: list[tuple[np.ndarray, int, list[Any], list[tuple[float, float]] | None, list[str], list[int], bool]] = []
+    norm_meta = [normalize_narration_for_tts(sc.narration) for sc in blueprint.scenes]
+    groups = _group_sentence_indices([sc.narration for sc in blueprint.scenes])
+
+    total_scenes = len(blueprint.scenes)
+    per_scene_results: dict[int, tuple[np.ndarray, int, list[Any], list[tuple[float, float]] | None, bool]] = {}
+
+    for grp_idx, group in enumerate(groups):
+        if len(group) > 1:
+            combined_text = " ".join((norm_meta[i][2] or blueprint.scenes[i].narration).strip() for i in group)
+            audio_f32, sr, timings, word_spans = _synthesize_raw_speech(
+                spoken_text=combined_text,
+                voice_id=voice_id,
+                speed=speed,
+                raw_dir=raw_dir,
+                tag=f"grp_{grp_idx}",
+                kokoro_state=kokoro_state,
+                model_path=model_path,
+                voices_path=voices_path,
+            )
+            spans = word_spans if word_spans else _group_phoneme_timings(timings)
+            counts = [sum(norm_meta[i][1]) for i in group]
+            if spans and len(spans) == sum(counts) and all(c > 0 for c in counts):
+                tok_cursor = 0
+                prev_sample = 0
+                for j, scene_idx in enumerate(group):
+                    cnt = counts[j]
+                    slice_spans = spans[tok_cursor : tok_cursor + cnt]
+                    tok_cursor += cnt
+                    if j < len(group) - 1:
+                        next_start_s = spans[tok_cursor][0]
+                        cut_s = (slice_spans[-1][1] + next_start_s) / 2.0
+                        end_sample = max(prev_sample + int(sr * 0.2), min(len(audio_f32), int(round(cut_s * sr))))
+                    else:
+                        end_sample = len(audio_f32)
+
+                    slice_start_s = prev_sample / float(sr)
+                    rel_spans = [
+                        (max(0.0, s - slice_start_s), max(0.05, e - slice_start_s))
+                        for s, e in slice_spans
+                    ]
+                    seg_audio = audio_f32[prev_sample:end_sample]
+                    is_mid_sentence = j < len(group) - 1
+                    # Keep mid-sentence audio uncut on the split seam so transitions flow seamlessly
+                    seg_audio, rel_spans = _trim_audio_silence(
+                        seg_audio,
+                        sr,
+                        lead_ms=20,
+                        tail_ms=25,
+                        trim_lead=(j == 0),
+                        trim_tail=not is_mid_sentence,
+                        word_spans=rel_spans,
+                    )
+                    per_scene_results[scene_idx] = (seg_audio, sr, [], rel_spans, is_mid_sentence)
+                    prev_sample = end_sample
+                continue
+
+        for scene_idx in group:
+            tts_input = norm_meta[scene_idx][2] or blueprint.scenes[scene_idx].narration
+            audio_f32, sr, timings, word_spans = _synthesize_raw_speech(
+                spoken_text=tts_input,
+                voice_id=voice_id,
+                speed=speed,
+                raw_dir=raw_dir,
+                tag=str(scene_idx),
+                kokoro_state=kokoro_state,
+                model_path=model_path,
+                voices_path=voices_path,
+            )
+            audio_f32, word_spans = _trim_audio_silence(
+                audio_f32,
+                sr,
+                lead_ms=20,
+                tail_ms=15 if scene_idx == total_scenes - 1 else 25,
+                word_spans=word_spans,
+            )
+            per_scene_results[scene_idx] = (audio_f32, sr, timings, word_spans, False)
+
+    for idx in range(total_scenes):
+        audio_f32, sr, timings, word_spans, is_mid_sentence = per_scene_results[idx]
+        display_words, spoken_counts, _ = norm_meta[idx]
+        scene_payloads.append((audio_f32, sr, timings, word_spans, display_words, spoken_counts, is_mid_sentence))
+
     rendered_scenes: list[RenderedSceneProps] = []
     frame_cursor = 0
 
-    total_scenes = len(blueprint.scenes)
     for idx, scene in enumerate(blueprint.scenes):
-        display_words, spoken_counts, spoken_text = normalize_narration_for_tts(scene.narration)
-        tts_input = spoken_text or scene.narration
-        timings: list[Any] = []
-        word_spans: list[tuple[float, float]] | None = None
-
-        edge_res = _try_edge_tts_scene(
-            spoken_text=tts_input,
-            voice_id=voice_id,
-            speed=speed,
-            raw_dir=raw_dir,
-            idx=idx,
-        )
-        if edge_res is not None:
-            audio_f32, sr, word_spans = edge_res
-        else:
-            if kokoro is None:
-                if not model_path.exists() or not voices_path.exists():
-                    raise FileNotFoundError(
-                        f"Kokoro model files missing ({model_path}, {voices_path}). "
-                        "Run: python scripts/download_kokoro_models.py"
-                    )
-                kokoro = Kokoro(str(model_path), str(voices_path))
-            try:
-                audio, sr, timings = kokoro.create_timed(
-                    tts_input,
-                    voice=voice_id,
-                    speed=speed,
-                    lang="en-us",
-                )
-            except Exception:
-                audio, sr = kokoro.create(
-                    tts_input,
-                    voice=voice_id,
-                    speed=speed,
-                    lang="en-us",
-                )
-            audio_f32 = audio.astype(np.float32)
-
+        audio_f32, sr, timings, word_spans, display_words, spoken_counts, is_mid_sentence = scene_payloads[idx]
         is_last_scene = idx == total_scenes - 1
-        if is_last_scene and len(audio_f32) > 0:
-            # Trim trailing silence on final loop_closer scene so audio loops back cleanly to Frame 0
-            active = np.where(np.abs(audio_f32) > 0.004)[0]
-            if len(active) > 0:
-                keep_end = min(len(audio_f32), int(active[-1]) + int(sr * 0.025))
-                audio_f32 = audio_f32[:keep_end]
-
-        tail_ms = 0 if is_last_scene else SCENE_TAIL_PAD_MS
+        tail_ms = 0 if (is_last_scene or is_mid_sentence) else SCENE_TAIL_PAD_MS
         tail_samples = int(sr * (tail_ms / 1000.0))
         padded_audio = (
             np.concatenate([audio_f32, np.zeros(tail_samples, dtype=np.float32)])
@@ -546,7 +686,7 @@ def synthesize_short_audio(
 
         info = sf.info(str(norm_wav))
         duration_ms = int(round((info.frames / info.samplerate) * 1000))
-        duration_frames = max(int(1.2 * fps), math.ceil(duration_ms / 1000.0 * fps))
+        duration_frames = max(MIN_SCENE_FRAMES, math.ceil(duration_ms / 1000.0 * fps))
 
         captions = _extract_word_captions(
             scene.narration,

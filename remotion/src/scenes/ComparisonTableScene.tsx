@@ -1,5 +1,5 @@
 import React from "react";
-import { AbsoluteFill, Easing, interpolate, useCurrentFrame } from "remotion";
+import { AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 
 type RowItem = {
   feature: string;
@@ -15,11 +15,18 @@ type Props = {
 
 export const ComparisonTableScene: React.FC<Props> = ({ data, accentColor }) => {
   const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
 
   const title = String(data.table_title ?? "COMPARISON");
   const leftHeader = String(data.left_header ?? "Option A");
   const rightHeader = String(data.right_header ?? "Option B");
   const rawRows = Array.isArray(data.rows) ? (data.rows as RowItem[]) : [];
+
+  const cardReveal = spring({
+    frame,
+    fps,
+    config: { damping: 16, stiffness: 180 },
+  });
 
   return (
     <AbsoluteFill
@@ -28,48 +35,72 @@ export const ComparisonTableScene: React.FC<Props> = ({ data, accentColor }) => 
         display: "flex",
         flexDirection: "column",
         justifyContent: "center",
-        gap: 26,
+        gap: 22,
       }}
     >
-      <h2
-        style={{
-          margin: 0,
-          fontSize: 52,
-          lineHeight: 1.08,
-          fontWeight: 800,
-          color: "#FFFFFF",
-          textShadow: "0 6px 24px rgba(0, 0, 0, 0.85)",
-        }}
-      >
-        {title}
-      </h2>
-
       <div
         style={{
           width: "100%",
-          borderRadius: 26,
-          backgroundColor: "rgba(8, 12, 22, 0.76)",
-          backdropFilter: "blur(14px)",
-          border: "1px solid rgba(255, 255, 255, 0.18)",
-          boxShadow: "0 20px 44px rgba(0, 0, 0, 0.5)",
+          borderRadius: 22,
+          backgroundColor: "#FAF8F2",
+          color: "#0F172A",
+          border: `3px solid ${accentColor}`,
+          boxShadow: "0 28px 70px rgba(0, 0, 0, 0.72)",
           overflow: "hidden",
+          transform: `scale(${interpolate(cardReveal, [0, 1], [0.94, 1])})`,
         }}
       >
-        {/* Header row */}
+        {/* Editorial audit table title bar */}
+        <div
+          style={{
+            padding: "22px 28px 16px 28px",
+            backgroundColor: "#0F172A",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+          }}
+        >
+          <h2
+            style={{
+              margin: 0,
+              fontSize: 38,
+              lineHeight: 1.08,
+              fontWeight: 800,
+              letterSpacing: "0.04em",
+              color: "#FFFFFF",
+            }}
+          >
+            {title.toUpperCase()}
+          </h2>
+          <span
+            style={{
+              width: 12,
+              height: 12,
+              borderRadius: "50%",
+              backgroundColor: accentColor,
+              flexShrink: 0,
+            }}
+          />
+        </div>
+
+        {/* Column headers */}
         <div
           style={{
             display: "grid",
             gridTemplateColumns: "1.1fr 0.9fr 0.9fr",
-            padding: "22px 28px",
-            borderBottom: "2px solid rgba(148, 163, 184, 0.15)",
+            padding: "18px 26px",
+            borderBottom: "2px dashed #CBD5E1",
+            backgroundColor: "#F1F5F9",
           }}
         >
-          <span style={{ fontSize: 28, fontWeight: 600, color: "#64748B" }} />
+          <span style={{ fontSize: 24, fontWeight: 700, color: "#64748B", letterSpacing: "0.05em" }}>
+            ITEM
+          </span>
           <span
             style={{
-              fontSize: 30,
-              fontWeight: 700,
-              color: "#94A3B8",
+              fontSize: 26,
+              fontWeight: 800,
+              color: "#475569",
               textAlign: "center",
             }}
           >
@@ -77,9 +108,9 @@ export const ComparisonTableScene: React.FC<Props> = ({ data, accentColor }) => 
           </span>
           <span
             style={{
-              fontSize: 30,
-              fontWeight: 700,
-              color: accentColor,
+              fontSize: 26,
+              fontWeight: 800,
+              color: "#0F172A",
               textAlign: "center",
             }}
           >
@@ -89,8 +120,8 @@ export const ComparisonTableScene: React.FC<Props> = ({ data, accentColor }) => 
 
         {/* Data rows */}
         {rawRows.map((row, idx) => {
-          const delay = idx * 5;
-          const reveal = interpolate(frame, [delay + 4, delay + 16], [0, 1], {
+          const delay = idx * 4;
+          const reveal = interpolate(frame, [delay + 2, delay + 11], [0, 1], {
             extrapolateLeft: "clamp",
             extrapolateRight: "clamp",
             easing: Easing.bezier(0.16, 1, 0.3, 1),
@@ -102,24 +133,22 @@ export const ComparisonTableScene: React.FC<Props> = ({ data, accentColor }) => 
               style={{
                 display: "grid",
                 gridTemplateColumns: "1.1fr 0.9fr 0.9fr",
-                padding: "20px 28px",
-                borderBottom:
-                  idx < rawRows.length - 1
-                    ? "1px solid rgba(148, 163, 184, 0.08)"
-                    : "none",
+                alignItems: "center",
+                padding: "18px 26px",
+                backgroundColor: idx % 2 === 1 ? "#F8FAFC" : "#FAF8F2",
+                borderBottom: idx < rawRows.length - 1 ? "1px solid #E2E8F0" : "none",
                 opacity: reveal,
-                translate: `0px ${(1 - reveal) * 14}px`,
+                translate: `0px ${(1 - reveal) * 12}px`,
               }}
             >
-              <span style={{ fontSize: 30, fontWeight: 600, color: "#CBD5E1" }}>
+              <span style={{ fontSize: 28, fontWeight: 700, color: "#1E293B" }}>
                 {row.feature}
               </span>
               <span
                 style={{
-                  fontSize: 30,
-                  fontWeight: row.winner === "left" ? 800 : 500,
-                  color:
-                    row.winner === "left" ? accentColor : "#64748B",
+                  fontSize: 29,
+                  fontWeight: row.winner === "left" ? 800 : 600,
+                  color: row.winner === "left" ? "#047857" : "#64748B",
                   textAlign: "center",
                 }}
               >
@@ -127,10 +156,9 @@ export const ComparisonTableScene: React.FC<Props> = ({ data, accentColor }) => 
               </span>
               <span
                 style={{
-                  fontSize: 30,
-                  fontWeight: row.winner === "right" ? 800 : 500,
-                  color:
-                    row.winner === "right" ? accentColor : "#64748B",
+                  fontSize: 29,
+                  fontWeight: row.winner === "right" ? 800 : 600,
+                  color: row.winner === "right" ? "#BE123C" : "#475569",
                   textAlign: "center",
                 }}
               >

@@ -1,6 +1,6 @@
 import React, { useMemo } from "react";
-import { createTikTokStyleCaptions } from "@remotion/captions";
-import { spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { createTikTokStyleCaptions, type TikTokToken } from "@remotion/captions";
+import { Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import type { CaptionWord } from "../schema";
 
 type Props = {
@@ -8,16 +8,59 @@ type Props = {
   readonly accentColor: string;
 };
 
-export const SafeCaptions: React.FC<Props> = ({ captions, accentColor }) => {
+type CaptionChunk = {
+  readonly startMs: number;
+  readonly endMs: number;
+  readonly tokens: readonly TikTokToken[];
+  readonly highlightIdx: number;
+};
+
+const STOPWORDS = new Set([
+  "a", "an", "the", "to", "of", "in", "on", "at", "by", "for", "and", "or",
+  "but", "is", "are", "was", "were", "be", "it", "its", "this", "that", "as",
+  "with", "from", "into", "up", "out", "so", "than", "you", "your",
+]);
+
+function splitTokensBalanced(tokens: readonly TikTokToken[]): TikTokToken[][] {
+  const out: TikTokToken[][] = [];
+  let i = 0;
+  while (i < tokens.length) {
+    const rem = tokens.length - i;
+    const take = rem === 4 ? 2 : Math.min(3, rem);
+    out.push(tokens.slice(i, i + take));
+    i += take;
+  }
+  return out;
+}
+
+function pickHighlightIndex(tokens: readonly TikTokToken[]): number {
+  const metricIdx = tokens.findIndex((t) => /[$%\d]/.test(t.text));
+  if (metricIdx >= 0) {
+    return metricIdx;
+  }
+  let bestIdx = 0;
+  let bestScore = -1;
+  tokens.forEach((t, idx) => {
+    const clean = t.text.trim().toLowerCase().replace(/[^a-z0-9]/g, "");
+    const score = clean.length + (STOPWORDS.has(clean) ? 0 : 12);
+    if (score > bestScore) {
+      bestScore = score;
+      bestIdx = idx;
+    }
+  });
+  return bestIdx;
+}
+
+export const SafeCaptions: React.FC<Props> = ({ captions }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const timeMs = (frame / fps) * 1000;
 
-  const pages = useMemo(() => {
+  const chunks = useMemo<CaptionChunk[]>(() => {
     if (!captions.length) {
       return [];
     }
-    return createTikTokStyleCaptions({
+    const rawPages = createTikTokStyleCaptions({
       captions: captions.map((c) => ({
         text: c.text,
         startMs: c.startMs,
@@ -25,26 +68,56 @@ export const SafeCaptions: React.FC<Props> = ({ captions, accentColor }) => {
         timestampMs: c.timestampMs,
         confidence: c.confidence,
       })),
-      combineTokensWithinMilliseconds: 680,
+      combineTokensWithinMilliseconds: 420,
     }).pages;
+
+    const grouped = rawPages.flatMap((page) => splitTokensBalanced(page.tokens));
+    return grouped
+      .filter((toks) => toks.length > 0)
+      .map((toks, idx) => {
+        const rawStart = Math.max(0, toks[0].fromMs - 40);
+        const nextTok = grouped[idx + 1]?.[0];
+        const rawEnd = nextTok
+          ? Math.max(rawStart + 120, nextTok.fromMs - 40)
+          : toks[toks.length - 1].toMs + 160;
+        return {
+          startMs: rawStart,
+          endMs: rawEnd,
+          tokens: toks,
+          highlightIdx: pickHighlightIndex(toks),
+        };
+      });
   }, [captions]);
 
-  const activePage = pages.find(
-    (p) => timeMs >= p.startMs && timeMs <= p.startMs + p.durationMs + 100
-  );
+  const activeChunk = chunks.find((c) => timeMs >= c.startMs && timeMs < c.endMs);
 
-  if (!activePage) {
+  if (!activeChunk) {
     return null;
   }
+
+  const chunkEnterFrame = Math.max(0, frame - Math.floor((activeChunk.startMs / 1000) * fps));
+  const chunkPop = spring({
+    frame: chunkEnterFrame,
+    fps,
+    config: { damping: 13, stiffness: 280 },
+  });
+  const chunkScale = interpolate(chunkPop, [0, 1], [0.8, 1], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+    easing: Easing.bezier(0.16, 1, 0.3, 1),
+  });
+
+  const totalChars = activeChunk.tokens.reduce((acc, t) => acc + t.text.trim().length, 0);
+  const baseFontSize = totalChars > 22 ? 62 : totalChars > 16 ? 70 : 76;
 
   return (
     // Locked inside Shorts UI Safe Zone (above bottom 25% overlay & left of right-side icons)
     <div
       style={{
         position: "absolute",
-        bottom: 350,
-        left: 64,
-        right: 155,
+        bottom: 345,
+        left: 60,
+        right: 150,
         display: "flex",
         justifyContent: "center",
         pointerEvents: "none",
@@ -56,42 +129,38 @@ export const SafeCaptions: React.FC<Props> = ({ captions, accentColor }) => {
           flexWrap: "wrap",
           justifyContent: "center",
           alignItems: "center",
-          gap: "8px 18px",
+          gap: "8px 26px",
           padding: "8px 12px",
+          scale: String(chunkScale),
         }}
       >
-        {activePage.tokens.map((token, idx) => {
+        {activeChunk.tokens.map((token, idx) => {
           const wordText = token.text.trim();
+          const isKeyword = idx === activeChunk.highlightIdx;
           const isSpoken = timeMs >= token.fromMs && timeMs <= token.toMs + 60;
-          const isMetric = /[$%\d]/.test(wordText);
           const popFrame = Math.max(0, frame - Math.floor((token.fromMs / 1000) * fps));
           const wordScale = isSpoken
             ? 1 +
-              0.08 *
+              0.07 *
                 spring({
                   frame: popFrame,
                   fps,
-                  config: { damping: 14, stiffness: 300 },
+                  config: { damping: 14, stiffness: 320 },
                 })
             : 1;
-
-          const wordColor = isSpoken
-            ? accentColor
-            : isMetric
-              ? "#FDE047"
-              : "#FFFFFF";
 
           return (
             <span
               key={`${token.fromMs}-${idx}`}
               style={{
-                fontSize: 58,
-                fontWeight: 800,
-                lineHeight: 1.12,
-                color: wordColor,
-                WebkitTextStroke: "3px #020617",
+                fontSize: baseFontSize,
+                fontWeight: 900,
+                letterSpacing: "-0.02em",
+                lineHeight: 1.08,
+                color: isKeyword ? "#FFD43B" : "#FFFFFF",
+                WebkitTextStroke: "5px #020617",
                 paintOrder: "stroke fill",
-                textShadow: "0 6px 20px rgba(0, 0, 0, 0.95)",
+                textShadow: "0 8px 24px rgba(0, 0, 0, 0.96)",
                 scale: String(wordScale),
                 display: "inline-block",
               }}

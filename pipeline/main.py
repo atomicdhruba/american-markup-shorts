@@ -34,7 +34,7 @@ from .youtube_client import (
 
 
 def _demo_blueprint() -> ShortBlueprint:
-    """Deterministic offline blueprint for --demo-render showcasing receipt, dollar-split & dot-grid scenes."""
+    """Deterministic offline blueprint for --demo-render showcasing rapid cuts & flowing TTS."""
     return ShortBlueprint(
         hook_style="costly_mistake",
         sub_niche="fintech_and_cards",
@@ -52,12 +52,12 @@ def _demo_blueprint() -> ShortBlueprint:
                 "scene_type": "hook_split",
                 "kicker": "CHECKOUT MARKUP",
                 "headline": "Paying Cash Still Costs You 2%",
-                "left_label": "What You Think",
-                "left_value": "Banks Pay",
-                "right_label": "Reality",
-                "right_value": "Shoppers Pay",
-                "broll_query": "grocery store checkout cash",
-                "narration": "Paying cash at checkout still costs you two percent. Your bank isn't paying for rewards.",
+                "left_label": "Cash Buyer",
+                "left_value": "$0 Back",
+                "right_label": "Card Markup",
+                "right_value": "+3% Cost",
+                "broll_query": "hand paying dollar cash",
+                "narration": "Paying cash at checkout still costs you two percent.",
                 "sfx": "whoosh",
             },
             {
@@ -70,8 +70,8 @@ def _demo_blueprint() -> ShortBlueprint:
                 "total_label": "Shelf Total",
                 "total_value": "$100.00",
                 "stamp_text": "3% BUILT IN",
-                "broll_query": "shopping receipt supermarket",
-                "narration": "Every time a card swipes, stores lose up to three percent in processing fees.",
+                "broll_query": "paper receipt close up",
+                "narration": "Every time a card swipes,",
                 "sfx": "tick",
             },
             {
@@ -83,9 +83,21 @@ def _demo_blueprint() -> ShortBlueprint:
                     {"label": "Card Network & Tech", "share_pct": 30, "display_amount": "$0.90", "highlight": False},
                 ],
                 "footnote": "Issuers use that cut to fund 2% cash back",
-                "broll_query": "credit card payment machine",
-                "narration": "Most of that three dollar fee goes to the bank to fund points and perks.",
+                "broll_query": "hand tapping credit card",
+                "narration": "stores lose up to three percent to banks and card networks.",
                 "sfx": "cash",
+            },
+            {
+                "scene_type": "bar_chart",
+                "chart_title": "WHERE YOUR SWIPE FEE GOES",
+                "bars": [
+                    {"label": "Rewards Pool", "value": 70, "display_value": "70%", "highlight": True},
+                    {"label": "Card Network", "value": 30, "display_value": "30%", "highlight": False},
+                ],
+                "footnote": "Merchant swipe fees fund card perks",
+                "broll_query": "credit card chip close up",
+                "narration": "Seventy percent of that fee funds two percent cash back.",
+                "sfx": "tick",
             },
             {
                 "scene_type": "dot_grid",
@@ -95,8 +107,8 @@ def _demo_blueprint() -> ShortBlueprint:
                 "stat_headline": "100%",
                 "stat_label": "Buyers face higher sticker prices",
                 "subtext": "Stores rarely discount cash, so cash buyers subsidize rewards.",
-                "broll_query": "supermarket shopping aisle",
-                "narration": "So stores raise shelf prices for everyone, meaning cash buyers pay more without rewards",
+                "broll_query": "us dollar bills table",
+                "narration": "Because stores rarely discount cash, every shopper pays higher shelf prices.",
                 "sfx": "pop",
             },
             {
@@ -107,8 +119,8 @@ def _demo_blueprint() -> ShortBlueprint:
                     {"title": "2. Higher Shelf Tag", "detail": "Retailers bake fees into prices"},
                     {"title": "3. Cash Subsidy", "detail": "Non-card buyers get zero rebate"},
                 ],
-                "broll_query": "us dollar bills cash",
-                "narration": "You pay the higher price either way at the register, which explains why",
+                "broll_query": "wallet counting cash",
+                "narration": "The fee hits stores, raises tags, and skips cash buyers.",
                 "sfx": "whoosh",
             },
             {
@@ -116,8 +128,8 @@ def _demo_blueprint() -> ShortBlueprint:
                 "takeaway_label": "CHECK THE RECEIPT",
                 "payoff_headline": "Your Cash Covers Someone Else's Points",
                 "loop_prompt": "FOLLOW THE DOLLAR ->",
-                "broll_query": "modern retail cashier checkout",
-                "narration": "So every swipe quietly marks up the whole aisle, which explains why",
+                "broll_query": "coffee shop card tap",
+                "narration": "So every swipe quietly marks up your aisle, which explains why",
                 "sfx": "whoosh",
             },
         ],

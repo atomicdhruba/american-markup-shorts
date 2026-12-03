@@ -59,8 +59,8 @@ export const BarChartScene: React.FC<Props> = ({ data, accentColor }) => {
         }}
       >
         {rawBars.map((bar, idx) => {
-          const delay = idx * 6;
-          const grow = interpolate(frame, [delay, delay + 20], [0, 1], {
+          const delay = idx * 4;
+          const grow = interpolate(frame, [delay, delay + 14], [0, 1], {
             extrapolateLeft: "clamp",
             extrapolateRight: "clamp",
             easing: Easing.bezier(0.16, 1, 0.3, 1),

@@ -1189,3 +1189,103 @@ def test_publish_news_dispatch_builds_safe_json_rss_and_sitemap(tmp_path) -> Non
     sitemap_text = (site_dir / "sitemap.xml").read_text(encoding="utf-8")
     assert "https://americanmarkup.site/news/" in sitemap_text
     assert "https://americanmarkup.site/rss.xml" in sitemap_text
+
+
+def test_group_sentence_indices_and_flowing_tts_split(tmp_path, monkeypatch) -> None:
+    from pipeline import tts_kokoro as tk
+    from pipeline.main import _demo_blueprint
+
+    groups = tk._group_sentence_indices(
+        [
+            "Paying cash still costs extra.",
+            "Every time you tap a card,",
+            "merchants lose three percent.",
+            "So prices rise for everyone",
+        ]
+    )
+    assert groups == [[0], [1, 2], [3]]
+
+    bp = _demo_blueprint()
+    bp.scenes = bp.scenes[:3]  # Scene 0 ends with '.', Scenes 1 & 2 share one flowing sentence
+    tts_calls: list[str] = []
+
+    def fake_edge(*, spoken_text, voice_id, speed, raw_dir, idx):
+        tts_calls.append(spoken_text)
+        sr = 24000
+        tok_count = len(spoken_text.split())
+        total_s = tok_count * 0.25 + 0.1
+        audio = np.ones(int(sr * total_s), dtype=np.float32) * 0.2
+        spans = [(0.05 + k * 0.25, 0.25 + k * 0.25) for k in range(tok_count)]
+        return audio, sr, spans
+
+    monkeypatch.setattr(tk, "_try_edge_tts_scene", fake_edge)
+    monkeypatch.setattr(tk, "_normalize_wav_ffmpeg", lambda src, dst: dst.write_bytes(src.read_bytes()))
+
+    props = tk.synthesize_short_audio(
+        run_id="flowing-tts-test",
+        blueprint=bp,
+        model_path=tmp_path / "m.onnx",
+        voices_path=tmp_path / "v.bin",
+        voice_id="am_michael",
+        speed=1.14,
+        fps=30,
+        audio_out_dir=tmp_path / "audio",
+    )
+    # Scene 1 and Scene 2 should be synthesized in a single combined pass
+    assert len(tts_calls) == 2
+    assert len(props.scenes) == 3
+    assert [c.text.strip() for c in props.scenes[1].captions] == ["Every", "time", "a", "card", "swipes,"]
+    assert props.scenes[2].captions[0].text.strip() == "stores"
+    assert props.scenes[2].captions[0].startMs < 500
+
+
+def test_policy_check_rejects_slow_scene0_hook() -> None:
+    from pipeline.main import _demo_blueprint
+
+    bp = _demo_blueprint()
+    bp.scenes[0].narration = (
+        "When you walk up to the grocery checkout counter with cash today "
+        "you are still quietly paying extra card rewards fees."
+    )
+    issues = _deterministic_policy_check(bp)
+    assert any("exceeds 13 words" in r for r in issues)
+
+
+def test_renderer_retries_at_concurrency_one_on_crash(tmp_path, monkeypatch) -> None:
+    from types import SimpleNamespace
+    from pipeline import renderer as pr
+
+    props_path = tmp_path / "props.json"
+    props_path.write_text("{}", encoding="utf-8")
+    out_mp4 = tmp_path / "out.mp4"
+    calls: list[list[str]] = []
+
+    def fake_run(cmd, *, cwd, check):
+        calls.append(cmd)
+        if "--concurrency=2" in cmd:
+            return SimpleNamespace(returncode=3221226505)
+        out_mp4.write_bytes(b"ok-mp4")
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(pr.shutil, "which", lambda _name: "npx")
+    monkeypatch.setattr(pr.subprocess, "run", fake_run)
+
+    res = pr.render_short_mp4(
+        remotion_dir=tmp_path,
+        props_path=props_path,
+        output_mp4=out_mp4,
+        concurrency=2,
+    )
+    assert res == out_mp4
+    assert len(calls) == 2
+    assert "--concurrency=2" in calls[0]
+    assert "--concurrency=1" in calls[1]
+
+
+def test_broll_metadata_filter_rejects_foreign_signage_and_clutter() -> None:
+    from pipeline.media_fetcher import _is_clean_broll_metadata
+
+    assert _is_clean_broll_metadata("https://www.pexels.com/video/shopping-cart-supermarket-aisle-thailand-123/") is False
+    assert _is_clean_broll_metadata("Big C store sign Bangkok") is False
+    assert _is_clean_broll_metadata("close up hand tapping credit card terminal") is True
+    assert _is_clean_broll_metadata("us dollar bills on wooden desk") is True

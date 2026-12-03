@@ -43,13 +43,13 @@ export const FlowDiagramScene: React.FC<Props> = ({ data, accentColor }) => {
 
       <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         {steps.map((step, idx) => {
-          const stepStart = idx * 14;
+          const stepStart = idx * 8;
           const anim = spring({
             frame: Math.max(0, frame - stepStart),
             fps,
-            config: { damping: 16, stiffness: 180 },
+            config: { damping: 16, stiffness: 200 },
           });
-          const opacity = interpolate(frame, [stepStart, stepStart + 10], [0.15, 1], {
+          const opacity = interpolate(frame, [stepStart, stepStart + 7], [0.2, 1], {
             extrapolateLeft: "clamp",
             extrapolateRight: "clamp",
           });

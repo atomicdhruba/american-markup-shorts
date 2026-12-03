@@ -18,13 +18,25 @@ PEXELS_PHOTO_URL = "https://api.pexels.com/v1/search"
 OPENVERSE_IMAGE_URL = "https://api.openverse.org/v1/images/"
 
 FALLBACK_QUERIES: tuple[str, ...] = (
-    "supermarket checkout",
-    "credit card payment",
-    "us dollar bills",
-    "coffee cup cafe",
-    "shopping aisle",
-    "cash register",
+    "close up credit card tap",
+    "us dollar bills table",
+    "paper receipt close up",
+    "coffee cup wooden desk",
+    "cash register drawer",
+    "laptop keyboard coffee",
 )
+
+NOISY_OR_NON_US_MEDIA_TERMS: tuple[str, ...] = (
+    "advertisement", "poster", "clipart", "vector", "diagram", "screenshot", "logo", "vintage ad",
+    "bangkok", "thailand", "big c", "tokyo", "seoul", "china", "india", "rupee", "baht", "yen",
+    "euro", "pound", "bazaar", "market stall", "supermarket aisle", "grocery aisle",
+)
+
+
+def _is_clean_broll_metadata(meta_text: str) -> bool:
+    """Reject stock assets likely showing foreign signage, logos, or cluttered graphics."""
+    lower = (meta_text or "").lower()
+    return not any(term in lower for term in NOISY_OR_NON_US_MEDIA_TERMS)
 
 
 def _trim_and_crop_video(src_mp4: Path, dest_mp4: Path, duration_s: float) -> bool:
@@ -111,6 +123,8 @@ def _fetch_pexels_video(
             vid_key = f"pxv:{vid.get('id')}"
             if vid_key in used_ids:
                 continue
+            if not _is_clean_broll_metadata(f"{vid.get('url', '')} {vid.get('slug', '')}"):
+                continue
             link = _pick_pexels_video_url(vid)
             if not link:
                 continue
@@ -147,6 +161,8 @@ def _fetch_pexels_photo(
         key = f"pxp:{photo.get('id')}"
         if key in used_ids:
             continue
+        if not _is_clean_broll_metadata(f"{photo.get('alt', '')} {photo.get('url', '')}"):
+            continue
         src = (photo.get("src") or {}).get("large2x") or (photo.get("src") or {}).get("large")
         if not src:
             continue
@@ -176,10 +192,9 @@ def _fetch_openverse_photo(
     if resp.status_code != 200:
         return False
     results = resp.json().get("results", [])
-    noisy_words = ("advertisement", "poster", "clipart", "vector", "diagram", "screenshot", "logo", "vintage ad")
     clean_results = [
         r for r in results
-        if not any(nw in str(r.get("title") or "").lower() for nw in noisy_words)
+        if _is_clean_broll_metadata(f"{r.get('title') or ''} {r.get('url') or ''}")
     ] or results
     # Prefer crisp portrait/clean photography >= 600px
     clean_results.sort(

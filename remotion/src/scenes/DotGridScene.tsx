@@ -17,22 +17,22 @@ export const DotGridScene: React.FC<Props> = ({ data, accentColor }) => {
   const statLabel = String(data.stat_label ?? "");
   const subtext = String(data.subtext ?? "");
 
-  const fillProgress = interpolate(frame, [2, 34], [0, 1], {
+  const fillProgress = interpolate(frame, [2, 22], [0, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
     easing: Easing.bezier(0.22, 1, 0.36, 1),
   });
   const litLimit = Math.round(highlighted * fillProgress);
-  const extraProgress = interpolate(frame, [34, 46], [0, 1], {
+  const extraProgress = interpolate(frame, [22, 30], [0, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
   const extraLit = Math.round(extra * extraProgress);
 
   const subReveal = spring({
-    frame: Math.max(0, frame - 36),
+    frame: Math.max(0, frame - 20),
     fps,
-    config: { damping: 16, stiffness: 170 },
+    config: { damping: 16, stiffness: 180 },
   });
 
   const cells = Array.from({ length: 100 }, (_, i) => i);
@@ -151,7 +151,7 @@ export const DotGridScene: React.FC<Props> = ({ data, accentColor }) => {
             borderRadius: 16,
             backgroundColor: "rgba(15, 23, 42, 0.85)",
             borderLeft: `5px solid ${accentColor}`,
-            opacity: frame >= 36 ? subReveal : 0,
+            opacity: frame >= 20 ? subReveal : 0,
             translate: `0px ${(1 - subReveal) * 14}px`,
           }}
         >

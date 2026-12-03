@@ -91,7 +91,7 @@ def load_settings() -> Settings:
         kokoro_voice_pool=[
             v.strip()
             for v in os.getenv(
-                "KOKORO_VOICE_POOL", "am_michael,af_heart"
+                "KOKORO_VOICE_POOL", "am_michael"
             ).split(",")
             if v.strip()
         ],

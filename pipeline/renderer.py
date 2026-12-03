@@ -46,21 +46,28 @@ def render_short_mp4(
 
     output_mp4.parent.mkdir(parents=True, exist_ok=True)
 
-    cmd = [
-        npx_bin,
-        "remotion",
-        "render",
-        composition_id,
-        str(output_mp4.resolve()),
-        f"--props={props_path.resolve()}",
-        f"--concurrency={concurrency}",
-        "--codec=h264",
-        "--pixel-format=yuv420p",
-        "--crf=20",
-        "--audio-codec=aac",
-    ]
-    print(f"[renderer] Running: {' '.join(cmd)}")
-    proc = subprocess.run(cmd, cwd=str(remotion_dir), check=False)
-    if proc.returncode != 0 or not output_mp4.exists():
-        raise RuntimeError(f"Remotion render failed with exit code {proc.returncode}")
-    return output_mp4
+    attempts = [concurrency] + ([1] if concurrency > 1 else [])
+    last_code = 1
+    for attempt_conc in attempts:
+        cmd = [
+            npx_bin,
+            "remotion",
+            "render",
+            composition_id,
+            str(output_mp4.resolve()),
+            f"--props={props_path.resolve()}",
+            f"--concurrency={attempt_conc}",
+            "--codec=h264",
+            "--pixel-format=yuv420p",
+            "--crf=20",
+            "--audio-codec=aac",
+        ]
+        print(f"[renderer] Running: {' '.join(cmd)}")
+        proc = subprocess.run(cmd, cwd=str(remotion_dir), check=False)
+        last_code = proc.returncode
+        if proc.returncode == 0 and output_mp4.exists():
+            return output_mp4
+        if attempt_conc > 1:
+            print(f"[renderer] Render exited {proc.returncode} at concurrency={attempt_conc}; retrying at concurrency=1...")
+
+    raise RuntimeError(f"Remotion render failed with exit code {last_code}")

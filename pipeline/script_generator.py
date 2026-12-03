@@ -406,8 +406,10 @@ STORYTELLING & RETENTION ARCHITECTURE (CRITICAL):
 3. EXACT NUMBER PARITY & CLEAN TEXT:
    - Every spoken number MUST match the on-screen visual number (if screen shows "$1.6B", narration MUST say "$1.6 billion", NEVER "over one billion").
    - Never insert unnatural hyphens (write "unregulated", not "un-regulated").
-4. FAST VISUAL PACING (6 to 8 scenes, 80 to 125 words total, ~28-38 seconds):
-   - Keep each middle scene crisp (12-20 spoken words) so the graphic switches every ~2.5-4 seconds.
+4. FAST VISUAL PACING (7 to 9 scenes, 75 to 115 words total, ~23-32 seconds):
+   - Scene 0 (`hook_split`) narration MUST be 6 to 11 spoken words (~1.8-2.5 seconds) so the opening shock cuts straight into visual proof before viewers swipe.
+   - Keep each middle scene ultra-crisp (8 to 15 spoken words, ~1.8-3.0 seconds) so the visual switches constantly.
+   - ONE SENTENCE CAN SPAN TWO SCENES: Split flowing sentences at natural pauses (e.g., end one scene's narration with a comma "," and continue in the next scene) so the voice keeps flowing while the visual cuts!
    - NEVER use the same `scene_type` twice in a row.
 5. SEAMLESS SPOKEN LOOP:
    - Scene N (`loop_closer`) narration MUST end mid-clause ("...which is why", "...so every time you", "...until you realize") with NO trailing period or ellipsis, connecting grammatically straight into Scene 0's first word!
@@ -421,9 +423,9 @@ FIELD ENUM & LENGTH CONTRACT:
 - `sub_niche`: one of "us_business_money", "consumer_economics", "fintech_and_cards", "ai_business_models", "big_tech_money"
 - `accent_color`: hex string like "#38BDF8", "#22C55E", "#F59E0B", "#A855F7", or "#F43F5E"
 - `title`: 12-60 chars; `description`: 40-500 chars ending with `#shorts` + 3 hashtags and `{topic.source_name}`; `tags`: 5-8 items; `pinned_comment`: 10-160 chars.
-- `scenes`: 6 to 8 scenes total. Each sets `scene_type`, `narration`, `sfx` ("whoosh" | "pop" | "tick" | "stamp" | "cash"), `broll_query` (concrete 2-4 word visual search query for real background video/photo, e.g. "grocery store checkout", "credit card terminal", "counting dollar bills", "coffee barista pouring", "airport terminal crowd" — NEVER abstract words like "economics"), and ONLY the matching payload object:
-  * Scene 0 MUST be `"hook_split"` (`kicker` <=28, `headline` <=54, `left_label`/`right_label` <=22, `left_value`/`right_value` <=18).
-  * Middle scenes (4-6 scenes) MUST pick at least 3 distinct visual types from:
+- `scenes`: 7 to 9 scenes total. Each sets `scene_type`, `narration`, `sfx` ("whoosh" | "pop" | "tick" | "stamp" | "cash"), `broll_query` (tight close-up macro visual query with ZERO background store signage, crowds, or non-US shops — e.g. "close up us dollar bills", "hand tapping credit card", "paper receipt close up", "coffee cup wooden desk", "airplane wing window", NEVER wide "supermarket aisle" or abstract words like "economics"), and ONLY the matching payload object:
+  * Scene 0 MUST be `"hook_split"` (narration 6-11 words <=2.5s, `kicker` <=28, `headline` <=54, `left_label`/`right_label` <=22, `left_value`/`right_value` <=18). `left_value` and `right_value` MUST show stark numeric/dollar/percentage contrast (e.g. "$1.00" vs "$6.00", "$100" vs "$138", "36%" vs "72%", "$0 Back" vs "+3% Fee") — NEVER vague phrases like "Strict Rules" or "Good".
+  * Middle scenes (5-7 scenes) MUST pick at least 4 distinct visual types from:
     - `"receipt_breakdown"` (`receipt_title` <=34, 2-4 `items` with `label` <=26, `amount` <=14, `highlight` bool, `tag` <=14; `total_label` <=20, `total_value` <=14, `stamp_text` <=20) — ideal for showing hidden fees/markups on a receipt!
     - `"dollar_split"` (`split_title` <=40, `total_bill` <=18, 2-4 `segments` with `label` <=20, `share_pct` 1-100 summing ~100, `display_amount` <=14, `highlight` bool; `footnote` <=48) — ideal for who keeps each slice of $1 or $100!
     - `"dot_grid"` (`grid_title` <=42, `highlighted_count` 1-100, `extra_count` 0-20, `stat_headline` <=16, `stat_label` <=34, `subtext` <=72) — ideal for ratios/percentages like 90% renewals or 104/100 seats!
@@ -447,6 +449,8 @@ def _deterministic_policy_check(blueprint: ShortBlueprint) -> list[str]:
         if re.search(pattern, full_text, flags=re.IGNORECASE):
             issues.append(f"Matched restricted YMYL/spam phrase: {pattern}")
     opener = blueprint.scenes[0].narration
+    if len(opener.split()) > 13:
+        issues.append("Scene 0 hook_split narration exceeds 13 words; tighten opening hook to <=11 words (~2.5s)")
     for pattern in STALE_OPENER_PATTERNS:
         if re.search(pattern, opener, flags=re.IGNORECASE):
             issues.append("Scene 0 uses a stale filler opener; hook immediately with tension or wallet stakes")
@@ -485,7 +489,7 @@ def review_blueprint(
         "Score factual_score and retention_score from 1 to 10.\n"
         "Reject (`approved=false`) if:\n"
         "- It invents unsupported numbers/claims contradicting the source, OR spoken narration numbers mismatch on-screen scene numbers.\n"
-        "- Scene 0 sounds like a slow Wikipedia definition or states a myth without tension in the first 7 words.\n"
+        "- Scene 0 sounds like a slow Wikipedia definition, lacks stark dollar/number contrast on hook_split cards, or states a myth without tension in the first 7 words.\n"
         "- Visual cards parrot the full spoken narration sentence instead of showing crisp proof/labels.\n"
         "- The final loop_closer narration does not connect grammatically into Scene 0's first word.\n"
         "- It gives personalized investing, medical, or legal advice.\n"
