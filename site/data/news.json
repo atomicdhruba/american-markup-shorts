@@ -1,7 +1,22 @@
 {
   "brand": "The American Markup",
-  "updated_at": "2026-12-02T12:32:33Z",
+  "updated_at": "2026-12-03T16:36:53Z",
   "items": [
+    {
+      "slug": "evergreen-airport-water-markup",
+      "published_at": "2026-12-03",
+      "category": "US Business",
+      "category_slug": "us-business",
+      "headline": "Why a $1 Bottle of Water Costs $6 Past Airport Security",
+      "dek": "Think airport bottled water pricing is random? Think again. Behind every six dollar bottle past TSA security lies a hidden web of captive concessions and massive revenue share fees. Discover the real consumer economics behind airport markup math.",
+      "key_stat": "$6.00",
+      "takeaway": "Captive pricing turns basic water into luxury goods.",
+      "source_name": "US Business Case Bank",
+      "source_url": "https://www.faa.gov/",
+      "youtube_video_id": "nk8haMc-_wE",
+      "hook_style": "contrarian_myth",
+      "issue_no": "EX-10"
+    },
     {
       "slug": "evergreen-hotel-resort-fees",
       "published_at": "2026-12-02",
