@@ -6,7 +6,15 @@
     <atom:link href="https://americanmarkup.site/rss.xml" rel="self" type="application/rss+xml" />
     <description>Daily source-cited dispatches on US pricing mechanics, fintech, and corporate margins.</description>
     <language>en-us</language>
-    <lastBuildDate>Thu, 03 Dec 2026 16:36:53 +0000</lastBuildDate>
+    <lastBuildDate>Fri, 04 Dec 2026 22:09:00 +0000</lastBuildDate>
+    <item>
+      <title>How Stripe Blocks Card Fraud in 40ms</title>
+      <link>https://www.youtube.com/watch?v=rQBCBzOsLmA</link>
+      <guid isPermaLink="false">https://americanmarkup.site/news/evergreen-stripe-fraud-40ms</guid>
+      <pubDate>Fri, 04 Dec 2026 00:00:00 +0000</pubDate>
+      <category>Fintech</category>
+      <description>Stripe Radar evaluates hundreds of signals across billions of card transactions in under 40 milliseconds using gradient-boosted trees and embeddings. US Business Case Bank Key takeaway: AI Stops Fraud Before Checkout Lags (Source: US Business Case Bank)</description>
+    </item>
     <item>
       <title>Why a $1 Bottle of Water Costs $6 Past Airport Security</title>
       <link>https://www.youtube.com/watch?v=nk8haMc-_wE</link>
@@ -62,14 +70,6 @@
       <pubDate>Fri, 27 Nov 2026 00:00:00 +0000</pubDate>
       <category>Big Tech</category>
       <description>Apple Services — App Store, iCloud, Apple Pay, and subscriptions — generates over $85B annually near 72% gross margin versus roughly 36% on hardware. Key takeaway: Installed devices act as distribution rails for high-margin recurring fees. (Source: Apple 10-K)</description>
-    </item>
-    <item>
-      <title>How Stripe Blocks Card Fraud in Under 40 Milliseconds</title>
-      <link>https://americanmarkup.site/news/#evergreen-stripe-fraud-40ms</link>
-      <guid isPermaLink="false">https://americanmarkup.site/news/evergreen-stripe-fraud-40ms</guid>
-      <pubDate>Thu, 26 Nov 2026 00:00:00 +0000</pubDate>
-      <category>Fintech</category>
-      <description>Stripe Radar scores hundreds of telemetry signals and cross-network embeddings during live checkout before buyers feel a single frame of latency. Key takeaway: Shared payment network data beats isolated single-merchant fraud rules. (Source: Stripe Radar Docs)</description>
     </item>
     <item>
       <title>Why US Airlines Intentionally Sell More Tickets Than Seats</title>
