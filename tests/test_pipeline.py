@@ -1289,3 +1289,69 @@ def test_broll_metadata_filter_rejects_foreign_signage_and_clutter() -> None:
     assert _is_clean_broll_metadata("Big C store sign Bangkok") is False
     assert _is_clean_broll_metadata("close up hand tapping credit card terminal") is True
     assert _is_clean_broll_metadata("us dollar bills on wooden desk") is True
+
+
+def test_compute_next_publish_at_utc_skips_occupied_dates_and_parses_live_slots(monkeypatch) -> None:
+    from datetime import date, datetime, timezone
+    from types import SimpleNamespace
+    from googleapiclient.errors import HttpError
+    from pipeline import youtube_client as yc
+
+    morning = datetime(2026, 12, 5, 6, 30, tzinfo=timezone.utc)
+    occupied = {date(2026, 12, 5), date(2026, 12, 6)}
+    assert (
+        yc.compute_next_publish_at_utc("17:30", now=morning, occupied_dates=occupied)
+        == "2026-12-07T17:30:00Z"
+    )
+
+    class FakeVideosResource:
+        def list(self, *, part, id):
+            assert part == "status"
+            assert id == "v1,v2,v3"
+
+            class _Exec:
+                def execute(self_inner):
+                    return {
+                        "items": [
+                            {"id": "v1", "status": {"privacyStatus": "private", "publishAt": "2026-12-05T17:30:00Z"}},
+                            {"id": "v2", "status": {"privacyStatus": "public", "publishAt": "2026-12-04T17:30:00Z"}},
+                            {"id": "v3", "status": {"privacyStatus": "private"}},
+                        ]
+                    }
+
+            return _Exec()
+
+    class FakeCommentThreadsResource:
+        def __init__(self) -> None:
+            self.attempts = 0
+
+        def insert(self, *, part, body):
+            outer = self
+
+            class _Exec:
+                def execute(self_inner):
+                    outer.attempts += 1
+                    if outer.attempts == 1:
+                        raise HttpError(SimpleNamespace(status=503, reason="Service Unavailable"), b"transient")
+                    return {"id": "c1"}
+
+            return _Exec()
+
+    fake_comments = FakeCommentThreadsResource()
+
+    class FakeYT:
+        def videos(self):
+            return FakeVideosResource()
+
+        def commentThreads(self):
+            return fake_comments
+
+    monkeypatch.setattr(yc, "build", lambda *a, **kw: FakeYT())
+    monkeypatch.setattr(yc.time, "sleep", lambda _s: None)
+
+    slots = yc.get_scheduled_publish_dates(creds=object(), video_ids=["v1", "v2", "v3"])  # type: ignore[arg-type]
+    assert slots == {date(2026, 12, 5)}
+
+    posted = yc.post_top_comment(creds=object(), video_id="v1", comment_text="Drop your take below!")  # type: ignore[arg-type]
+    assert posted is True
+    assert fake_comments.attempts == 2

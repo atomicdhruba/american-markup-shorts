@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Iterable
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -37,8 +38,9 @@ def build_credentials(client_id: str, client_secret: str, refresh_token: str) ->
 def compute_next_publish_at_utc(
     publish_time_utc: str = "17:30",
     now: datetime | None = None,
+    occupied_dates: Iterable[date] | None = None,
 ) -> str:
-    """Return next future ISO 8601 UTC timestamp >= 15 minutes from now for YouTube publishAt."""
+    """Return next future ISO 8601 UTC timestamp >= 15 minutes from now, skipping occupied dates."""
     parts = publish_time_utc.strip().split(":")
     hour = int(parts[0])
     minute = int(parts[1]) if len(parts) > 1 else 0
@@ -46,7 +48,38 @@ def compute_next_publish_at_utc(
     target = current.replace(hour=hour, minute=minute, second=0, microsecond=0)
     if target <= current + timedelta(minutes=15):
         target += timedelta(days=1)
+    taken = set(occupied_dates or ())
+    for _ in range(14):
+        if target.date() not in taken:
+            break
+        target += timedelta(days=1)
     return target.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def get_scheduled_publish_dates(
+    *,
+    creds: Credentials,
+    video_ids: list[str],
+) -> set[date]:
+    """Return UTC dates already reserved by private+publishAt YouTube videos (1 quota unit)."""
+    clean_ids = [vid.strip() for vid in video_ids if vid and vid.strip()][:50]
+    if not clean_ids:
+        return set()
+    youtube = build("youtube", "v3", credentials=creds, cache_discovery=False)
+    try:
+        resp = youtube.videos().list(part="status", id=",".join(clean_ids)).execute()
+    except HttpError as err:
+        print(f"[youtube] Warning: scheduled slot lookup failed (HTTP {err.resp.status})")
+        return set()
+
+    occupied: set[date] = set()
+    for item in resp.get("items", []):
+        st = item.get("status", {})
+        publish_at = st.get("publishAt")
+        if st.get("privacyStatus") == "private" and publish_at:
+            dt = datetime.fromisoformat(str(publish_at).replace("Z", "+00:00")).astimezone(timezone.utc)
+            occupied.add(dt.date())
+    return occupied
 
 
 def upload_short(
@@ -57,6 +90,7 @@ def upload_short(
     privacy_status: str = "scheduled",
     publish_time_utc: str = "17:30",
     public_stats_viewable: bool = False,
+    occupied_dates: Iterable[date] | None = None,
 ) -> tuple[str, str | None]:
     """Upload MP4 via resumable videos.insert (1,600 quota units) with optional publishAt."""
     youtube = build("youtube", "v3", credentials=creds, cache_discovery=False)
@@ -65,7 +99,7 @@ def upload_short(
     api_privacy = privacy_status
     if privacy_status == "scheduled":
         api_privacy = "private"
-        publish_at = compute_next_publish_at_utc(publish_time_utc)
+        publish_at = compute_next_publish_at_utc(publish_time_utc, occupied_dates=occupied_dates)
 
     status_payload: dict[str, Any] = {
         "privacyStatus": api_privacy,
@@ -212,21 +246,26 @@ def post_top_comment(
     if not clean_text:
         return False
     youtube = build("youtube", "v3", credentials=creds, cache_discovery=False)
-    try:
-        youtube.commentThreads().insert(
-            part="snippet",
-            body={
-                "snippet": {
-                    "videoId": video_id,
-                    "topLevelComment": {"snippet": {"textOriginal": clean_text[:500]}},
-                }
-            },
-        ).execute()
-        print(f"[youtube] Posted top author comment for video ID={video_id}")
-        return True
-    except HttpError as err:
-        print(f"[youtube] Warning: top comment skipped for {video_id} (HTTP {err.resp.status})")
-        return False
+    for attempt in range(3):
+        try:
+            youtube.commentThreads().insert(
+                part="snippet",
+                body={
+                    "snippet": {
+                        "videoId": video_id,
+                        "topLevelComment": {"snippet": {"textOriginal": clean_text[:500]}},
+                    }
+                },
+            ).execute()
+            print(f"[youtube] Posted top author comment for video ID={video_id}")
+            return True
+        except HttpError as err:
+            if err.resp.status in RETRIABLE_STATUS_CODES and attempt < 2:
+                time.sleep(2 ** (attempt + 1))
+                continue
+            print(f"[youtube] Warning: top comment skipped for {video_id} (HTTP {err.resp.status}: {err})")
+            return False
+    return False
 
 
 def fetch_video_analytics(

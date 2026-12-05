@@ -2,8 +2,8 @@ name: Post-Publish Pinned Comments
 
 on:
   schedule:
-    # 18:15 UTC (45 min after 17:30 UTC daily publish window)
-    - cron: "15 18 * * *"
+    # 18:17 UTC (47 min after 17:30 UTC publish window) + 23:17 UTC retry if GitHub cron queues late
+    - cron: "17 18,23 * * *"
   workflow_dispatch: {}
 
 concurrency:

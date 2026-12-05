@@ -2,8 +2,8 @@ name: Daily US Tech Short
 
 on:
   schedule:
-    # 14:00 UTC = 9:00 AM EST (before US midday Shorts scroll spike)
-    - cron: "0 14 * * *"
+    # 06:17 UTC = 1:17 AM EST / 11:47 AM IST (~11h buffer before 17:30 UTC publishAt; off-:00 avoids queue spikes)
+    - cron: "17 6 * * *"
   workflow_dispatch:
     inputs:
       dry_run:

@@ -25,6 +25,7 @@ from .tts_kokoro import select_voice, synthesize_short_audio
 from .youtube_client import (
     build_credentials,
     fetch_video_analytics,
+    get_scheduled_publish_dates,
     get_video_privacy_status,
     post_top_comment,
     set_thumbnail,
@@ -280,6 +281,14 @@ def run_daily(args: argparse.Namespace) -> int:
             settings.youtube_client_secret,
             settings.youtube_refresh_token,
         )
+        occupied_dates: set[date] = set()
+        if settings.youtube_privacy_status == "scheduled":
+            scheduled_getter = getattr(db, "get_scheduled_video_ids", None)
+            scheduled_ids = scheduled_getter(days=14) if callable(scheduled_getter) else []
+            if scheduled_ids:
+                occupied_dates = get_scheduled_publish_dates(creds=creds, video_ids=scheduled_ids)
+                db.record_quota_usage(today_utc, 1)
+
         youtube_video_id, publish_at = upload_short(
             creds=creds,
             mp4_path=out_mp4,
@@ -287,6 +296,7 @@ def run_daily(args: argparse.Namespace) -> int:
             privacy_status=settings.youtube_privacy_status,
             publish_time_utc=settings.youtube_publish_time_utc,
             public_stats_viewable=bool(getattr(settings, "youtube_public_stats_viewable", False)),
+            occupied_dates=occupied_dates,
         )
         db.record_quota_usage(today_utc, 1600, is_upload=True)
 

@@ -298,6 +298,26 @@ class NeonDB:
 
         return self._run_with_retry(_op)
 
+    def get_scheduled_video_ids(self, days: int = 14) -> list[str]:
+        """List recent YouTube video IDs currently marked as scheduled in Neon."""
+        def _op(conn: psycopg.Connection[Any]) -> list[str]:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT youtube_video_id
+                    FROM videos
+                    WHERE youtube_video_id IS NOT NULL
+                      AND publish_status = 'scheduled'
+                      AND created_at >= NOW() - (%s || ' days')::interval
+                    ORDER BY created_at DESC
+                    LIMIT 50
+                    """,
+                    (days,),
+                )
+                return [str(r["youtube_video_id"]) for r in cur.fetchall() if r.get("youtube_video_id")]
+
+        return self._run_with_retry(_op)
+
     def mark_comment_posted(self, video_uuid: str, *, mark_published: bool = False) -> None:
         """Record that the top engagement comment was posted (and optionally sync status)."""
         def _op(conn: psycopg.Connection[Any]) -> None:
