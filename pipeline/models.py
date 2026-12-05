@@ -320,6 +320,8 @@ class RenderedSceneProps(BaseModel):
     audioFile: str
     mediaFile: str = ""
     mediaType: Literal["video", "image", "none"] = "none"
+    mediaFileAlt: str = ""
+    mediaTypeAlt: Literal["video", "image", "none"] = "none"
     sfx: str
     captions: list[CaptionWord]
     data: dict

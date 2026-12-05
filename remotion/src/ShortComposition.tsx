@@ -252,6 +252,8 @@ export const ShortComposition: React.FC<ShortProps> = (props) => {
               <SceneBackdrop
                 mediaFile={scene.mediaFile}
                 mediaType={scene.mediaType}
+                mediaFileAlt={scene.mediaFileAlt}
+                mediaTypeAlt={scene.mediaTypeAlt}
                 accentColor={props.accentColor}
                 sceneIndex={idx}
                 durationInFrames={scene.durationInFrames}

@@ -80,7 +80,11 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
           GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.6-flash' }}
+          NVIDIA_API_KEYS: ${{ secrets.NVIDIA_API_KEYS }}
+          NVIDIA_MODEL: ${{ vars.NVIDIA_MODEL || 'minimaxai/minimax-m3.1-flash' }}
+          JAMENDO_CLIENT_ID: ${{ secrets.JAMENDO_CLIENT_ID }}
           KOKORO_VOICE: ${{ vars.KOKORO_VOICE || 'am_michael' }}
           KOKORO_VOICE_POOL: ${{ vars.KOKORO_VOICE_POOL || 'am_michael' }}
           KOKORO_SPEED: ${{ vars.KOKORO_SPEED || '1.14' }}

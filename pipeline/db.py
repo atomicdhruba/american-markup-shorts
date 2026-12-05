@@ -222,6 +222,7 @@ class NeonDB:
         youtube_video_id: str | None = None,
         youtube_privacy: str = "private",
         comment_posted: bool = False,
+        audio_license_ref: str = "procedural-cc0-self-generated",
         error_message: str | None = None,
     ) -> str:
         """Create or update a daily video record safely."""
@@ -232,13 +233,13 @@ class NeonDB:
                     INSERT INTO videos (
                         run_id, topic_id, hook_style, sub_niche, title, description, tags,
                         pinned_comment, script_json, scene_props_json, voice_id,
-                        duration_seconds, synthetic_media_flag, youtube_video_id,
+                        duration_seconds, synthetic_media_flag, audio_license_ref, youtube_video_id,
                         youtube_privacy, publish_status, comment_posted, error_message
                     )
                     VALUES (
                         %s, %s::uuid, %s, %s, %s, %s, %s,
                         %s, %s, %s, %s,
-                        %s, %s, %s,
+                        %s, %s, %s, %s,
                         %s, %s, %s, %s
                     )
                     ON CONFLICT (run_id) DO UPDATE SET
@@ -246,6 +247,7 @@ class NeonDB:
                         youtube_privacy = EXCLUDED.youtube_privacy,
                         publish_status = EXCLUDED.publish_status,
                         synthetic_media_flag = EXCLUDED.synthetic_media_flag,
+                        audio_license_ref = EXCLUDED.audio_license_ref,
                         comment_posted = (videos.comment_posted OR EXCLUDED.comment_posted),
                         error_message = EXCLUDED.error_message,
                         updated_at = NOW()
@@ -265,6 +267,7 @@ class NeonDB:
                         voice_id,
                         duration_seconds,
                         blueprint.synthetic_media_disclosure,
+                        audio_license_ref,
                         youtube_video_id,
                         youtube_privacy,
                         publish_status,

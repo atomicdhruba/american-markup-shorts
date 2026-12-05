@@ -48,39 +48,48 @@ def send_short_preview(
     )[:1000]
 
     file_size_mb = mp4_path.stat().st_size / (1024 * 1024)
-    with httpx.Client(timeout=120.0) as client:
-        if file_size_mb <= 48.0:
-            with mp4_path.open("rb") as f:
-                resp = client.post(
-                    f"{base_url}/sendVideo",
-                    data={
-                        "chat_id": chat_id,
-                        "caption": caption,
-                        "supports_streaming": "true",
-                    },
-                    files={"video": (mp4_path.name, f, "video/mp4")},
-                )
-                resp.raise_for_status()
-        else:
-            resp = client.post(
-                f"{base_url}/sendMessage",
-                json={"chat_id": chat_id, "text": f"{caption}\n(MP4 {file_size_mb:.1f} MB > 48 MB limit)"},
-            )
-            resp.raise_for_status()
+    details = (
+        f"PUBLISH CHECKLIST\n"
+        f"Title:\n{blueprint.title}\n\n"
+        f"Description:\n{blueprint.description}\n\n"
+        f"Tags:\n{', '.join(blueprint.tags)}\n\n"
+        f"Pinned Comment:\n{blueprint.pinned_comment}\n\n"
+        f"Source:\n{source_url}"
+    )
 
-        details = (
-            f"PUBLISH CHECKLIST\n"
-            f"Title:\n{blueprint.title}\n\n"
-            f"Description:\n{blueprint.description}\n\n"
-            f"Tags:\n{', '.join(blueprint.tags)}\n\n"
-            f"Pinned Comment:\n{blueprint.pinned_comment}\n\n"
-            f"Source:\n{source_url}"
-        )
-        msg_resp = client.post(
-            f"{base_url}/sendMessage",
-            json={"chat_id": chat_id, "text": details[:4000], "disable_web_page_preview": True},
-        )
-        msg_resp.raise_for_status()
+    for attempt in range(2):
+        try:
+            with httpx.Client(timeout=120.0) as client:
+                if file_size_mb <= 48.0:
+                    with mp4_path.open("rb") as f:
+                        resp = client.post(
+                            f"{base_url}/sendVideo",
+                            data={
+                                "chat_id": chat_id,
+                                "caption": caption,
+                                "supports_streaming": "true",
+                            },
+                            files={"video": (mp4_path.name, f, "video/mp4")},
+                        )
+                        resp.raise_for_status()
+                else:
+                    resp = client.post(
+                        f"{base_url}/sendMessage",
+                        json={"chat_id": chat_id, "text": f"{caption}\n(MP4 {file_size_mb:.1f} MB > 48 MB limit)"},
+                    )
+                    resp.raise_for_status()
+
+                msg_resp = client.post(
+                    f"{base_url}/sendMessage",
+                    json={"chat_id": chat_id, "text": details[:4000], "disable_web_page_preview": True},
+                )
+                msg_resp.raise_for_status()
+                return
+        except httpx.HTTPError as exc:
+            if attempt == 0:
+                print(f"[telegram] Preview upload retrying after {type(exc).__name__}...")
+                continue
+            print(f"[telegram] Warning: preview skipped after retry ({type(exc).__name__}: {exc})")
 
 
 def send_weekly_summary(

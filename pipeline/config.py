@@ -24,7 +24,11 @@ class Settings:
 
     database_url: str
     gemini_api_key: str
+    gemini_api_keys: list[str]
     gemini_model: str
+    nvidia_api_keys: list[str]
+    nvidia_model: str
+    jamendo_client_id: str
 
     kokoro_model_path: Path
     kokoro_voices_path: Path
@@ -51,6 +55,17 @@ class Settings:
     dry_run: bool
 
 
+def _parse_csv_secrets(*raw_values: str) -> list[str]:
+    """Build an ordered, deduplicated list from CSV and single-value secret strings."""
+    pool: list[str] = []
+    for raw in raw_values:
+        for item in (raw or "").split(","):
+            clean = item.strip().strip('"').strip("'")
+            if clean and clean not in pool:
+                pool.append(clean)
+    return pool
+
+
 def load_settings() -> Settings:
     """Load pipeline settings from environment variables with safe defaults."""
     kokoro_model = Path(os.getenv("KOKORO_MODEL_PATH", "models/kokoro-v1.0.onnx"))
@@ -64,6 +79,15 @@ def load_settings() -> Settings:
     if privacy not in {"private", "unlisted", "public", "scheduled"}:
         privacy = "scheduled"
 
+    gemini_pool = _parse_csv_secrets(
+        os.getenv("GEMINI_API_KEYS", ""),
+        os.getenv("GEMINI_API_KEY", ""),
+    )
+    nvidia_pool = _parse_csv_secrets(
+        os.getenv("NVIDIA_API_KEYS", ""),
+        os.getenv("NVIDIA_API_KEY", ""),
+    )
+
     return Settings(
         root_dir=ROOT_DIR,
         remotion_dir=ROOT_DIR / "remotion",
@@ -71,8 +95,12 @@ def load_settings() -> Settings:
         assets_dir=ROOT_DIR / "assets",
         out_dir=ROOT_DIR / "out",
         database_url=os.getenv("DATABASE_URL", "").strip(),
-        gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
+        gemini_api_key=gemini_pool[0] if gemini_pool else "",
+        gemini_api_keys=gemini_pool,
         gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.6-flash").strip(),
+        nvidia_api_keys=nvidia_pool,
+        nvidia_model=os.getenv("NVIDIA_MODEL", "minimaxai/minimax-m3.1-flash").strip(),
+        jamendo_client_id=os.getenv("JAMENDO_CLIENT_ID", "").strip(),
         kokoro_model_path=kokoro_model,
         kokoro_voices_path=kokoro_voices,
         kokoro_voice=os.getenv("KOKORO_VOICE", "am_michael").strip(),

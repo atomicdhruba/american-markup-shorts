@@ -223,53 +223,88 @@ def _fetch_openverse_photo(
     return False
 
 
+def _assign_scene_clip(
+    *,
+    client: httpx.Client,
+    pexels_api_key: str,
+    queries: list[str],
+    duration_s: float,
+    out_stem: Path,
+    rel_stem: str,
+    used_ids: set[str],
+) -> tuple[str, str] | None:
+    """Fetch primary or alternate portrait video/photo clip into out_stem.{mp4,jpg}."""
+    out_mp4 = out_stem.with_suffix(".mp4")
+    out_jpg = out_stem.with_suffix(".jpg")
+    for q in queries:
+        try:
+            if pexels_api_key and _fetch_pexels_video(client, pexels_api_key, q, duration_s, out_mp4, used_ids):
+                return f"{rel_stem}.mp4", "video"
+            if pexels_api_key and _fetch_pexels_photo(client, pexels_api_key, q, out_jpg, used_ids):
+                return f"{rel_stem}.jpg", "image"
+            if _fetch_openverse_photo(client, q, out_jpg, used_ids):
+                return f"{rel_stem}.jpg", "image"
+        except Exception as exc:
+            print(f"[media] Warning for query='{q}': {exc}")
+    return None
+
+
 def populate_scene_broll(
     *,
     props: RemotionProps,
     broll_dir: Path,
     pexels_api_key: str = "",
 ) -> RemotionProps:
-    """Populate each scene with real vertical B-roll video (Pexels) or commercial photo fallback."""
+    """Populate each scene with real vertical B-roll (plus second cut on longer middle scenes)."""
     if broll_dir.exists():
         shutil.rmtree(broll_dir, ignore_errors=True)
     broll_dir.mkdir(parents=True, exist_ok=True)
 
     used_ids: set[str] = set()
+    total_scenes = len(props.scenes)
     with httpx.Client(timeout=15.0, follow_redirects=True) as client:
         for idx, scene in enumerate(props.scenes):
             raw_query = str(scene.data.get("broll_query") or "").strip()
             short_query = " ".join(raw_query.split()[:2]) if raw_query else ""
-            queries = [q for q in (raw_query, short_query, FALLBACK_QUERIES[idx % len(FALLBACK_QUERIES)]) if q]
+            primary_queries = [q for q in (raw_query, short_query, FALLBACK_QUERIES[idx % len(FALLBACK_QUERIES)]) if q]
             dur_s = scene.durationInFrames / float(props.fps or 30)
 
-            out_mp4 = broll_dir / f"scene_{idx}.mp4"
-            out_jpg = broll_dir / f"scene_{idx}.jpg"
-            assigned = False
+            enable_multi_cut = 0 < idx < total_scenes - 1 and dur_s >= 2.7
+            primary_dur = (dur_s * 0.56) if enable_multi_cut else dur_s
 
-            for q in queries:
-                try:
-                    if pexels_api_key and _fetch_pexels_video(client, pexels_api_key, q, dur_s, out_mp4, used_ids):
-                        scene.mediaFile = f"broll/scene_{idx}.mp4"
-                        scene.mediaType = "video"
-                        assigned = True
-                        break
-                    if pexels_api_key and _fetch_pexels_photo(client, pexels_api_key, q, out_jpg, used_ids):
-                        scene.mediaFile = f"broll/scene_{idx}.jpg"
-                        scene.mediaType = "image"
-                        assigned = True
-                        break
-                    if _fetch_openverse_photo(client, q, out_jpg, used_ids):
-                        scene.mediaFile = f"broll/scene_{idx}.jpg"
-                        scene.mediaType = "image"
-                        assigned = True
-                        break
-                except Exception as exc:
-                    print(f"[media] Warning for scene {idx} query='{q}': {exc}")
-
-            if not assigned:
+            res = _assign_scene_clip(
+                client=client,
+                pexels_api_key=pexels_api_key,
+                queries=primary_queries,
+                duration_s=primary_dur,
+                out_stem=broll_dir / f"scene_{idx}",
+                rel_stem=f"broll/scene_{idx}",
+                used_ids=used_ids,
+            )
+            if not res:
                 scene.mediaFile = ""
                 scene.mediaType = "none"
-            else:
-                print(f"[media] Scene {idx} ({scene.scene_type}) -> {scene.mediaType}: {scene.mediaFile}")
+                scene.mediaFileAlt = ""
+                scene.mediaTypeAlt = "none"
+                continue
+
+            scene.mediaFile, scene.mediaType = res  # type: ignore[assignment]
+            alt_tag = ""
+            if enable_multi_cut:
+                alt_fallback = FALLBACK_QUERIES[(idx + 2) % len(FALLBACK_QUERIES)]
+                alt_queries = [q for q in (short_query, raw_query, alt_fallback) if q]
+                alt_res = _assign_scene_clip(
+                    client=client,
+                    pexels_api_key=pexels_api_key,
+                    queries=alt_queries,
+                    duration_s=dur_s * 0.56,
+                    out_stem=broll_dir / f"scene_{idx}_b",
+                    rel_stem=f"broll/scene_{idx}_b",
+                    used_ids=used_ids,
+                )
+                if alt_res:
+                    scene.mediaFileAlt, scene.mediaTypeAlt = alt_res  # type: ignore[assignment]
+                    alt_tag = f" + {scene.mediaTypeAlt}: {scene.mediaFileAlt}"
+            print(f"[media] Scene {idx} ({scene.scene_type}) -> {scene.mediaType}: {scene.mediaFile}{alt_tag}")
 
     return props

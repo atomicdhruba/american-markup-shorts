@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import contextvars
 import hashlib
 import json
 import re
 from typing import Any, Callable, Optional, TypeVar
 
+import httpx
 from google import genai
 from google.genai import types
 from google.genai.errors import APIError
@@ -15,6 +17,9 @@ from pydantic import BaseModel, Field, ValidationError
 from .models import CriticVerdict, ShortBlueprint, TopicCandidate
 
 TModel = TypeVar("TModel", bound=BaseModel)
+_BACKUP_CLIENTS_CTX: contextvars.ContextVar[list[genai.Client]] = contextvars.ContextVar(
+    "_backup_gemini_clients", default=[]
+)
 
 FALLBACK_FLASH_MODELS: tuple[str, ...] = (
     "gemini-3.6-flash",
@@ -24,13 +29,47 @@ FALLBACK_FLASH_MODELS: tuple[str, ...] = (
     "gemini-3.5-flash-lite",
 )
 
-RETRIABLE_HTTP_CODES = {404, 429, 500, 503, 504}
+NVIDIA_NIM_CHAT_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
+NVIDIA_FALLBACK_MODELS: tuple[str, ...] = (
+    "minimaxai/minimax-m3.1-flash",
+    "google/gemma-3-12b-it",
+)
+
+RETRIABLE_HTTP_CODES = {403, 404, 429, 500, 503, 504}
 
 
 class TopicSelection(BaseModel):
     """Structured selection picking the best topic for US Business & Tech Shorts."""
 
     selected_index: int
+    reason: str
+
+
+class HookCandidatePayload(BaseModel):
+    """Single competing 0-3s opening hook concept for the 3-Hook Shootout."""
+
+    hook_style: str
+    title: str
+    kicker: str
+    headline: str
+    left_label: str
+    left_value: str
+    right_label: str
+    right_value: str
+    narration: str
+
+
+class HookShootoutPayload(BaseModel):
+    """Set of 3 competing hook angles for one selected topic."""
+
+    candidates: list[HookCandidatePayload]
+
+
+class HookJudgeVerdict(BaseModel):
+    """Cross-model Judge verdict picking the highest-stopping US consumer hook."""
+
+    winner_index: int
+    retention_prediction: int
     reason: str
 
 
@@ -239,36 +278,207 @@ def _generate_structured(
     contents: str,
     schema: type[TModel],
     temperature: float,
+    *,
+    backup_clients: list[genai.Client] | None = None,
 ) -> TModel:
-    """Call Gemini structured JSON generation, falling back across Flash models on 404/429/503."""
+    """Call Gemini structured JSON generation with key-pool rotation and Flash model fallback."""
+    all_clients = [client, *(backup_clients if backup_clients is not None else _BACKUP_CLIENTS_CTX.get())]
     last_exc: Exception | None = None
-    for model_name in _candidate_model_chain(primary_model):
-        try:
-            resp = client.models.generate_content(
-                model=model_name,
-                contents=contents,
-                config={
-                    "response_mime_type": "application/json",
-                    "response_schema": schema,
-                    "temperature": temperature,
-                },
-            )
-            if resp.parsed is None:
-                raise ValueError(f"Model {model_name} returned empty parsed output")
-            return resp.parsed
-        except APIError as exc:
-            last_exc = exc
-            if getattr(exc, "code", None) not in RETRIABLE_HTTP_CODES:
-                raise
-            print(f"[gemini] Model {model_name} unavailable ({exc.code}); trying fallback...")
-        except Exception as exc:
-            # Catch httpx2.ReadTimeout / transport errors and fail over to next Flash model
-            if "Timeout" not in type(exc).__name__ and not isinstance(exc, TimeoutError):
-                raise
-            last_exc = exc
-            print(f"[gemini] Model {model_name} timed out ({type(exc).__name__}); trying fallback...")
+    for m_idx, model_name in enumerate(_candidate_model_chain(primary_model)):
+        clients_for_model = all_clients if m_idx == 0 else all_clients[:2]
+        for k_idx, cli in enumerate(clients_for_model):
+            try:
+                resp = cli.models.generate_content(
+                    model=model_name,
+                    contents=contents,
+                    config={
+                        "response_mime_type": "application/json",
+                        "response_schema": schema,
+                        "temperature": temperature,
+                    },
+                )
+                if resp.parsed is None:
+                    raise ValueError(f"Model {model_name} returned empty parsed output")
+                return resp.parsed
+            except APIError as exc:
+                last_exc = exc
+                code = getattr(exc, "code", None)
+                if code not in RETRIABLE_HTTP_CODES:
+                    raise
+                if code == 404:
+                    print(f"[gemini] Model {model_name} unavailable (404); trying fallback model...")
+                    break
+                print(f"[gemini] Key#{k_idx + 1} model {model_name} hit HTTP {code}; rotating...")
+            except Exception as exc:
+                # Catch httpx/ReadTimeout or transport errors and fail over across keys/models
+                if "Timeout" not in type(exc).__name__ and not isinstance(exc, TimeoutError):
+                    raise
+                last_exc = exc
+                print(f"[gemini] Key#{k_idx + 1} model {model_name} timed out ({type(exc).__name__}); rotating...")
     assert last_exc is not None
     raise last_exc
+
+
+def _extract_json_object(raw_text: str) -> dict[str, Any]:
+    """Strip optional reasoning/markdown wrappers and parse a JSON object from LLM text."""
+    cleaned = re.sub(r"<think>.*?</think>", "", raw_text or "", flags=re.DOTALL).strip()
+    fence = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", cleaned, flags=re.DOTALL)
+    candidate = fence.group(1) if fence else cleaned
+    start = candidate.find("{")
+    end = candidate.rfind("}")
+    if start == -1 or end == -1 or end <= start:
+        raise ValueError("No JSON object found in NVIDIA NIM response")
+    parsed = json.loads(candidate[start : end + 1])
+    if not isinstance(parsed, dict):
+        raise ValueError("Expected JSON object")
+    return parsed
+
+
+def _nvidia_generate_structured(
+    *,
+    nvidia_keys: list[str],
+    primary_model: str,
+    system_prompt: str,
+    user_prompt: str,
+    schema: type[TModel],
+    temperature: float = 0.1,
+) -> TModel | None:
+    """Query NVIDIA NIM OpenAI-compatible chat completions across key & model fallbacks."""
+    if not nvidia_keys:
+        return None
+    models: list[str] = []
+    for name in (primary_model, *NVIDIA_FALLBACK_MODELS):
+        clean = name.strip()
+        if clean and clean not in models:
+            models.append(clean)
+
+    dead_keys: set[str] = set()
+    with httpx.Client(timeout=30.0) as http:
+        for model_name in models:
+            for key_idx, api_key in enumerate(nvidia_keys, 1):
+                if not api_key or api_key in dead_keys:
+                    continue
+                try:
+                    resp = http.post(
+                        NVIDIA_NIM_CHAT_URL,
+                        headers={"Authorization": f"Bearer {api_key}"},
+                        json={
+                            "model": model_name,
+                            "messages": [
+                                {"role": "system", "content": system_prompt},
+                                {"role": "user", "content": user_prompt},
+                            ],
+                            "max_tokens": 500,
+                            "temperature": temperature,
+                        },
+                    )
+                    if resp.status_code in {401, 403}:
+                        dead_keys.add(api_key)
+                        continue
+                    if resp.status_code in {404, 410}:
+                        break
+                    if resp.status_code >= 400:
+                        continue
+                    content = (resp.json().get("choices") or [{}])[0].get("message", {}).get("content")
+                    if not content:
+                        continue
+                    obj = _extract_json_object(content)
+                    return schema.model_validate(obj)
+                except Exception as exc:
+                    print(f"[nvidia] Key#{key_idx} ({model_name}) skipped: {type(exc).__name__}")
+                    continue
+    return None
+
+
+def _is_valid_hook_candidate(cand: HookCandidatePayload) -> bool:
+    words = cand.narration.strip().split()
+    if not (5 <= len(words) <= 13):
+        return False
+    if not (cand.title.strip() and cand.headline.strip() and cand.left_value.strip() and cand.right_value.strip()):
+        return False
+    return not any(re.search(pat, cand.narration, flags=re.IGNORECASE) for pat in STALE_OPENER_PATTERNS)
+
+
+def _generate_winning_hook(
+    *,
+    client: genai.Client,
+    backup_clients: list[genai.Client],
+    gemini_model: str,
+    nvidia_keys: list[str],
+    nvidia_model: str,
+    topic: TopicCandidate,
+) -> HookCandidatePayload | None:
+    """Draft 3 competing 0-3s hook concepts and pick the top-scoring angle via cross-LLM judge."""
+    if not hasattr(client, "models"):
+        return None
+    shootout_prompt = f"""You are a viral YouTube Shorts strategist for "American Markup" (US consumer economics & business mechanics).
+Generate EXACTLY 3 sharply different opening hook concepts (Title + Scene 0 Hook Split) for this topic.
+
+SOURCE TOPIC (use ONLY facts supported below — NEVER invent dollar numbers or percentages):
+Title: {topic.title}
+Summary: {topic.summary}
+
+REQUIREMENTS FOR EACH OF THE 3 CANDIDATES:
+1. Distinct angle across the 3: use 3 different `hook_style` values from ["shock_metric", "contrarian_myth", "costly_mistake", "hidden_mechanism"].
+2. `title`: crisp curiosity-driven YouTube Shorts title (15-58 chars, NO quotes).
+3. `narration`: Scene 0 spoken opener MUST be 6-11 words (~2.2s) creating instant tension in the first 7 words. Zero filler ("Did you know", "In today's video").
+4. `kicker` <= 24 chars, `headline` <= 52 chars, `left_label`/`right_label` <= 20 chars, `left_value`/`right_value` <= 16 chars showing stark numeric/price contrast."""
+    try:
+        shootout = _generate_structured(
+            client,
+            gemini_model,
+            shootout_prompt,
+            HookShootoutPayload,
+            temperature=0.72,
+            backup_clients=backup_clients,
+        )
+    except Exception as exc:
+        print(f"[hook-shootout] Skipped hook competition ({type(exc).__name__}); falling back to single draft.")
+        return None
+
+    valid = [c for c in shootout.candidates if _is_valid_hook_candidate(c)]
+    if not valid:
+        return None
+    if len(valid) == 1:
+        return valid[0]
+
+    listing = "\n".join(
+        f"[{i}] ({c.hook_style}) Title: {c.title} | Spoken: \"{c.narration}\" | Visual: {c.left_label}={c.left_value} vs {c.right_label}={c.right_value}"
+        for i, c in enumerate(valid)
+    )
+    judge_prompt = (
+        "Score these YouTube Shorts opening hooks for everyday US viewers scrolling the Shorts feed.\n"
+        "Pick the `winner_index` (0-based) most likely to achieve <20% swipe-away in seconds 0-3 while staying strictly factual to the source.\n"
+        f"Source: {topic.title} — {topic.summary}\n\nCandidates:\n{listing}\n\n"
+        "Return strict JSON with keys: winner_index (int), retention_prediction (1-10), reason (str)."
+    )
+
+    judgment = _nvidia_generate_structured(
+        nvidia_keys=nvidia_keys,
+        primary_model=nvidia_model,
+        system_prompt="You are a ruthless YouTube Shorts retention editor. Output ONLY valid JSON.",
+        user_prompt=judge_prompt,
+        schema=HookJudgeVerdict,
+        temperature=0.1,
+    )
+    if judgment is None:
+        try:
+            judgment = _generate_structured(
+                client,
+                gemini_model,
+                judge_prompt,
+                HookJudgeVerdict,
+                temperature=0.1,
+                backup_clients=backup_clients,
+            )
+        except Exception:
+            return valid[0]
+
+    win_idx = judgment.winner_index if 0 <= judgment.winner_index < len(valid) else 0
+    chosen = valid[win_idx]
+    judge_src = "NVIDIA-NIM" if nvidia_keys else "Gemini"
+    print(f"[hook-shootout] {judge_src} picked hook #{win_idx} ({chosen.hook_style}, pred={judgment.retention_prediction}/10): {chosen.title}")
+    return chosen
 
 
 def _dto_to_blueprint(dto: GeminiBlueprintDTO) -> ShortBlueprint:
@@ -336,6 +546,8 @@ def select_best_topic(
     client: genai.Client,
     model: str,
     candidates: list[TopicCandidate],
+    *,
+    backup_clients: list[genai.Client] | None = None,
 ) -> TopicCandidate:
     """Ask Gemini to pick the most relatable US consumer-markup / money-mechanics story."""
     if len(candidates) == 1:
@@ -354,7 +566,14 @@ def select_best_topic(
         "AVOID: dry Fed rate/bond chatter, executive reshuffles, obscure B2B SaaS/coding news, partisan politics, or personal stock-picking advice.\n\n"
         f"Candidates:\n{listing}"
     )
-    parsed = _generate_structured(client, model, prompt, TopicSelection, temperature=0.2)
+    parsed = _generate_structured(
+        client,
+        model,
+        prompt,
+        TopicSelection,
+        temperature=0.2,
+        backup_clients=backup_clients,
+    )
     idx = parsed.selected_index if 0 <= parsed.selected_index < len(batch) else 0
     return batch[idx]
 
@@ -366,6 +585,8 @@ def generate_blueprint(
     weights: dict[str, dict[str, float]],
     feedback: list[str] | None = None,
     preferred_hook_style: str | None = None,
+    backup_clients: list[genai.Client] | None = None,
+    winning_hook: HookCandidatePayload | None = None,
 ) -> ShortBlueprint:
     """Generate a structured, loop-ready ShortBlueprint grounded in the source story."""
     feedback_block = ""
@@ -375,9 +596,21 @@ def generate_blueprint(
             + "\n- ".join(feedback)
         )
 
+    winning_hook_block = ""
+    if winning_hook is not None and not feedback:
+        winning_hook_block = (
+            "\nWINNING 3-HOOK SHOOTOUT ANGLE (lock `title`, `hook_style`, and Scene 0 `hook_split` tightly to this winning hook unless a number contradicts the source):\n"
+            f"- hook_style: {winning_hook.hook_style}\n"
+            f"- title: {winning_hook.title}\n"
+            f"- Scene 0 spoken narration: {winning_hook.narration}\n"
+            f"- Scene 0 hook_split: kicker={winning_hook.kicker!r}, headline={winning_hook.headline!r}, "
+            f"left=({winning_hook.left_label!r}: {winning_hook.left_value!r}), "
+            f"right=({winning_hook.right_label!r}: {winning_hook.right_value!r})\n"
+        )
+
     hook_directive = (
-        f'- Target `hook_style`: "{preferred_hook_style}" (unless the source clearly fits another style better).'
-        if preferred_hook_style in HOOK_STYLES
+        f'- Target `hook_style`: "{winning_hook.hook_style if winning_hook else preferred_hook_style}" (unless the source clearly fits another style better).'
+        if (winning_hook or preferred_hook_style in HOOK_STYLES)
         else "- Choose the sharpest `hook_style` for this topic."
     )
 
@@ -387,7 +620,7 @@ SOURCE TOPIC (stay strictly grounded in these facts and verified context — NEV
 Title: {topic.title}
 Source: {topic.source_name} ({topic.source_url})
 Summary: {topic.summary}
-
+{winning_hook_block}
 ADAPTIVE STRATEGY WEIGHTS:
 {_pick_weighted_guidance(weights)}
 {hook_directive}
@@ -438,7 +671,14 @@ FIELD ENUM & LENGTH CONTRACT:
     - `"quote_highlight"` (`quote` <=120, `attribution` <=36, `context` <=80)
   * Final scene MUST be `"loop_closer"` (`takeaway_label` <=28, `payoff_headline` <=56, `loop_prompt` <=46).{feedback_block}"""
 
-    dto = _generate_structured(client, model, prompt, GeminiBlueprintDTO, temperature=0.55)
+    dto = _generate_structured(
+        client,
+        model,
+        prompt,
+        GeminiBlueprintDTO,
+        temperature=0.55,
+        backup_clients=backup_clients,
+    )
     return _dto_to_blueprint(dto)
 
 
@@ -469,8 +709,12 @@ def review_blueprint(
     model: str,
     topic: TopicCandidate,
     blueprint: ShortBlueprint,
+    *,
+    backup_clients: list[genai.Client] | None = None,
+    nvidia_keys: list[str] | None = None,
+    nvidia_model: str = "minimaxai/minimax-m3.1-flash",
 ) -> CriticVerdict:
-    """Run deterministic policy checks plus Gemini QA review for YPP compliance."""
+    """Run deterministic policy checks plus Gemini QA (and optional NVIDIA cross-check)."""
     det_issues = _deterministic_policy_check(blueprint)
     if det_issues:
         return CriticVerdict(
@@ -495,7 +739,14 @@ def review_blueprint(
         "- It gives personalized investing, medical, or legal advice.\n"
         "- Visual text exceeds container lengths or feels repetitive."
     )
-    dto = _generate_structured(client, model, prompt, GeminiCriticDTO, temperature=0.1)
+    dto = _generate_structured(
+        client,
+        model,
+        prompt,
+        GeminiCriticDTO,
+        temperature=0.1,
+        backup_clients=backup_clients,
+    )
     verdict = CriticVerdict(
         approved=dto.approved,
         factual_score=max(1, min(10, dto.factual_score)),
@@ -505,6 +756,47 @@ def review_blueprint(
     )
     if not verdict.policy_safe or verdict.factual_score < 7 or verdict.retention_score < 7:
         verdict.approved = False
+    return verdict
+
+
+def _apply_nvidia_cross_critic(
+    *,
+    topic: TopicCandidate,
+    blueprint: ShortBlueprint,
+    verdict: CriticVerdict,
+    nvidia_keys: list[str],
+    nvidia_model: str,
+) -> CriticVerdict:
+    """Run an independent second-opinion factual/YPP check via NVIDIA NIM when configured."""
+    if not nvidia_keys or not verdict.approved:
+        return verdict
+    prompt = (
+        "Audit this YouTube Short draft for YPP 'Inauthentic Content' risk, factual accuracy, "
+        "US viewer retention, and policy compliance.\n\n"
+        f"Source Summary:\n{topic.title}\n{topic.summary}\n\n"
+        f"Draft JSON:\n{json.dumps(blueprint.model_dump(), indent=2)}"
+    )
+    nim_dto = _nvidia_generate_structured(
+        nvidia_keys=nvidia_keys,
+        primary_model=nvidia_model,
+        system_prompt=(
+            "You are a strict fact-checker and YouTube compliance auditor. "
+            "Output ONLY valid JSON matching keys: approved (bool), factual_score (int 1-10), "
+            "retention_score (int 1-10), policy_safe (bool), reasons (list of strings)."
+        ),
+        user_prompt=prompt,
+        schema=GeminiCriticDTO,
+        temperature=0.05,
+    )
+    if nim_dto is not None:
+        nim_fact = max(1, min(10, nim_dto.factual_score))
+        nim_ret = max(1, min(10, nim_dto.retention_score))
+        print(f"[critic] NVIDIA cross-check: safe={nim_dto.policy_safe} fact={nim_fact}/10 ret={nim_ret}/10")
+        if not nim_dto.policy_safe or nim_fact < 6:
+            verdict.approved = False
+            verdict.policy_safe = verdict.policy_safe and nim_dto.policy_safe
+            verdict.factual_score = min(verdict.factual_score, nim_fact)
+            verdict.reasons.extend(nim_dto.reasons or ["NVIDIA cross-critic flagged factual/policy risk"])
     return verdict
 
 
@@ -529,11 +821,23 @@ def _draft_and_review_topic(
     weights: dict[str, dict[str, float]],
     max_attempts: int,
     preferred_hook_style: str | None = None,
+    backup_clients: list[genai.Client] | None = None,
+    nvidia_keys: list[str] | None = None,
+    nvidia_model: str = "minimaxai/minimax-m3.1-flash",
 ) -> tuple[ShortBlueprint | None, CriticVerdict | None, Exception | None]:
     feedback: list[str] | None = None
     last_blueprint: ShortBlueprint | None = None
     last_verdict: CriticVerdict | None = None
     last_error: Exception | None = None
+
+    winning_hook = _generate_winning_hook(
+        client=client,
+        backup_clients=backup_clients or [],
+        gemini_model=model,
+        nvidia_keys=nvidia_keys or [],
+        nvidia_model=nvidia_model,
+        topic=topic,
+    )
 
     for _ in range(max_attempts):
         try:
@@ -544,6 +848,8 @@ def _draft_and_review_topic(
                 weights,
                 feedback=feedback,
                 preferred_hook_style=preferred_hook_style,
+                backup_clients=backup_clients,
+                winning_hook=winning_hook,
             )
         except (ValidationError, ValueError) as exc:
             last_error = exc
@@ -551,6 +857,13 @@ def _draft_and_review_topic(
             continue
 
         verdict = review_blueprint(client, model, topic, blueprint)
+        verdict = _apply_nvidia_cross_critic(
+            topic=topic,
+            blueprint=blueprint,
+            verdict=verdict,
+            nvidia_keys=nvidia_keys or [],
+            nvidia_model=nvidia_model,
+        )
         last_blueprint = blueprint
         last_verdict = verdict
         if verdict.approved:
@@ -559,6 +872,30 @@ def _draft_and_review_topic(
         feedback = verdict.reasons or ["Improve hook urgency and factual precision."]
 
     return last_blueprint, last_verdict, last_error
+
+
+def _build_rotating_gemini_clients(
+    api_key: str,
+    api_keys: list[str] | None,
+    seed_key: str,
+) -> list[genai.Client]:
+    pool: list[str] = []
+    for raw in [*(api_keys or []), api_key]:
+        clean = (raw or "").strip()
+        if clean and clean not in pool:
+            pool.append(clean)
+    if not pool:
+        raise ValueError("GEMINI_API_KEY is not configured")
+
+    start = (
+        int.from_bytes(hashlib.sha256(seed_key.encode("utf-8")).digest()[:4], "big") % len(pool)
+        if seed_key and len(pool) > 1
+        else 0
+    )
+    rotated = pool[start:] + pool[:start]
+    # Single-attempt HTTP per client so key-pool & Flash-model fallback switch immediately
+    opts = types.HttpOptions(timeout=45_000, retry_options=types.HttpRetryOptions(attempts=1))
+    return [genai.Client(api_key=k, http_options=opts) for k in rotated]
 
 
 def create_verified_blueprint(
@@ -570,56 +907,58 @@ def create_verified_blueprint(
     max_topic_fallbacks: int = 2,
     on_topic_rejected: Callable[[TopicCandidate, list[str]], None] | None = None,
     seed_key: str = "",
+    api_keys: list[str] | None = None,
+    nvidia_api_keys: list[str] | None = None,
+    nvidia_model: str = "minimaxai/minimax-m3.1-flash",
 ) -> tuple[TopicCandidate, ShortBlueprint, CriticVerdict]:
-    """Select best topic, generate blueprint, and pass Critic QA with topic fallback."""
-    if not api_key:
-        raise ValueError("GEMINI_API_KEY is not configured")
+    """Select best topic, run 3-Hook Shootout, draft blueprint, and pass multi-LLM Critic QA."""
+    clients = _build_rotating_gemini_clients(api_key, api_keys, seed_key)
+    client, backup_clients = clients[0], clients[1:]
 
-    # Single-attempt HTTP per model so our fallback chain skips 503/429 spikes immediately
-    client = genai.Client(
-        api_key=api_key,
-        http_options=types.HttpOptions(
-            timeout=45_000,
-            retry_options=types.HttpRetryOptions(attempts=1),
-        ),
-    )
-    primary = select_best_topic(client, model, candidates)
-    ordered_topics = [primary] + [c for c in candidates if c.slug != primary.slug]
-    topic_pool = ordered_topics[: max(1, max_topic_fallbacks)]
-    target_hook = pick_preferred_hook_style(weights, seed_key or primary.slug)
+    ctx_token = _BACKUP_CLIENTS_CTX.set(backup_clients)
+    try:
+        primary = select_best_topic(client, model, candidates)
+        ordered_topics = [primary] + [c for c in candidates if c.slug != primary.slug]
+        topic_pool = ordered_topics[: max(1, max_topic_fallbacks)]
+        target_hook = pick_preferred_hook_style(weights, seed_key or primary.slug)
 
-    last_topic = primary
-    last_blueprint: ShortBlueprint | None = None
-    last_verdict: CriticVerdict | None = None
-    last_error: Exception | None = None
+        last_topic = primary
+        last_blueprint: ShortBlueprint | None = None
+        last_verdict: CriticVerdict | None = None
+        last_error: Exception | None = None
 
-    for idx, topic in enumerate(topic_pool):
-        bp, verdict, err = _draft_and_review_topic(
-            client=client,
-            model=model,
-            topic=topic,
-            weights=weights,
-            max_attempts=max_attempts,
-            preferred_hook_style=target_hook,
-        )
-        last_topic = topic
-        if bp is not None:
-            last_blueprint = bp
-        if verdict is not None:
-            last_verdict = verdict
-        if err is not None:
-            last_error = err
+        for idx, topic in enumerate(topic_pool):
+            bp, verdict, err = _draft_and_review_topic(
+                client=client,
+                model=model,
+                topic=topic,
+                weights=weights,
+                max_attempts=max_attempts,
+                preferred_hook_style=target_hook,
+                backup_clients=backup_clients,
+                nvidia_keys=nvidia_api_keys,
+                nvidia_model=nvidia_model,
+            )
+            last_topic = topic
+            if bp is not None:
+                last_blueprint = bp
+            if verdict is not None:
+                last_verdict = verdict
+            if err is not None:
+                last_error = err
 
-        if bp is not None and verdict is not None and verdict.approved:
-            return topic, bp, verdict
+            if bp is not None and verdict is not None and verdict.approved:
+                return topic, bp, verdict
 
-        reasons = (verdict.reasons if verdict else None) or ([str(err)] if err else ["QA rejected"])
-        if on_topic_rejected is not None:
-            on_topic_rejected(topic, reasons)
-        if idx + 1 < len(topic_pool):
-            print(f"[script] Topic '{topic.slug}' failed QA; retrying fallback topic '{topic_pool[idx + 1].slug}'...")
+            reasons = (verdict.reasons if verdict else None) or ([str(err)] if err else ["QA rejected"])
+            if on_topic_rejected is not None:
+                on_topic_rejected(topic, reasons)
+            if idx + 1 < len(topic_pool):
+                print(f"[script] Topic '{topic.slug}' failed QA; retrying fallback topic '{topic_pool[idx + 1].slug}'...")
 
-    if last_blueprint is not None and last_verdict is not None:
-        return last_topic, last_blueprint, last_verdict
-    assert last_error is not None
-    raise last_error
+        if last_blueprint is not None and last_verdict is not None:
+            return last_topic, last_blueprint, last_verdict
+        assert last_error is not None
+        raise last_error
+    finally:
+        _BACKUP_CLIENTS_CTX.reset(ctx_token)

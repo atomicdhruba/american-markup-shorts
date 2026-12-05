@@ -16,6 +16,7 @@ from .db import NeonDB
 from .discovery import fetch_candidate_topics, is_similar_to_recent
 from .media_fetcher import populate_scene_broll
 from .models import RemotionProps, ShortBlueprint
+from .music_fetcher import fetch_commercial_music_bed
 from .renderer import prepare_remotion_public, render_short_mp4
 from .script_generator import create_verified_blueprint
 from .site_publisher import publish_news_dispatch, sync_site_feeds
@@ -214,6 +215,9 @@ def run_daily(args: argparse.Namespace) -> int:
         weights=weights,
         on_topic_rejected=_record_rejected_topic,
         seed_key=run_id,
+        api_keys=getattr(settings, "gemini_api_keys", None),
+        nvidia_api_keys=getattr(settings, "nvidia_api_keys", None),
+        nvidia_model=getattr(settings, "nvidia_model", "minimaxai/minimax-m3.1-flash"),
     )
     topic_id = db.insert_topic_if_new(topic, status="used" if verdict.approved else "rejected")
     if not verdict.approved:
@@ -236,6 +240,23 @@ def run_daily(args: argparse.Namespace) -> int:
         fps=settings.fps,
         audio_out_dir=audio_dir,
     )
+    audio_license_ref = "procedural-cc0-self-generated"
+    jamendo_id = getattr(settings, "jamendo_client_id", "")
+    if jamendo_id:
+        music_res = fetch_commercial_music_bed(
+            run_id=run_id,
+            sub_niche=blueprint.sub_niche,
+            hook_style=blueprint.hook_style,
+            jamendo_client_id=jamendo_id,
+            audio_out_dir=audio_dir,
+        )
+        if music_res is not None:
+            music_file_rel, audio_license_ref, attribution = music_res
+            props = props.model_copy(update={"musicFile": music_file_rel})
+            if attribution and attribution not in blueprint.description:
+                updated_desc = f"{blueprint.description}\n{attribution}"[:1450]
+                blueprint = blueprint.model_copy(update={"description": updated_desc})
+
     props = populate_scene_broll(
         props=props,
         broll_dir=broll_dir,
@@ -329,6 +350,7 @@ def run_daily(args: argparse.Namespace) -> int:
         youtube_video_id=youtube_video_id,
         youtube_privacy=settings.youtube_privacy_status,
         comment_posted=comment_posted,
+        audio_license_ref=audio_license_ref,
     )
 
     if not (args.dry_run or settings.dry_run) and (settings.root_dir / "site").exists():

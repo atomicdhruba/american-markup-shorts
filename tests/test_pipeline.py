@@ -1355,3 +1355,140 @@ def test_compute_next_publish_at_utc_skips_occupied_dates_and_parses_live_slots(
     posted = yc.post_top_comment(creds=object(), video_id="v1", comment_text="Drop your take below!")  # type: ignore[arg-type]
     assert posted is True
     assert fake_comments.attempts == 2
+
+
+def test_multi_key_rotation_nvidia_nim_and_hook_shootout(monkeypatch) -> None:
+    from types import SimpleNamespace
+    from google.genai.errors import APIError
+    from pipeline import config as pc
+    from pipeline import script_generator as sg
+
+    monkeypatch.setenv("GEMINI_API_KEYS", "gk-a, gk-b")
+    monkeypatch.setenv("GEMINI_API_KEY", "gk-b")
+    monkeypatch.setenv("NVIDIA_API_KEYS", "nk-bad, nk-good")
+    monkeypatch.setenv("JAMENDO_CLIENT_ID", "jam-test")
+    s = pc.load_settings()
+    assert s.gemini_api_keys == ["gk-a", "gk-b"]
+    assert s.nvidia_api_keys == ["nk-bad", "nk-good"]
+    assert s.jamendo_client_id == "jam-test"
+
+    calls: list[str] = []
+
+    class DummyModels429:
+        def __init__(self, tag: str, fail_429: bool) -> None:
+            self.tag = tag
+            self.fail_429 = fail_429
+
+        def generate_content(self, *, model, contents, config):
+            calls.append(f"{self.tag}:{model}")
+            if self.fail_429:
+                raise APIError(429, {"error": {"message": "quota"}}, None)
+            return SimpleNamespace(parsed=sg.TopicSelection(selected_index=0, reason="Rotated key succeeded"))
+
+    cli1 = SimpleNamespace(models=DummyModels429("k1", True))
+    cli2 = SimpleNamespace(models=DummyModels429("k2", False))
+    res = sg._generate_structured(cli1, "gemini-3.6-flash", "pick", sg.TopicSelection, 0.0, backup_clients=[cli2])
+    assert res.reason == "Rotated key succeeded"
+    assert calls == ["k1:gemini-3.6-flash", "k2:gemini-3.6-flash"]
+
+    parsed_json = sg._extract_json_object('<think>reasoning</think>\n```json\n{"winner_index": 2, "retention_prediction": 9, "reason": "Sharp"}\n```')
+    assert parsed_json["winner_index"] == 2
+
+    class FakeResp:
+        def __init__(self, status_code: int, payload: dict) -> None:
+            self.status_code = status_code
+            self._payload = payload
+
+        def json(self) -> dict:
+            return self._payload
+
+    seen_auths: list[str] = []
+
+    class FakeHttpClient:
+        def __init__(self, *a, **kw) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def post(self, url, *, headers, json):
+            seen_auths.append(headers["Authorization"])
+            if headers["Authorization"] == "Bearer nk-bad":
+                return FakeResp(403, {"detail": "Forbidden"})
+            return FakeResp(
+                200,
+                {"choices": [{"message": {"content": '{"winner_index": 1, "retention_prediction": 9, "reason": "Best hook"}'}}]},
+            )
+
+    monkeypatch.setattr(sg.httpx, "Client", FakeHttpClient)
+    verdict = sg._nvidia_generate_structured(
+        nvidia_keys=["nk-bad", "nk-good"],
+        primary_model="minimaxai/minimax-m3.1-flash",
+        system_prompt="JSON",
+        user_prompt="Judge",
+        schema=sg.HookJudgeVerdict,
+    )
+    assert verdict is not None
+    assert verdict.winner_index == 1
+    assert seen_auths == ["Bearer nk-bad", "Bearer nk-good"]
+
+
+def test_commercial_safe_jamendo_license_filter_and_broll_multicut(tmp_path, monkeypatch) -> None:
+    from pipeline import media_fetcher as mf
+    from pipeline import music_fetcher as mu
+    from pipeline.models import RemotionProps, RenderedSceneProps
+
+    assert mu.is_commercial_safe_cc_url("http://creativecommons.org/licenses/by/3.0/") is True
+    assert mu.is_commercial_safe_cc_url("https://creativecommons.org/publicdomain/zero/1.0/") is True
+    assert mu.is_commercial_safe_cc_url("http://creativecommons.org/licenses/by-nc/3.0/") is False
+    assert mu.is_commercial_safe_cc_url("http://creativecommons.org/licenses/by-nd/2.0/fr/") is False
+    assert mu.is_commercial_safe_cc_url("http://creativecommons.org/licenses/by-sa/3.0/") is False
+
+    chosen = mu._pick_safe_track(
+        [
+            {"id": "1", "license_ccurl": "http://creativecommons.org/licenses/by-nc/3.0/", "audiodownload_allowed": True, "audio": "https://a"},
+            {"id": "2", "license_ccurl": "http://creativecommons.org/licenses/by/3.0/", "audiodownload_allowed": False, "audio": "https://b"},
+            {"id": "3", "license_ccurl": "http://creativecommons.org/licenses/by/3.0/", "audiodownload_allowed": True, "audio": "https://c"},
+        ],
+        "run-1",
+    )
+    assert chosen is not None and chosen["id"] == "3"
+
+    # Verify middle scene >= 2.7s receives distinct primary and alternate B-roll clips
+    props = RemotionProps(
+        runId="multicut",
+        fps=30,
+        totalDurationInFrames=225,
+        accentColor="#38BDF8",
+        seriesBadge="AMERICAN MARKUP",
+        musicFile="sfx/ambient_bed.wav",
+        scenes=[
+            RenderedSceneProps(scene_type="hook_split", durationInFrames=60, startFrame=0, audioFile="a0.wav", sfx="whoosh", captions=[], data={"broll_query": "credit card"}),
+            RenderedSceneProps(scene_type="bar_chart", durationInFrames=105, startFrame=60, audioFile="a1.wav", sfx="tick", captions=[], data={"broll_query": "dollar bills"}),
+            RenderedSceneProps(scene_type="loop_closer", durationInFrames=60, startFrame=165, audioFile="a2.wav", sfx="whoosh", captions=[], data={"broll_query": "receipt"}),
+        ],
+    )
+
+    clip_counter = {"n": 0}
+
+    def fake_fetch_pexels_video(client, key, query, duration_s, out_mp4, used_ids):
+        clip_counter["n"] += 1
+        cid = f"pxv:{clip_counter['n']}"
+        if cid in used_ids:
+            return False
+        used_ids.add(cid)
+        out_mp4.write_bytes(b"mp4")
+        return True
+
+    monkeypatch.setattr(mf, "_fetch_pexels_video", fake_fetch_pexels_video)
+    out = mf.populate_scene_broll(props=props, broll_dir=tmp_path / "broll", pexels_api_key="px-test")
+    assert out.scenes[0].mediaFile == "broll/scene_0.mp4"
+    assert out.scenes[0].mediaFileAlt == ""
+    assert out.scenes[1].mediaFile == "broll/scene_1.mp4"
+    assert out.scenes[1].mediaFileAlt == "broll/scene_1_b.mp4"
+    assert out.scenes[1].mediaTypeAlt == "video"
+    assert out.scenes[2].mediaFile == "broll/scene_2.mp4"
+    assert out.scenes[2].mediaFileAlt == ""
