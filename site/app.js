@@ -64,6 +64,20 @@ function safeHttpsUrl(url) {
   return trimmed.startsWith("https://") ? trimmed : "https://americanmarkup.site/";
 }
 
+function safeActionHref(url) {
+  if (typeof url !== "string") return "https://americanmarkup.site/";
+  const trimmed = url.trim();
+  if (
+    trimmed.startsWith("https://") ||
+    trimmed.startsWith("./") ||
+    trimmed.startsWith("../") ||
+    trimmed.startsWith("mailto:")
+  ) {
+    return trimmed;
+  }
+  return "https://americanmarkup.site/";
+}
+
 function safeYouTubeId(id) {
   if (typeof id !== "string") return null;
   const trimmed = id.trim();
@@ -135,10 +149,17 @@ function buildNewsRow(item) {
   const pill = document.createElement("span");
   pill.className = "ledger-pill";
   pill.textContent = String(item.category || "US Business");
+  tdCat.append(pill);
+  if (item.format === "deep-dive") {
+    const fmtBadge = document.createElement("span");
+    fmtBadge.className = "ledger-pill ledger-pill--deep";
+    fmtBadge.textContent = "Deep Dive";
+    tdCat.append(fmtBadge);
+  }
   const stat = document.createElement("span");
   stat.className = "ledger-sub stat-badge";
   stat.textContent = String(item.key_stat || "");
-  tdCat.append(pill, stat);
+  tdCat.append(stat);
 
   const tdCitation = document.createElement("td");
   tdCitation.className = "mono";
@@ -158,7 +179,7 @@ function buildNewsRow(item) {
   const ytId = safeYouTubeId(item.youtube_video_id);
   if (ytId) {
     actionLink.href = `https://www.youtube.com/watch?v=${ytId}`;
-    actionLink.textContent = "Watch Short ↗";
+    actionLink.textContent = item.format === "deep-dive" ? "Watch Deep Dive ↗" : "Watch Short ↗";
   } else {
     actionLink.href = safeHttpsUrl(item.source_url);
     actionLink.textContent = "Primary Source ↗";
@@ -249,6 +270,43 @@ async function initNewsWire() {
   }
 }
 
+async function initMonetizationDesk() {
+  const host = document.getElementById("sponsor-desk");
+  if (!host) return;
+  try {
+    const resp = await fetch("./data/monetization.json", { credentials: "omit" });
+    if (!resp.ok) return;
+    const cfg = await resp.json();
+    const sp = cfg && cfg.sponsorship;
+    if (!sp) return;
+    const titleEl = host.querySelector("[data-monetize='sponsorTitle']");
+    const descEl = host.querySelector("[data-monetize='sponsorDesc']");
+    const listEl = host.querySelector("[data-monetize='sponsorPackages']");
+    const ctaEl = host.querySelector("[data-monetize='sponsorCta']");
+    if (titleEl && sp.headline) titleEl.textContent = String(sp.headline);
+    if (descEl && sp.summary) descEl.textContent = String(sp.summary);
+    if (ctaEl && sp.cta_url && sp.cta_label) {
+      ctaEl.href = safeActionHref(sp.cta_url);
+      ctaEl.textContent = String(sp.cta_label);
+    }
+    if (listEl && Array.isArray(sp.packages)) {
+      listEl.replaceChildren(
+        ...sp.packages.map((pkg) => {
+          const li = document.createElement("li");
+          const strong = document.createElement("strong");
+          strong.textContent = String(pkg.name || "");
+          const span = document.createElement("span");
+          span.textContent = ` — ${String(pkg.detail || "")}`;
+          li.append(strong, span);
+          return li;
+        })
+      );
+    }
+  } catch {
+    // Keep static HTML fallback cleanly if offline
+  }
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   const tabs = Array.from(document.querySelectorAll(".slip-tab[data-exhibit]"));
   if (tabs.length) {
@@ -262,4 +320,5 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 
   initNewsWire();
+  initMonetizationDesk();
 });

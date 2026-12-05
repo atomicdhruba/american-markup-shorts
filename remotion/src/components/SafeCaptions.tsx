@@ -6,6 +6,7 @@ import type { CaptionWord } from "../schema";
 type Props = {
   readonly captions: readonly CaptionWord[];
   readonly accentColor: string;
+  readonly widescreen?: boolean;
 };
 
 type CaptionChunk = {
@@ -51,7 +52,7 @@ function pickHighlightIndex(tokens: readonly TikTokToken[]): number {
   return bestIdx;
 }
 
-export const SafeCaptions: React.FC<Props> = ({ captions }) => {
+export const SafeCaptions: React.FC<Props> = ({ captions, widescreen = false }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const timeMs = (frame / fps) * 1000;
@@ -108,16 +109,24 @@ export const SafeCaptions: React.FC<Props> = ({ captions }) => {
   });
 
   const totalChars = activeChunk.tokens.reduce((acc, t) => acc + t.text.trim().length, 0);
-  const baseFontSize = totalChars > 22 ? 62 : totalChars > 16 ? 70 : 76;
+  const baseFontSize = widescreen
+    ? totalChars > 24
+      ? 42
+      : 48
+    : totalChars > 22
+      ? 62
+      : totalChars > 16
+        ? 70
+        : 76;
 
   return (
-    // Locked inside Shorts UI Safe Zone (above bottom 25% overlay & left of right-side icons)
+    // Locked inside Shorts UI Safe Zone or widescreen broadcast lower-third
     <div
       style={{
         position: "absolute",
-        bottom: 345,
-        left: 60,
-        right: 150,
+        bottom: widescreen ? 38 : 345,
+        left: widescreen ? 140 : 60,
+        right: widescreen ? 140 : 150,
         display: "flex",
         justifyContent: "center",
         pointerEvents: "none",
@@ -129,8 +138,11 @@ export const SafeCaptions: React.FC<Props> = ({ captions }) => {
           flexWrap: "wrap",
           justifyContent: "center",
           alignItems: "center",
-          gap: "8px 26px",
-          padding: "8px 12px",
+          gap: widescreen ? "6px 18px" : "8px 26px",
+          padding: widescreen ? "10px 26px" : "8px 12px",
+          borderRadius: widescreen ? 16 : 0,
+          backgroundColor: widescreen ? "rgba(6, 9, 19, 0.78)" : "transparent",
+          border: widescreen ? "1px solid rgba(148, 163, 184, 0.25)" : "none",
           scale: String(chunkScale),
         }}
       >

@@ -1492,3 +1492,277 @@ def test_commercial_safe_jamendo_license_filter_and_broll_multicut(tmp_path, mon
     assert out.scenes[1].mediaTypeAlt == "video"
     assert out.scenes[2].mediaFile == "broll/scene_2.mp4"
     assert out.scenes[2].mediaFileAlt == ""
+
+
+def test_synthesize_dynamic_topics_filters_recent_and_generates_novel(monkeypatch) -> None:
+    from pipeline import script_generator as sg
+
+    recent = [{"slug": "existing-topic", "title": "Why Stripe Blocks Fraud", "keywords": ["stripe", "fraud"]}]
+
+    def fake_structured(client, model, contents, schema, temperature, *, backup_clients=None):
+        return sg.DynamicTopicBatchPayload(
+            topics=[
+                sg.DynamicTopicPayload(
+                    slug="dup-stripe",
+                    title="Why Stripe Blocks Card Fraud Fast",
+                    source_name="Stripe",
+                    source_url="https://stripe.com/",
+                    summary="Stripe fraud duplicate test summary that should be filtered.",
+                    keywords=["stripe", "fraud"],
+                ),
+                sg.DynamicTopicPayload(
+                    slug="dyn-auto-dealer-fi-margin",
+                    title="Why Car Dealers Make More From Loans Than Cars",
+                    source_name="Consumer Financial Protection Bureau",
+                    source_url="https://www.consumerfinance.gov/",
+                    summary="US auto dealers earn larger gross margins from financing markups and service add-ons than new vehicle sticker spreads.",
+                    keywords=["dealership", "auto", "loan", "markup"],
+                ),
+            ]
+        )
+
+    monkeypatch.setattr(sg, "_generate_structured", fake_structured)
+    res = sg.synthesize_dynamic_topics(
+        api_key="gk-test",
+        model="gemini-3.6-flash",
+        recent_rows=recent,
+        count=4,
+    )
+    assert len(res) == 1
+    assert res[0].slug == "dyn-auto-dealer-fi-margin"
+
+
+def test_longform_blueprint_chapters_thumbnail_landscape_and_site(tmp_path, monkeypatch) -> None:
+    import json
+    from PIL import Image
+    from pipeline import longform as lf
+    from pipeline import media_fetcher as mf
+    from pipeline.models import LongFormBlueprint, RemotionProps, RenderedSceneProps
+    from pipeline.site_publisher import publish_news_dispatch
+    from pipeline.thumbnail import generate_thumbnail
+
+    pad_words = "and retail buyers quietly absorb extra financing charges over multi year contracts"
+    pad_mid = "because American retail buyers quietly absorb extra financing charges over multi year contracts across states"
+    bp = LongFormBlueprint(
+        hook_style="shock_metric",
+        sub_niche="consumer_economics",
+        accent_color="#38BDF8",
+        title="Why Car Dealerships Actually Make Money On Financing Not Cars",
+        description="A source-backed 4-minute breakdown of US dealership F&I margins and checkout financing markups. Source: CFPB.",
+        tags=["auto", "dealership", "financing", "consumer economics", "markup", "fintech"],
+        pinned_comment="Have you ever seen a dealer push in-house financing over cash?",
+        chapters=[
+            {
+                "chapter_title": "1. The Sticker Illusion",
+                "scenes": [
+                    {
+                        "scene_type": "hook_split",
+                        "kicker": "DEALER MARGIN TRAP",
+                        "headline": "Cars Aren't The Profit Engine",
+                        "left_label": "New Car",
+                        "left_value": "~3% Margin",
+                        "right_label": "Loan & Add-Ons",
+                        "right_value": "~45% Share",
+                        "narration": f"Think car dealers earn profit from sticker markups {pad_words}.",
+                        "sfx": "whoosh",
+                    },
+                    {
+                        "scene_type": "stat_counter",
+                        "eyebrow": "F&I CONTRIBUTION",
+                        "number_prefix": "",
+                        "target_number": 45,
+                        "number_suffix": "%",
+                        "decimals": 0,
+                        "caption": "Share of dealer gross profit from finance & insurance",
+                        "narration": f"Nearly half of gross profit happens inside the finance office after you agree on price {pad_mid}.",
+                        "sfx": "pop",
+                    },
+                    {
+                        "scene_type": "callout_card",
+                        "badge": "REALITY CHECK",
+                        "headline": "Front-End Discounts Hide Back-End Spreads",
+                        "highlight_phrase": "Back-End Financing Spreads",
+                        "subtext": "Rate markups convert vehicle discounts into loan revenue",
+                        "narration": f"Lower sticker offers pull buyers onto the lot where rate markups recover profit {pad_mid}.",
+                        "sfx": "pop",
+                    },
+                ],
+            },
+            {
+                "chapter_title": "2. Dealer Reserve Math",
+                "scenes": [
+                    {
+                        "scene_type": "bar_chart",
+                        "chart_title": "BUY RATE VS CONTRACT APR",
+                        "bars": [
+                            {"label": "Lender Buy Rate", "value": 6.0, "display_value": "6.0%", "highlight": False},
+                            {"label": "Dealer Quoted APR", "value": 8.0, "display_value": "8.0%", "highlight": True},
+                        ],
+                        "footnote": "2% spread split over loan term",
+                        "narration": f"Dealers receive a wholesale buy rate and mark up the contract APR cleanly {pad_mid}.",
+                        "sfx": "tick",
+                    },
+                    {
+                        "scene_type": "flow_diagram",
+                        "diagram_title": "FINANCE DESK FLOW",
+                        "steps": [
+                            {"title": "1. Wholesale Rate", "detail": "Bank quotes baseline buy APR"},
+                            {"title": "2. Dealer Reserve", "detail": "Desk adds up to 2% spread"},
+                            {"title": "3. Monthly Split", "detail": "Lender pays upfront commission"},
+                        ],
+                        "narration": f"Every basis point added inside the finance office boosts dealer reserve commission {pad_mid}.",
+                        "sfx": "whoosh",
+                    },
+                    {
+                        "scene_type": "dot_grid",
+                        "grid_title": "PRE-APPROVED BUYERS",
+                        "highlighted_count": 20,
+                        "extra_count": 0,
+                        "stat_headline": "80% Unshopped",
+                        "stat_label": "Buyers accepting showroom quotes",
+                        "subtext": "Most shoppers focus on monthly payments instead of total APR",
+                        "narration": f"Roughly four in five shoppers never bring an outside credit union pre-approval letter {pad_mid}.",
+                        "sfx": "pop",
+                    },
+                ],
+            },
+            {
+                "chapter_title": "3. Warranty & Add-On Profit",
+                "scenes": [
+                    {
+                        "scene_type": "receipt_breakdown",
+                        "receipt_title": "FINANCE MENU ADD-ONS",
+                        "items": [
+                            {"label": "Extended Warranty", "amount": "$2,400", "highlight": True, "tag": "HIGH MARGIN"},
+                            {"label": "GAP & Paint Seal", "amount": "$1,100", "highlight": True, "tag": "MARKUP"},
+                        ],
+                        "total_label": "Finance Add-Ons",
+                        "total_value": "$3,500",
+                        "stamp_text": "ROLLED IN LOAN",
+                        "narration": f"Protection plans and add-ons roll seamlessly into 72-month payment plans {pad_mid}.",
+                        "sfx": "stamp",
+                    },
+                    {
+                        "scene_type": "comparison_table",
+                        "table_title": "SHOWROOM VS OUTSIDE FINANCING",
+                        "left_header": "Showroom Loan",
+                        "right_header": "Credit Union",
+                        "rows": [
+                            {"feature": "Rate Markup", "left_value": "Up to 2.5%", "right_value": "0%", "winner": "right"},
+                            {"feature": "Add-On Pressure", "left_value": "High", "right_value": "None", "winner": "right"},
+                        ],
+                        "narration": f"Comparing credit union pre-approval against showroom offers reveals every extra basis point {pad_mid}.",
+                        "sfx": "tick",
+                    },
+                    {
+                        "scene_type": "timeline_stack",
+                        "timeline_title": "HOW SHOWROOM PROFITS SHIFTED",
+                        "events": [
+                            {"year": "1990s", "event": "Sticker Spread", "detail": "Online price tools compressed car margins"},
+                            {"year": "2010s", "event": "Menu Selling", "detail": "Finance products became primary profit"},
+                            {"year": "2020s", "event": "72-Mo Loans", "detail": "Longer terms mask higher monthly add-ons"},
+                        ],
+                        "narration": f"Online price transparency squeezed new car spreads so dealers leaned harder on financing {pad_mid}.",
+                        "sfx": "tick",
+                    },
+                ],
+            },
+            {
+                "chapter_title": "4. The System Takeaway",
+                "scenes": [
+                    {
+                        "scene_type": "quote_highlight",
+                        "quote": "Front-end car discounts win foot traffic; back-end finance menus fund the dealership.",
+                        "attribution": "US Auto Retail Economics",
+                        "context": "Industry F&I Gross Profit Pattern",
+                        "narration": f"Knowing where dealership profits come from changes how buyers negotiate every loan term {pad_mid}.",
+                        "sfx": "pop",
+                    },
+                    {
+                        "scene_type": "stat_counter",
+                        "eyebrow": "LOAN TERM SPREAD",
+                        "number_prefix": "$",
+                        "target_number": 2400,
+                        "number_suffix": "",
+                        "decimals": 0,
+                        "caption": "Typical extra interest and warranty charges over 72 months",
+                        "narration": f"Extending repayment to six full years hides thousands in cumulative add-on markup {pad_mid}.",
+                        "sfx": "cash",
+                    },
+                    {
+                        "scene_type": "loop_closer",
+                        "takeaway_label": "SYSTEM TAKEAWAY",
+                        "payoff_headline": "Compare Total Loan Cost Before Closing",
+                        "loop_prompt": "FOLLOW THE MATH ->",
+                        "narration": f"When margins shift from the lot into the contract {pad_words}",
+                        "sfx": "whoosh",
+                    },
+                ],
+            },
+        ],
+    )
+    assert len(bp.scenes) == 12
+    assert len(bp.chapter_titles) == 12
+
+    rendered_scenes = [
+        RenderedSceneProps(
+            scene_type=sc.scene_type,
+            durationInFrames=450,
+            startFrame=i * 450,
+            audioFile=f"a{i}.wav",
+            chapterTitle=bp.chapter_titles[i],
+            sfx=sc.sfx,
+            captions=[],
+            data={},
+        )
+        for i, sc in enumerate(bp.scenes)
+    ]
+    chapters_text = lf.build_youtube_chapters_block(rendered_scenes, fps=30)
+    assert "00:00 1. The Sticker Illusion" in chapters_text
+    assert "00:45 2. Dealer Reserve Math" in chapters_text
+
+    thumb_path = tmp_path / "dd_thumb.jpg"
+    generate_thumbnail(title=bp.title, accent_color=bp.accent_color, output_path=thumb_path, landscape=True)
+    with Image.open(thumb_path) as im:
+        assert im.size == (1280, 720)
+
+    seen_dims: list[tuple[int, int]] = []
+
+    def fake_land_vid(client, key, query, duration_s, out_mp4, used_ids, *, target_w=1080, target_h=1920):
+        seen_dims.append((target_w, target_h))
+        used_ids.add(f"pxv:{len(seen_dims)}")
+        out_mp4.write_bytes(b"mp4")
+        return True
+
+    monkeypatch.setattr(mf, "_fetch_pexels_video", fake_land_vid)
+    dd_props = RemotionProps(
+        runId="dd-test",
+        fps=30,
+        width=1920,
+        height=1080,
+        totalDurationInFrames=900,
+        accentColor="#38BDF8",
+        seriesBadge="AMERICAN MARKUP · DEEP DIVE",
+        musicFile="sfx/ambient_bed.wav",
+        scenes=rendered_scenes[:2],
+    )
+    mf.populate_scene_broll(props=dd_props, broll_dir=tmp_path / "broll", pexels_api_key="px")
+    assert all(dims == (1920, 1080) for dims in seen_dims)
+
+    site_dir = tmp_path / "site"
+    topic = TopicCandidate(
+        slug="dyn-auto-dealer-fi-margin",
+        title="Why Car Dealers Make More From Loans Than Cars",
+        source_name="CFPB",
+        source_url="https://www.consumerfinance.gov/",
+        summary="Dealership F&I unit economics breakdown.",
+    )
+    news_path = publish_news_dispatch(
+        site_dir=site_dir,
+        topic=topic,
+        blueprint=bp,
+        youtube_video_id="dQw4w9WgXcQ",
+        video_format="deep-dive",
+    )
+    payload = json.loads(news_path.read_text(encoding="utf-8"))
+    assert payload["items"][0]["format"] == "deep-dive"

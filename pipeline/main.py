@@ -14,11 +14,12 @@ from scripts.generate_audio_assets import ensure_audio_assets
 from .config import load_settings
 from .db import NeonDB
 from .discovery import fetch_candidate_topics, is_similar_to_recent
+from .longform import build_youtube_chapters_block, create_verified_longform_blueprint
 from .media_fetcher import populate_scene_broll
 from .models import RemotionProps, ShortBlueprint
 from .music_fetcher import fetch_commercial_music_bed
 from .renderer import prepare_remotion_public, render_short_mp4
-from .script_generator import create_verified_blueprint
+from .script_generator import create_verified_blueprint, synthesize_dynamic_topics
 from .site_publisher import publish_news_dispatch, sync_site_feeds
 from .telegram_notifier import send_short_preview, send_weekly_summary
 from .thumbnail import generate_thumbnail
@@ -140,7 +141,9 @@ def _demo_blueprint() -> ShortBlueprint:
 
 def run_daily(args: argparse.Namespace) -> int:
     settings = load_settings()
-    run_id = args.run_id or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    is_longform = bool(getattr(args, "longform", False))
+    default_prefix = "deep-" if is_longform else ""
+    run_id = args.run_id or f"{default_prefix}{datetime.now(timezone.utc).strftime('%Y-%m-%d')}"
 
     ensure_audio_assets(settings.assets_dir / "sfx")
     model_path, voices_path = ensure_kokoro_models(settings.models_dir)
@@ -199,6 +202,21 @@ def run_daily(args: argparse.Namespace) -> int:
     recent = db.get_recent_topic_slugs_and_titles(limit=300)
     raw_candidates = fetch_candidate_topics()
     fresh_candidates = [c for c in raw_candidates if not is_similar_to_recent(c, recent)]
+    if len(fresh_candidates) < 4 and settings.gemini_api_key and settings.gemini_api_key != "dummy":
+        try:
+            dynamic_topics = synthesize_dynamic_topics(
+                api_key=settings.gemini_api_key,
+                model=settings.gemini_model,
+                recent_rows=recent,
+                count=5,
+                seed_key=run_id,
+                api_keys=getattr(settings, "gemini_api_keys", None),
+                nvidia_api_keys=getattr(settings, "nvidia_api_keys", None),
+                nvidia_model=getattr(settings, "nvidia_model", "minimaxai/minimax-m3.1-flash"),
+            )
+            fresh_candidates.extend(dynamic_topics)
+        except Exception as exc:
+            print(f"[discovery] Dynamic topic expansion skipped ({type(exc).__name__}: {exc})")
     if not fresh_candidates:
         raise RuntimeError("No novel candidate topics available after 180-day deduplication")
 
@@ -208,7 +226,8 @@ def run_daily(args: argparse.Namespace) -> int:
             db.mark_topic_status(tid, "rejected", reason="; ".join(reasons)[:500])
 
     weights = db.get_prompt_weights()
-    topic, blueprint, verdict = create_verified_blueprint(
+    blueprint_fn = create_verified_longform_blueprint if is_longform else create_verified_blueprint
+    topic, blueprint, verdict = blueprint_fn(
         api_key=settings.gemini_api_key,
         model=settings.gemini_model,
         candidates=fresh_candidates,
@@ -230,6 +249,13 @@ def run_daily(args: argparse.Namespace) -> int:
         update={"synthetic_media_disclosure": bool(getattr(settings, "youtube_synthetic_media", False))}
     )
 
+    tts_kwargs: dict[str, Any] = {}
+    if is_longform:
+        tts_kwargs = {
+            "width": 1920,
+            "height": 1080,
+            "series_badge": "AMERICAN MARKUP · DEEP DIVE",
+        }
     props = synthesize_short_audio(
         run_id=run_id,
         blueprint=blueprint,
@@ -239,22 +265,33 @@ def run_daily(args: argparse.Namespace) -> int:
         speed=settings.kokoro_speed,
         fps=settings.fps,
         audio_out_dir=audio_dir,
+        **tts_kwargs,
     )
+    if is_longform:
+        chapters_block = build_youtube_chapters_block(props.scenes, props.fps)
+        if chapters_block and chapters_block not in blueprint.description:
+            blueprint = blueprint.model_copy(
+                update={"description": f"{blueprint.description}\n\n{chapters_block}"[:4200]}
+            )
+
     audio_license_ref = "procedural-cc0-self-generated"
     jamendo_id = getattr(settings, "jamendo_client_id", "")
     if jamendo_id:
+        music_kwargs = {"max_seconds": 240} if is_longform else {}
         music_res = fetch_commercial_music_bed(
             run_id=run_id,
             sub_niche=blueprint.sub_niche,
             hook_style=blueprint.hook_style,
             jamendo_client_id=jamendo_id,
             audio_out_dir=audio_dir,
+            **music_kwargs,
         )
         if music_res is not None:
             music_file_rel, audio_license_ref, attribution = music_res
             props = props.model_copy(update={"musicFile": music_file_rel})
             if attribution and attribution not in blueprint.description:
-                updated_desc = f"{blueprint.description}\n{attribution}"[:1450]
+                limit = 4500 if is_longform else 1450
+                updated_desc = f"{blueprint.description}\n{attribution}"[:limit]
                 blueprint = blueprint.model_copy(update={"description": updated_desc})
 
     props = populate_scene_broll(
@@ -269,20 +306,24 @@ def run_daily(args: argparse.Namespace) -> int:
         remotion_dir=settings.remotion_dir,
     )
     out_mp4 = settings.out_dir / f"{run_id}.mp4"
+    render_kwargs = {"composition_id": "DeepDiveVideo"} if is_longform else {}
     render_short_mp4(
         remotion_dir=settings.remotion_dir,
         props_path=props_path,
         output_mp4=out_mp4,
         concurrency=settings.remotion_concurrency,
+        **render_kwargs,
     )
 
     kicker_text = getattr(blueprint.scenes[0], "kicker", "AMERICAN MARKUP")
     out_thumb = settings.out_dir / f"{run_id}_thumb.jpg"
+    thumb_kwargs = {"landscape": True} if is_longform else {}
     generate_thumbnail(
         title=blueprint.title,
         accent_color=blueprint.accent_color,
         output_path=out_thumb,
         kicker=kicker_text,
+        **thumb_kwargs,
     )
 
     youtube_video_id: str | None = None
@@ -354,11 +395,13 @@ def run_daily(args: argparse.Namespace) -> int:
     )
 
     if not (args.dry_run or settings.dry_run) and (settings.root_dir / "site").exists():
+        dispatch_kwargs = {"video_format": "deep-dive"} if is_longform else {}
         publish_news_dispatch(
             site_dir=settings.root_dir / "site",
             topic=topic,
             blueprint=blueprint,
             youtube_video_id=youtube_video_id,
+            **dispatch_kwargs,
         )
         print(f"[site] Updated newsroom wire + RSS/sitemap for run_id={run_id}")
 
@@ -530,6 +573,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="US Tech Shorts Automated Pipeline")
     parser.add_argument("--run-id", default="", help="Override run_id (default: UTC YYYY-MM-DD)")
     parser.add_argument("--dry-run", action="store_true", help="Render & notify without YouTube upload")
+    parser.add_argument("--longform", action="store_true", help="Generate weekly 3-5 min 16:9 Deep Dive video")
     parser.add_argument("--demo-render", action="store_true", help="Offline render test (no DB/Gemini/YT)")
     parser.add_argument("--force", action="store_true", help="Re-run even if run_id exists in Neon")
     parser.add_argument("--weekly", action="store_true", help="Run weekly analytics sync & Neon backup")

@@ -1,0 +1,28 @@
+{
+  "newsletter": {
+    "kicker": "WEEKLY SUNDAY BRIEFING",
+    "headline": "Get the Week's Top US Pricing Dossiers in Your Inbox",
+    "summary": "One concise Sunday brief bundling the weekly 16:9 Deep Dive, top consumer-fee teardowns, and primary-source links.",
+    "cta_label": "Subscribe Free (RSS / Alert)",
+    "cta_url": "./rss.xml",
+    "secondary_label": "Watch Deep Dives",
+    "secondary_url": "https://www.youtube.com/@americanmarkup/videos"
+  },
+  "sponsorship": {
+    "kicker": "B2B FINTECH & CONSUMER SPONSORS",
+    "headline": "Reach US Business, Card & Fintech Viewers",
+    "summary": "Partner with American Markup across daily Shorts dispatches, weekly 16:9 Deep Dives, and pinned newsroom wire placements.",
+    "packages": [
+      {
+        "name": "Deep Dive Lead Integration",
+        "detail": "45-60s host-read integration + pinned link on weekly 16:9 video"
+      },
+      {
+        "name": "Newsroom Wire Slot",
+        "detail": "Featured primary-partner link across americanmarkup.site dispatches"
+      }
+    ],
+    "cta_label": "Request Media Kit",
+    "cta_url": "mailto:sponsors@americanmarkup.site?subject=American%20Markup%20Sponsorship%20Inquiry"
+  }
+}

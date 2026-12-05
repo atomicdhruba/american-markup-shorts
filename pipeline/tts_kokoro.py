@@ -568,13 +568,17 @@ def _synthesize_raw_speech(
 def synthesize_short_audio(
     *,
     run_id: str,
-    blueprint: ShortBlueprint,
+    blueprint: Any,
     model_path: Path,
     voices_path: Path,
     voice_id: str,
     speed: float,
     fps: int,
     audio_out_dir: Path,
+    width: int = 1080,
+    height: int = 1920,
+    chapter_titles: list[str] | None = None,
+    series_badge: str = "AMERICAN MARKUP",
 ) -> RemotionProps:
     """Synthesize flowing narration (Edge-TTS primary, Kokoro fallback) and return RemotionProps."""
     audio_out_dir.mkdir(parents=True, exist_ok=True)
@@ -701,12 +705,16 @@ def synthesize_short_audio(
         scene_type = scene_dict.pop("scene_type")
         sfx = scene_dict.pop("sfx", "whoosh")
 
+        resolved_chapters = chapter_titles if chapter_titles is not None else getattr(blueprint, "chapter_titles", [])
+        chapter_label = str(resolved_chapters[idx]) if idx < len(resolved_chapters) else ""
+
         rendered_scenes.append(
             RenderedSceneProps(
                 scene_type=scene_type,
                 durationInFrames=duration_frames,
                 startFrame=frame_cursor,
                 audioFile=f"render_audio/scene_{idx}.wav",
+                chapterTitle=chapter_label,
                 sfx=sfx,
                 captions=captions,
                 data=scene_dict,
@@ -719,12 +727,12 @@ def synthesize_short_audio(
     return RemotionProps(
         runId=run_id,
         fps=fps,
-        width=1080,
-        height=1920,
+        width=width,
+        height=height,
         totalDurationInFrames=frame_cursor,
         accentColor=blueprint.accent_color,
         hookStyle=blueprint.hook_style,
-        seriesBadge="AMERICAN MARKUP",
+        seriesBadge=series_badge,
         musicFile=select_ambient_bed(blueprint.sub_niche, blueprint.hook_style),
         scenes=rendered_scenes,
     )

@@ -21,6 +21,12 @@ CURATED_US_FEEDS: list[tuple[str, str]] = [
     ("NPR Planet Money", "https://feeds.npr.org/510289/podcast.xml"),
     ("Fast Company", "https://www.fastcompany.com/latest/rss"),
     ("MarketWatch Top", "https://feeds.content.dowjones.io/public/rss/mw_topstories"),
+    ("FTC Press Releases", "https://www.ftc.gov/feeds/press-release.xml"),
+    ("CFPB Newsroom", "https://www.consumerfinance.gov/about-us/newsroom/feed/"),
+    ("SEC Press Releases", "https://www.sec.gov/news/pressreleases.rss"),
+    ("AP Business", "https://feedx.net/rss/ap.xml"),
+    ("TechCrunch", "https://techcrunch.com/feed/"),
+    ("Ars Technica TechPolicy", "https://feeds.arstechnica.com/arstechnica/tech-policy"),
 ]
 
 # High-RPM US Consumer Economics, Fintech & Tech Business evergreen bank
@@ -466,7 +472,7 @@ def is_similar_to_recent(candidate: TopicCandidate, recent_rows: Iterable[dict])
 def fetch_candidate_topics(max_per_feed: int = 8) -> list[TopicCandidate]:
     """Fetch fresh US business/tech stories sorted by US consumer & RPM appeal."""
     candidates: list[TopicCandidate] = []
-    headers = {"User-Agent": "Mozilla/5.0 (compatible; C1USStudio/1.0)"}
+    headers = {"User-Agent": "AmericanMarkupStudio/1.0 (contact@americanmarkup.site)"}
     with httpx.Client(timeout=12.0, follow_redirects=True, headers=headers) as client:
         for source_name, url in CURATED_US_FEEDS:
             try:

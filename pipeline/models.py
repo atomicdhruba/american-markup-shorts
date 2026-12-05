@@ -322,6 +322,7 @@ class RenderedSceneProps(BaseModel):
     mediaType: Literal["video", "image", "none"] = "none"
     mediaFileAlt: str = ""
     mediaTypeAlt: Literal["video", "image", "none"] = "none"
+    chapterTitle: str = ""
     sfx: str
     captions: list[CaptionWord]
     data: dict
@@ -340,3 +341,53 @@ class RemotionProps(BaseModel):
     seriesBadge: str
     musicFile: str
     scenes: list[RenderedSceneProps]
+
+
+class LongFormChapter(BaseModel):
+    """Structured narrative chapter containing multiple animated visual scenes."""
+
+    chapter_title: str = Field(..., min_length=3, max_length=48)
+    scenes: list[SceneInput] = Field(..., min_length=2, max_length=4)
+
+
+class LongFormBlueprint(BaseModel):
+    """3-5 minute horizontal 16:9 Deep Dive specification prior to TTS synthesis."""
+
+    hook_style: HookStyle
+    sub_niche: SubNiche
+    accent_color: str = Field(..., pattern=r"^#[0-9A-Fa-f]{6}$")
+    title: str = Field(..., min_length=15, max_length=85)
+    description: str = Field(..., min_length=40, max_length=4500)
+    tags: list[str] = Field(..., min_length=5, max_length=15)
+    pinned_comment: str = Field(..., min_length=10, max_length=240)
+    synthetic_media_disclosure: bool = False
+    chapters: list[LongFormChapter] = Field(..., min_length=3, max_length=6)
+
+    @property
+    def scenes(self) -> list[SceneInput]:
+        return [sc for ch in self.chapters for sc in ch.scenes]
+
+    @property
+    def chapter_titles(self) -> list[str]:
+        return [ch.chapter_title for ch in self.chapters for _ in ch.scenes]
+
+    @field_validator("title")
+    @classmethod
+    def check_longform_title(cls, v: str) -> str:
+        return v.strip().strip('"')
+
+    @model_validator(mode="after")
+    def validate_longform_structure(self) -> "LongFormBlueprint":
+        all_scenes = self.scenes
+        if not (10 <= len(all_scenes) <= 18):
+            raise ValueError(f"Long-form total scenes {len(all_scenes)} must be between 10 and 18")
+        if all_scenes[0].scene_type != "hook_split":
+            raise ValueError("Deep dive opening scene must be hook_split")
+        if all_scenes[-1].scene_type != "loop_closer":
+            raise ValueError("Deep dive closing scene must be loop_closer")
+        total_words = sum(len(s.narration.split()) for s in all_scenes)
+        if not (280 <= total_words <= 980):
+            raise ValueError(
+                f"Long-form narration word count {total_words} outside 280-980 word deep-dive window"
+            )
+        return self

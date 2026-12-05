@@ -1132,6 +1132,25 @@ a:hover {
   align-items: center;
 }
 
+.ledger-pill--deep {
+  margin-left: 6px;
+  background: var(--vermilion);
+  color: var(--paper);
+  border-color: var(--vermilion);
+}
+
+.sponsor-packages {
+  margin: 14px 0 0;
+  padding-left: 18px;
+  color: var(--ink-secondary);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.sponsor-packages li + li {
+  margin-top: 6px;
+}
+
 /* --- News Archive Page & CSP-Safe 404 Shell ------------------------------- */
 
 .archive-hero {

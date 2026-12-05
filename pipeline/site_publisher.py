@@ -142,11 +142,12 @@ def publish_news_dispatch(
     *,
     site_dir: Path,
     topic: TopicCandidate,
-    blueprint: ShortBlueprint,
+    blueprint: Any,
     youtube_video_id: str | None,
     published_at: str | None = None,
+    video_format: str = "short",
 ) -> Path:
-    """Upsert a newly produced Short as a structured news wire dispatch & rebuild RSS/sitemap."""
+    """Upsert a newly produced dispatch as a structured news wire entry & rebuild RSS/sitemap."""
     news_json_path = site_dir / "data" / "news.json"
     items = load_news_feed(news_json_path)
 
@@ -158,6 +159,7 @@ def publish_news_dispatch(
     new_item: dict[str, Any] = {
         "slug": topic.slug,
         "published_at": today_iso,
+        "format": video_format,
         "category": cat_label,
         "category_slug": cat_slug,
         "headline": blueprint.title,

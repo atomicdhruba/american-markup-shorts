@@ -1,0 +1,286 @@
+import React from "react";
+import { Audio } from "@remotion/media";
+import { loadFont } from "@remotion/google-fonts/SpaceGrotesk";
+import {
+  AbsoluteFill,
+  Easing,
+  interpolate,
+  Sequence,
+  staticFile,
+  useCurrentFrame,
+  useVideoConfig,
+} from "remotion";
+import { BackgroundGrid } from "./components/BackgroundGrid";
+import { SafeCaptions } from "./components/SafeCaptions";
+import { SceneBackdrop } from "./components/SceneBackdrop";
+import { computeMusicVolume, getBeatSfxFrames, SceneBody } from "./sceneHelpers";
+import type { ShortProps } from "./schema";
+
+const { fontFamily } = loadFont("normal", {
+  weights: ["500", "700"],
+  subsets: ["latin"],
+});
+
+const WidescreenTopBar: React.FC<{
+  readonly accentColor: string;
+  readonly seriesBadge: string;
+  readonly chapterTitle?: string;
+}> = ({ accentColor, seriesBadge, chapterTitle }) => {
+  const frame = useCurrentFrame();
+  const { durationInFrames } = useVideoConfig();
+  const pct = interpolate(frame, [0, Math.max(1, durationInFrames - 1)], [0, 100], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        top: 34,
+        left: 64,
+        right: 64,
+        display: "flex",
+        flexDirection: "column",
+        gap: 12,
+        pointerEvents: "none",
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16 }}>
+        <div
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 10,
+            padding: "8px 18px",
+            borderRadius: 999,
+            backgroundColor: "rgba(6, 9, 19, 0.88)",
+            border: `1px solid ${accentColor}66`,
+          }}
+        >
+          <span
+            style={{
+              width: 10,
+              height: 10,
+              borderRadius: "50%",
+              backgroundColor: accentColor,
+            }}
+          />
+          <span style={{ fontSize: 18, fontWeight: 700, letterSpacing: "0.08em", color: "#F8FAFC" }}>
+            {seriesBadge}
+          </span>
+        </div>
+
+        {chapterTitle ? (
+          <div
+            style={{
+              padding: "8px 18px",
+              borderRadius: 999,
+              backgroundColor: "rgba(15, 23, 42, 0.88)",
+              border: "1px solid rgba(148, 163, 184, 0.3)",
+              fontSize: 17,
+              fontWeight: 700,
+              letterSpacing: "0.05em",
+              color: accentColor,
+              textTransform: "uppercase",
+            }}
+          >
+            {chapterTitle}
+          </div>
+        ) : null}
+      </div>
+
+      <div
+        style={{
+          width: "100%",
+          height: 4,
+          borderRadius: 999,
+          backgroundColor: "rgba(148, 163, 184, 0.2)",
+          overflow: "hidden",
+        }}
+      >
+        <div style={{ width: `${pct}%`, height: "100%", backgroundColor: accentColor }} />
+      </div>
+    </div>
+  );
+};
+
+export const DeepDiveComposition: React.FC<ShortProps> = (props) => {
+  const frame = useCurrentFrame();
+  const activeScene =
+    props.scenes.find((s) => frame >= s.startFrame && frame < s.startFrame + s.durationInFrames) ||
+    props.scenes[0];
+
+  return (
+    <AbsoluteFill style={{ fontFamily, backgroundColor: "#060913" }}>
+      <BackgroundGrid accentColor={props.accentColor} hookStyle={props.hookStyle} />
+
+      {props.musicFile ? (
+        <Audio
+          src={staticFile(props.musicFile)}
+          loop
+          loopVolumeCurveBehavior="extend"
+          volume={(f) => computeMusicVolume(props.scenes, props.fps, f)}
+        />
+      ) : null}
+
+      {props.scenes.map((scene, idx) => {
+        const beatSfx = getBeatSfxFrames(scene);
+        const enter = idx === 0 ? 1 : interpolate(frame - scene.startFrame, [0, 8], [0, 1], {
+          extrapolateLeft: "clamp",
+          extrapolateRight: "clamp",
+          easing: Easing.bezier(0.16, 1, 0.3, 1),
+        });
+
+        return (
+          <Sequence
+            key={`${scene.scene_type}-${idx}`}
+            name={`dd-${idx + 1}-${scene.scene_type}`}
+            from={scene.startFrame}
+            durationInFrames={scene.durationInFrames}
+          >
+            {scene.audioFile ? <Audio src={staticFile(scene.audioFile)} volume={1} /> : null}
+            {scene.sfx ? (
+              <Audio src={staticFile(`sfx/${scene.sfx}.wav`)} volume={0.32} />
+            ) : null}
+            {beatSfx.map((b, bIdx) => (
+              <Sequence key={`dd-beat-${idx}-${bIdx}`} from={b.frame} durationInFrames={18}>
+                <Audio src={staticFile(b.file)} volume={b.vol} />
+              </Sequence>
+            ))}
+
+            {/* Full-bleed 16:9 B-roll backdrop */}
+            <SceneBackdrop
+              mediaFile={scene.mediaFile}
+              mediaType={scene.mediaType}
+              mediaFileAlt={scene.mediaFileAlt}
+              mediaTypeAlt={scene.mediaTypeAlt}
+              accentColor={props.accentColor}
+              sceneIndex={idx}
+              durationInFrames={scene.durationInFrames}
+            />
+
+            {/* Left framed documentary B-roll monitor + chapter context (avoids headline duplication) */}
+            <div
+              style={{
+                position: "absolute",
+                left: 68,
+                top: 168,
+                width: 820,
+                display: "flex",
+                flexDirection: "column",
+                gap: 18,
+                opacity: enter,
+              }}
+            >
+              <div
+                style={{
+                  width: "100%",
+                  height: 462,
+                  borderRadius: 18,
+                  overflow: "hidden",
+                  border: `2px solid ${props.accentColor}55`,
+                  boxShadow: "0 20px 50px rgba(0, 0, 0, 0.55)",
+                  backgroundColor: "rgba(6, 9, 19, 0.72)",
+                  position: "relative",
+                }}
+              >
+                <SceneBackdrop
+                  mediaFile={scene.mediaFile}
+                  mediaType={scene.mediaType}
+                  mediaFileAlt={scene.mediaFileAlt}
+                  mediaTypeAlt={scene.mediaTypeAlt}
+                  accentColor={props.accentColor}
+                  sceneIndex={idx}
+                  durationInFrames={scene.durationInFrames}
+                />
+                <div
+                  style={{
+                    position: "absolute",
+                    top: 16,
+                    left: 16,
+                    padding: "6px 14px",
+                    borderRadius: 999,
+                    backgroundColor: "rgba(6, 9, 19, 0.85)",
+                    border: `1px solid ${props.accentColor}66`,
+                    fontSize: 13,
+                    fontWeight: 700,
+                    letterSpacing: "0.08em",
+                    color: "#F8FAFC",
+                    textTransform: "uppercase",
+                  }}
+                >
+                  {`EXHIBIT ${String(idx + 1).padStart(2, "0")} / ${String(props.scenes.length).padStart(2, "0")}`}
+                </div>
+              </div>
+
+              <div
+                style={{
+                  padding: "20px 24px",
+                  borderRadius: 16,
+                  backgroundColor: "rgba(6, 9, 19, 0.84)",
+                  borderLeft: `5px solid ${props.accentColor}`,
+                  boxShadow: "0 14px 36px rgba(0, 0, 0, 0.45)",
+                }}
+              >
+                <div
+                  style={{
+                    fontSize: 15,
+                    fontWeight: 700,
+                    letterSpacing: "0.09em",
+                    color: props.accentColor,
+                    textTransform: "uppercase",
+                    marginBottom: 6,
+                  }}
+                >
+                  {scene.chapterTitle || `Part ${idx + 1}`}
+                </div>
+                <div
+                  style={{
+                    fontSize: 22,
+                    lineHeight: 1.32,
+                    fontWeight: 600,
+                    color: "#E2E8F0",
+                  }}
+                >
+                  {String(
+                    scene.data.footnote ??
+                      scene.data.subtext ??
+                      scene.data.caption ??
+                      scene.data.context ??
+                      scene.data.kicker ??
+                      "Source-grounded consumer economics breakdown"
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Right scaled visual proof deck reusing all 12 motion-graphics scene templates */}
+            <div
+              style={{
+                position: "absolute",
+                left: 995,
+                top: -78,
+                width: 1080,
+                height: 1920,
+                transform: "scale(0.71)",
+                transformOrigin: "top left",
+                opacity: enter,
+              }}
+            >
+              <SceneBody scene={scene} accentColor={props.accentColor} />
+            </div>
+
+            <SafeCaptions captions={scene.captions} accentColor={props.accentColor} widescreen />
+          </Sequence>
+        );
+      })}
+
+      <WidescreenTopBar
+        accentColor={props.accentColor}
+        seriesBadge={props.seriesBadge}
+        chapterTitle={activeScene?.chapterTitle}
+      />
+    </AbsoluteFill>
+  );
+};

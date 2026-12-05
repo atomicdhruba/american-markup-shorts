@@ -88,6 +88,7 @@ def fetch_commercial_music_bed(
     hook_style: str,
     jamendo_client_id: str,
     audio_out_dir: Path,
+    max_seconds: int = 36,
 ) -> tuple[str, str, str] | None:
     """Download & loudness-normalize a commercial-safe instrumental track from Jamendo.
 
@@ -132,7 +133,7 @@ def fetch_commercial_music_bed(
                     continue
                 audio_out_dir.mkdir(parents=True, exist_ok=True)
                 tmp_mp3.write_bytes(dl.content)
-                if not _normalize_music_ffmpeg(tmp_mp3, out_wav):
+                if not _normalize_music_ffmpeg(tmp_mp3, out_wav, max_seconds=max_seconds):
                     continue
 
                 track_id = str(chosen.get("id") or "unknown")

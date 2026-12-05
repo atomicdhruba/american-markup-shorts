@@ -14,6 +14,7 @@ from google.genai import types
 from google.genai.errors import APIError
 from pydantic import BaseModel, Field, ValidationError
 
+from .discovery import is_similar_to_recent, score_us_money_appeal
 from .models import CriticVerdict, ShortBlueprint, TopicCandidate
 
 TModel = TypeVar("TModel", bound=BaseModel)
@@ -71,6 +72,23 @@ class HookJudgeVerdict(BaseModel):
     winner_index: int
     retention_prediction: int
     reason: str
+
+
+class DynamicTopicPayload(BaseModel):
+    """Generated fresh US consumer-economics / corporate-markup topic candidate."""
+
+    slug: str
+    title: str
+    source_name: str
+    source_url: str
+    summary: str
+    keywords: list[str]
+
+
+class DynamicTopicBatchPayload(BaseModel):
+    """Batch of fresh non-overlapping US consumer finance/business case studies."""
+
+    topics: list[DynamicTopicPayload]
 
 
 # --- Lightweight unconstrained DTOs for Gemini constrained-decoding compatibility ---
@@ -481,22 +499,25 @@ REQUIREMENTS FOR EACH OF THE 3 CANDIDATES:
     return chosen
 
 
+def _dto_scene_to_dict(sc: GeminiSceneDTO) -> dict[str, Any]:
+    """Convert a single LLM scene DTO into a strict SceneInput dict payload."""
+    st = sc.scene_type.strip()
+    payload_obj = getattr(sc, st, None)
+    if payload_obj is None:
+        raise ValueError(f"Scene with scene_type='{st}' is missing its '{st}' payload object")
+    payload = payload_obj.model_dump()
+    payload["scene_type"] = st
+    payload["narration"] = sc.narration.strip()
+    if sc.broll_query and sc.broll_query.strip():
+        payload["broll_query"] = sc.broll_query.strip()[:60]
+    clean_sfx = sc.sfx.strip()
+    payload["sfx"] = clean_sfx if clean_sfx in VALID_SFX else "whoosh"
+    return payload
+
+
 def _dto_to_blueprint(dto: GeminiBlueprintDTO) -> ShortBlueprint:
     """Convert unconstrained Gemini DTO into strictly validated ShortBlueprint."""
-    scenes: list[dict[str, Any]] = []
-    for sc in dto.scenes:
-        st = sc.scene_type.strip()
-        payload_obj = getattr(sc, st, None)
-        if payload_obj is None:
-            raise ValueError(f"Scene with scene_type='{st}' is missing its '{st}' payload object")
-        payload = payload_obj.model_dump()
-        payload["scene_type"] = st
-        payload["narration"] = sc.narration.strip()
-        if sc.broll_query and sc.broll_query.strip():
-            payload["broll_query"] = sc.broll_query.strip()[:60]
-        clean_sfx = sc.sfx.strip()
-        payload["sfx"] = clean_sfx if clean_sfx in VALID_SFX else "whoosh"
-        scenes.append(payload)
+    scenes = [_dto_scene_to_dict(sc) for sc in dto.scenes]
 
     return ShortBlueprint.model_validate(
         {
@@ -896,6 +917,86 @@ def _build_rotating_gemini_clients(
     # Single-attempt HTTP per client so key-pool & Flash-model fallback switch immediately
     opts = types.HttpOptions(timeout=45_000, retry_options=types.HttpRetryOptions(attempts=1))
     return [genai.Client(api_key=k, http_options=opts) for k in rotated]
+
+
+def synthesize_dynamic_topics(
+    *,
+    api_key: str,
+    model: str,
+    recent_rows: list[dict[str, Any]],
+    count: int = 5,
+    seed_key: str = "",
+    api_keys: list[str] | None = None,
+    nvidia_api_keys: list[str] | None = None,
+    nvidia_model: str = "minimaxai/minimax-m3.1-flash",
+) -> list[TopicCandidate]:
+    """Generate fresh, verifiable US business/consumer-markup topics when evergreen pool runs low."""
+    clients = _build_rotating_gemini_clients(api_key, api_keys, seed_key)
+    client, backup_clients = clients[0], clients[1:]
+
+    recent_titles = [str(r.get("title", "")).strip() for r in recent_rows[:60] if r.get("title")]
+    avoid_block = "\n".join(f"- {t}" for t in recent_titles[:35]) or "- (none)"
+    prompt = f"""You are the lead research producer for "American Markup", a US consumer economics & corporate business-math channel.
+Generate {max(3, min(8, count))} completely NEW, evergreen US business or everyday consumer pricing breakdowns (different companies, fees, or mechanisms from everything below).
+
+RECENT TOPICS TO STRICTLY AVOID REPEATING:
+{avoid_block}
+
+RULES FOR EVERY GENERATED TOPIC:
+1. Must expose a real, widely documented US consumer cost, fee, margin, or corporate business model (e.g., car dealership F&I vs car margin, Razor/coffee pod lock-in, hospital chargemaster pricing, AppleCare+/retail protection margins, dynamic ticket/hotel pricing, baggage fee tax loopholes, supermarket end-cap slotting fees, auto-insurance float/telematics, fast-food drive-thru upsells, cloud egress fees).
+2. Stay 100% factual: cite ONLY real official US government agencies (https://www.ftc.gov/, https://www.consumerfinance.gov/, https://www.sec.gov/, https://www.bls.gov/, https://www.transportation.gov/) or official investor-relations pages. Never fabricate obscure URLs or statistics you aren't certain exist.
+3. Provide crisp 2-3 sentence `summary` explaining the exact consumer stake + company incentive cleanly.
+4. `slug`: kebab-case prefixed with `dyn-`; `title`: 25-90 chars curiosity question/hook; `keywords`: 4-6 lowercase single-word tags."""
+
+    batch: DynamicTopicBatchPayload | None = None
+    ctx_token = _BACKUP_CLIENTS_CTX.set(backup_clients)
+    try:
+        try:
+            batch = _generate_structured(
+                client,
+                model,
+                prompt,
+                DynamicTopicBatchPayload,
+                temperature=0.65,
+                backup_clients=backup_clients,
+            )
+        except Exception:
+            batch = _nvidia_generate_structured(
+                nvidia_keys=nvidia_api_keys or [],
+                primary_model=nvidia_model,
+                system_prompt="Generate factual US business & consumer economics topics. Output ONLY valid JSON.",
+                user_prompt=prompt,
+                schema=DynamicTopicBatchPayload,
+                temperature=0.5,
+            )
+    finally:
+        _BACKUP_CLIENTS_CTX.reset(ctx_token)
+
+    if not batch:
+        return []
+
+    out: list[TopicCandidate] = []
+    for item in batch.topics:
+        try:
+            url = item.source_url.strip()
+            if not url.startswith("https://"):
+                url = "https://www.ftc.gov/"
+            cand = TopicCandidate(
+                slug=re.sub(r"[^a-z0-9-]+", "-", item.slug.lower()).strip("-")[:120] or "dyn-us-markup",
+                title=item.title.strip()[:200],
+                source_name=item.source_name.strip()[:80] or "US Business Case Bank",
+                source_url=url,
+                summary=item.summary.strip()[:1800],
+                keywords=[re.sub(r"[^a-z0-9]+", "", k.lower()) for k in item.keywords if k.strip()][:8],
+            )
+            if not is_similar_to_recent(cand, recent_rows) and not is_similar_to_recent(cand, [t.model_dump() for t in out]):
+                out.append(cand)
+        except Exception:
+            continue
+
+    out.sort(key=score_us_money_appeal, reverse=True)
+    print(f"[discovery] Synthesized {len(out)} novel dynamic US business topics.")
+    return out
 
 
 def create_verified_blueprint(

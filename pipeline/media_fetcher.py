@@ -39,8 +39,15 @@ def _is_clean_broll_metadata(meta_text: str) -> bool:
     return not any(term in lower for term in NOISY_OR_NON_US_MEDIA_TERMS)
 
 
-def _trim_and_crop_video(src_mp4: Path, dest_mp4: Path, duration_s: float) -> bool:
-    """Scale & center-crop a downloaded stock clip to 1080x1920 silent H.264."""
+def _trim_and_crop_video(
+    src_mp4: Path,
+    dest_mp4: Path,
+    duration_s: float,
+    *,
+    target_w: int = 1080,
+    target_h: int = 1920,
+) -> bool:
+    """Scale & center-crop a downloaded stock clip to target WxH silent H.264."""
     ffmpeg_bin = shutil.which("ffmpeg")
     if not ffmpeg_bin:
         return False
@@ -55,7 +62,7 @@ def _trim_and_crop_video(src_mp4: Path, dest_mp4: Path, duration_s: float) -> bo
         "-t",
         f"{max(1.5, duration_s + 0.3):.2f}",
         "-vf",
-        "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,fps=30",
+        f"scale={target_w}:{target_h}:force_original_aspect_ratio=increase,crop={target_w}:{target_h},fps=30",
         "-an",
         "-c:v",
         "libx264",
@@ -71,14 +78,20 @@ def _trim_and_crop_video(src_mp4: Path, dest_mp4: Path, duration_s: float) -> bo
     return proc.returncode == 0 and dest_mp4.exists() and dest_mp4.stat().st_size > 10_000
 
 
-def _save_cropped_photo(raw_bytes: bytes, dest_jpg: Path) -> bool:
-    """Validate and center-crop a photo cleanly to 1080x1920 JPEG."""
+def _save_cropped_photo(
+    raw_bytes: bytes,
+    dest_jpg: Path,
+    *,
+    target_w: int = 1080,
+    target_h: int = 1920,
+) -> bool:
+    """Validate and center-crop a photo cleanly to target WxH JPEG."""
     try:
         with Image.open(BytesIO(raw_bytes)) as img:
             rgb = img.convert("RGB")
             if rgb.width < 400 or rgb.height < 350:
                 return False
-            fitted = ImageOps.fit(rgb, (1080, 1920), method=Image.Resampling.LANCZOS)
+            fitted = ImageOps.fit(rgb, (target_w, target_h), method=Image.Resampling.LANCZOS)
             dest_jpg.parent.mkdir(parents=True, exist_ok=True)
             fitted.save(str(dest_jpg), "JPEG", quality=88)
             return dest_jpg.exists()
@@ -86,16 +99,20 @@ def _save_cropped_photo(raw_bytes: bytes, dest_jpg: Path) -> bool:
         return False
 
 
-def _pick_pexels_video_url(video_obj: dict[str, Any]) -> str | None:
+def _pick_pexels_video_url(video_obj: dict[str, Any], *, prefer_landscape: bool = False) -> str | None:
     files = video_obj.get("video_files") or []
     mp4s = [f for f in files if str(f.get("file_type", "")).endswith("mp4") and f.get("link")]
     if not mp4s:
         return None
-    # Prefer portrait HD clips (720-1080px wide) to minimize download & decode latency
+    # Prefer matching orientation HD clips to minimize download & crop distortion
     mp4s.sort(
         key=lambda f: (
-            1 if (f.get("height") or 0) >= (f.get("width") or 0) else 0,
-            1 if 700 <= (f.get("width") or 0) <= 1440 else 0,
+            1 if (
+                (f.get("width") or 0) >= (f.get("height") or 0)
+                if prefer_landscape
+                else (f.get("height") or 0) >= (f.get("width") or 0)
+            ) else 0,
+            1 if 700 <= (f.get("width") or 0) <= 1920 else 0,
             f.get("width") or 0,
         ),
         reverse=True,
@@ -110,9 +127,14 @@ def _fetch_pexels_video(
     duration_s: float,
     out_mp4: Path,
     used_ids: set[str],
+    *,
+    target_w: int = 1080,
+    target_h: int = 1920,
 ) -> bool:
     headers = {"Authorization": api_key}
-    for orientation in ("portrait", ""):
+    prefer_landscape = target_w > target_h
+    primary_orient = "landscape" if prefer_landscape else "portrait"
+    for orientation in (primary_orient, ""):
         params: dict[str, Any] = {"query": query, "per_page": 8}
         if orientation:
             params["orientation"] = orientation
@@ -125,7 +147,7 @@ def _fetch_pexels_video(
                 continue
             if not _is_clean_broll_metadata(f"{vid.get('url', '')} {vid.get('slug', '')}"):
                 continue
-            link = _pick_pexels_video_url(vid)
+            link = _pick_pexels_video_url(vid, prefer_landscape=prefer_landscape)
             if not link:
                 continue
             dl = client.get(link, timeout=30.0)
@@ -134,7 +156,7 @@ def _fetch_pexels_video(
             tmp_mp4 = out_mp4.with_suffix(".raw.mp4")
             tmp_mp4.write_bytes(dl.content)
             try:
-                if _trim_and_crop_video(tmp_mp4, out_mp4, duration_s):
+                if _trim_and_crop_video(tmp_mp4, out_mp4, duration_s, target_w=target_w, target_h=target_h):
                     used_ids.add(vid_key)
                     return True
             finally:
@@ -148,11 +170,15 @@ def _fetch_pexels_photo(
     query: str,
     out_jpg: Path,
     used_ids: set[str],
+    *,
+    target_w: int = 1080,
+    target_h: int = 1920,
 ) -> bool:
     headers = {"Authorization": api_key}
+    orientation = "landscape" if target_w > target_h else "portrait"
     resp = client.get(
         PEXELS_PHOTO_URL,
-        params={"query": query, "orientation": "portrait", "per_page": 8},
+        params={"query": query, "orientation": orientation, "per_page": 8},
         headers=headers,
     )
     if resp.status_code != 200:
@@ -167,7 +193,7 @@ def _fetch_pexels_photo(
         if not src:
             continue
         dl = client.get(src, timeout=20.0)
-        if dl.status_code == 200 and _save_cropped_photo(dl.content, out_jpg):
+        if dl.status_code == 200 and _save_cropped_photo(dl.content, out_jpg, target_w=target_w, target_h=target_h):
             used_ids.add(key)
             return True
     return False
@@ -178,6 +204,9 @@ def _fetch_openverse_photo(
     query: str,
     out_jpg: Path,
     used_ids: set[str],
+    *,
+    target_w: int = 1080,
+    target_h: int = 1920,
 ) -> bool:
     resp = client.get(
         OPENVERSE_IMAGE_URL,
@@ -196,11 +225,15 @@ def _fetch_openverse_photo(
         r for r in results
         if _is_clean_broll_metadata(f"{r.get('title') or ''} {r.get('url') or ''}")
     ] or results
-    # Prefer crisp portrait/clean photography >= 600px
+    prefer_landscape = target_w > target_h
     clean_results.sort(
         key=lambda r: (
-            1 if (r.get("height") or 0) >= (r.get("width") or 0) else 0,
-            min(1600, r.get("width") or 0),
+            1 if (
+                (r.get("width") or 0) >= (r.get("height") or 0)
+                if prefer_landscape
+                else (r.get("height") or 0) >= (r.get("width") or 0)
+            ) else 0,
+            min(1920, r.get("width") or 0),
         ),
         reverse=True,
     )
@@ -215,7 +248,7 @@ def _fetch_openverse_photo(
             continue
         try:
             dl = client.get(url, timeout=15.0)
-            if dl.status_code == 200 and _save_cropped_photo(dl.content, out_jpg):
+            if dl.status_code == 200 and _save_cropped_photo(dl.content, out_jpg, target_w=target_w, target_h=target_h):
                 used_ids.add(url)
                 return True
         except Exception:
@@ -232,17 +265,31 @@ def _assign_scene_clip(
     out_stem: Path,
     rel_stem: str,
     used_ids: set[str],
+    target_w: int = 1080,
+    target_h: int = 1920,
 ) -> tuple[str, str] | None:
-    """Fetch primary or alternate portrait video/photo clip into out_stem.{mp4,jpg}."""
+    """Fetch primary or alternate portrait/landscape video/photo clip into out_stem.{mp4,jpg}."""
     out_mp4 = out_stem.with_suffix(".mp4")
     out_jpg = out_stem.with_suffix(".jpg")
+    is_portrait_default = target_w == 1080 and target_h == 1920
     for q in queries:
         try:
-            if pexels_api_key and _fetch_pexels_video(client, pexels_api_key, q, duration_s, out_mp4, used_ids):
-                return f"{rel_stem}.mp4", "video"
-            if pexels_api_key and _fetch_pexels_photo(client, pexels_api_key, q, out_jpg, used_ids):
-                return f"{rel_stem}.jpg", "image"
-            if _fetch_openverse_photo(client, q, out_jpg, used_ids):
+            if pexels_api_key:
+                ok_vid = (
+                    _fetch_pexels_video(client, pexels_api_key, q, duration_s, out_mp4, used_ids)
+                    if is_portrait_default
+                    else _fetch_pexels_video(client, pexels_api_key, q, duration_s, out_mp4, used_ids, target_w=target_w, target_h=target_h)
+                )
+                if ok_vid:
+                    return f"{rel_stem}.mp4", "video"
+                ok_photo = (
+                    _fetch_pexels_photo(client, pexels_api_key, q, out_jpg, used_ids)
+                    if is_portrait_default
+                    else _fetch_pexels_photo(client, pexels_api_key, q, out_jpg, used_ids, target_w=target_w, target_h=target_h)
+                )
+                if ok_photo:
+                    return f"{rel_stem}.jpg", "image"
+            if _fetch_openverse_photo(client, q, out_jpg, used_ids, target_w=target_w, target_h=target_h):
                 return f"{rel_stem}.jpg", "image"
         except Exception as exc:
             print(f"[media] Warning for query='{q}': {exc}")
@@ -255,11 +302,13 @@ def populate_scene_broll(
     broll_dir: Path,
     pexels_api_key: str = "",
 ) -> RemotionProps:
-    """Populate each scene with real vertical B-roll (plus second cut on longer middle scenes)."""
+    """Populate each scene with real vertical/landscape B-roll (plus second cut on longer middle scenes)."""
     if broll_dir.exists():
         shutil.rmtree(broll_dir, ignore_errors=True)
     broll_dir.mkdir(parents=True, exist_ok=True)
 
+    target_w = int(props.width or 1080)
+    target_h = int(props.height or 1920)
     used_ids: set[str] = set()
     total_scenes = len(props.scenes)
     with httpx.Client(timeout=15.0, follow_redirects=True) as client:
@@ -280,6 +329,8 @@ def populate_scene_broll(
                 out_stem=broll_dir / f"scene_{idx}",
                 rel_stem=f"broll/scene_{idx}",
                 used_ids=used_ids,
+                target_w=target_w,
+                target_h=target_h,
             )
             if not res:
                 scene.mediaFile = ""
@@ -301,6 +352,8 @@ def populate_scene_broll(
                     out_stem=broll_dir / f"scene_{idx}_b",
                     rel_stem=f"broll/scene_{idx}_b",
                     used_ids=used_ids,
+                    target_w=target_w,
+                    target_h=target_h,
                 )
                 if alt_res:
                     scene.mediaFileAlt, scene.mediaTypeAlt = alt_res  # type: ignore[assignment]

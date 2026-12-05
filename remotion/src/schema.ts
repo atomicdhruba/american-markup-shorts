@@ -32,6 +32,7 @@ export const RenderedSceneSchema = z.object({
   mediaType: z.enum(["video", "image", "none"]).optional(),
   mediaFileAlt: z.string().optional(),
   mediaTypeAlt: z.enum(["video", "image", "none"]).optional(),
+  chapterTitle: z.string().optional(),
   sfx: z.enum(["whoosh", "pop", "tick", "stamp", "cash"]),
   captions: z.array(CaptionWordSchema),
   data: z.record(z.string(), z.unknown()),
