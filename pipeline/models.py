@@ -269,8 +269,20 @@ class ShortBlueprint(BaseModel):
     description: str = Field(..., min_length=30, max_length=1500)
     tags: list[str] = Field(..., min_length=5, max_length=10)
     pinned_comment: str = Field(..., min_length=10, max_length=180)
+    thumbnail_stat: str = Field(default="", max_length=18)
+    thumbnail_hook: str = Field(default="", max_length=36)
     synthetic_media_disclosure: bool = False
     scenes: list[SceneInput] = Field(..., min_length=5, max_length=9)
+
+    @field_validator("thumbnail_stat", mode="before")
+    @classmethod
+    def clamp_thumb_stat(cls, v: object) -> str:
+        return str(v or "").strip()[:18]
+
+    @field_validator("thumbnail_hook", mode="before")
+    @classmethod
+    def clamp_thumb_hook(cls, v: object) -> str:
+        return str(v or "").strip()[:36]
 
     @field_validator("title")
     @classmethod
@@ -360,8 +372,20 @@ class LongFormBlueprint(BaseModel):
     description: str = Field(..., min_length=40, max_length=4500)
     tags: list[str] = Field(..., min_length=5, max_length=15)
     pinned_comment: str = Field(..., min_length=10, max_length=240)
+    thumbnail_stat: str = Field(default="", max_length=18)
+    thumbnail_hook: str = Field(default="", max_length=36)
     synthetic_media_disclosure: bool = False
     chapters: list[LongFormChapter] = Field(..., min_length=3, max_length=6)
+
+    @field_validator("thumbnail_stat", mode="before")
+    @classmethod
+    def clamp_lf_thumb_stat(cls, v: object) -> str:
+        return str(v or "").strip()[:18]
+
+    @field_validator("thumbnail_hook", mode="before")
+    @classmethod
+    def clamp_lf_thumb_hook(cls, v: object) -> str:
+        return str(v or "").strip()[:36]
 
     @property
     def scenes(self) -> list[SceneInput]:

@@ -13,6 +13,7 @@ from .models import CriticVerdict, LongFormBlueprint, RenderedSceneProps, TopicC
 from .script_generator import (
     _BACKUP_CLIENTS_CTX,
     BANNED_YMYL_PATTERNS,
+    SCENE_FIELD_SPECS,
     STALE_OPENER_PATTERNS,
     GeminiCriticDTO,
     GeminiSceneDTO,
@@ -40,6 +41,8 @@ class LongFormBlueprintDTO(BaseModel):
     description: str
     tags: list[str]
     pinned_comment: str
+    thumbnail_stat: str | None = None
+    thumbnail_hook: str | None = None
     chapters: list[LongFormChapterDTO]
 
 
@@ -90,6 +93,8 @@ def _dto_to_longform_blueprint(dto: LongFormBlueprintDTO) -> LongFormBlueprint:
             "description": dto.description.strip(),
             "tags": [t.strip() for t in dto.tags if t.strip()],
             "pinned_comment": dto.pinned_comment.strip(),
+            "thumbnail_stat": (dto.thumbnail_stat or "").strip(),
+            "thumbnail_hook": (dto.thumbnail_hook or "").strip(),
             "synthetic_media_disclosure": False,
             "chapters": chapters,
         }
@@ -154,9 +159,16 @@ DEEP-DIVE STRUCTURE CONTRACT:
 - Total scenes: 12 to 15 scenes overall. Keep EVERY individual scene's `narration` between 24 and 36 words (STRICTLY <= 200 chars on hook_split/loop_closer and <= 240 chars on middle scenes) totaling 360 to 540 spoken words (~3 to 3.8 minutes).
 - NEVER repeat the same `scene_type` on two adjacent scenes. Use at least 5 distinct visual types (`hook_split`, `receipt_breakdown`, `dollar_split`, `bar_chart`, `flow_diagram`, `comparison_table`, `dot_grid`, `stat_counter`, `timeline_stack`, `callout_card`, `quote_highlight`, `loop_closer`).
 - Every on-screen figure MUST match the spoken narration figure verbatim.
+- `hook_style`: one of "shock_metric", "contrarian_myth", "hidden_mechanism", "costly_mistake".
+- `sub_niche`: one of "us_business_money", "consumer_economics", "fintech_and_cards", "ai_business_models", "big_tech_money".
+- `accent_color`: hex like "#38BDF8", "#22C55E", "#F59E0B", "#A855F7", or "#F43F5E".
 - `title`: crisp 20-78 chars YouTube documentary title (avoid `#shorts` in title or description!).
 - `description`: 80-600 chars educational summary citing `{topic.source_name}` (NO `#shorts` tag — this is widescreen 16:9 long-form).
-- `tags`: 6-12 relevant keywords; `pinned_comment`: sharp viewer debate question.{feedback_block}"""
+- `tags`: 6-12 relevant keywords; `pinned_comment`: sharp viewer debate question.
+- `thumbnail_stat`: 1 massive poster metric <= 8 chars (e.g. "$14T", "68%", "$0.00") grounded in the script.
+- `thumbnail_hook`: 2-4 high-CTR uppercase curiosity words <= 24 chars that NEVER repeat the full title (e.g. "NEVER LENDS $1", "PURE TOLLBOOTH", "HIDDEN 3% CUT").
+
+{SCENE_FIELD_SPECS}{feedback_block}"""
 
     dto = _generate_structured(client, model, prompt, LongFormBlueprintDTO, temperature=0.55)
     return _dto_to_longform_blueprint(dto)
@@ -221,7 +233,7 @@ def create_verified_longform_blueprint(
     nvidia_model: str = "minimaxai/minimax-m3.1-flash",
 ) -> tuple[TopicCandidate, LongFormBlueprint, CriticVerdict]:
     """Generate and verify a 3-5 min multi-chapter 16:9 Deep Dive script."""
-    clients = _build_rotating_gemini_clients(api_key, api_keys, seed_key)
+    clients = _build_rotating_gemini_clients(api_key, api_keys, seed_key, timeout_ms=70_000)
     client, backup_clients = clients[0], clients[1:]
 
     ctx_token = _BACKUP_CLIENTS_CTX.set(backup_clients)

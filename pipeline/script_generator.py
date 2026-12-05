@@ -38,6 +38,20 @@ NVIDIA_FALLBACK_MODELS: tuple[str, ...] = (
 
 RETRIABLE_HTTP_CODES = {403, 404, 429, 500, 503, 504}
 
+SCENE_FIELD_SPECS = """SCENE FIELD ENUM & STRICT LENGTH CONTRACT (every scene sets `scene_type`, `narration`, `sfx`="whoosh"|"pop"|"tick"|"stamp"|"cash", `broll_query`<=60, and ONLY its matching payload):
+- `hook_split` (`kicker`<=28, `headline`<=54, `left_label`/`right_label`<=22, `left_value`/`right_value`<=18 showing numeric contrast like "$1.00" vs "$6.00")
+- `receipt_breakdown` (`receipt_title`<=34, 2-4 `items` with `label`<=26, `amount`<=14, `highlight` bool, `tag`<=14; `total_label`<=20, `total_value`<=14, `stamp_text`<=20)
+- `dollar_split` (`split_title`<=40, `total_bill`<=18, 2-4 `segments` with `label`<=20, `share_pct` 1-100 summing ~100, `display_amount`<=14, `highlight` bool; `footnote`<=48)
+- `dot_grid` (`grid_title`<=42, `highlighted_count` INTEGER 1-100, `extra_count` INTEGER 0-20, `stat_headline`<=16, `stat_label`<=34, `subtext`<=72)
+- `stat_counter` (`eyebrow`<=30, `number_prefix`<=4, `target_number`, `number_suffix`<=8, `decimals` 0-2, `caption`<=70)
+- `bar_chart` (`chart_title`<=44, 2-4 `bars` with `label`<=18, `value`>0, `display_value`<=14, `highlight` bool; `footnote`<=48)
+- `flow_diagram` (`diagram_title`<=44, exactly 3 `steps` with `title`<=22, `detail`<=42)
+- `callout_card` (`badge`<=26, `headline`<=54, `highlight_phrase`<=42, `subtext`<=80)
+- `comparison_table` (`table_title`<=44, `left_header`/`right_header`<=18, 2-4 `rows` with `feature`<=22, `left_value`/`right_value`<=14, `winner`: "left"|"right"|"tie")
+- `timeline_stack` (`timeline_title`<=44, 3-5 `events` with `year`<=12 like "1993" or "Stage 1", `event`<=36, `detail`<=48)
+- `quote_highlight` (`quote`<=120, `attribution`<=36, `context`<=80)
+- `loop_closer` (`takeaway_label`<=28, `payoff_headline`<=56, `loop_prompt`<=46 concise CTA like "FOLLOW THE MATH ->")"""
+
 
 class TopicSelection(BaseModel):
     """Structured selection picking the best topic for US Business & Tech Shorts."""
@@ -244,6 +258,8 @@ class GeminiBlueprintDTO(BaseModel):
     description: str
     tags: list[str]
     pinned_comment: str
+    thumbnail_stat: Optional[str] = None
+    thumbnail_hook: Optional[str] = None
     scenes: list[GeminiSceneDTO]
 
 
@@ -528,6 +544,8 @@ def _dto_to_blueprint(dto: GeminiBlueprintDTO) -> ShortBlueprint:
             "description": dto.description.strip(),
             "tags": [t.strip() for t in dto.tags if t.strip()],
             "pinned_comment": dto.pinned_comment.strip(),
+            "thumbnail_stat": (dto.thumbnail_stat or "").strip(),
+            "thumbnail_hook": (dto.thumbnail_hook or "").strip(),
             "synthetic_media_disclosure": False,
             "scenes": scenes,
         }
@@ -677,20 +695,14 @@ FIELD ENUM & LENGTH CONTRACT:
 - `sub_niche`: one of "us_business_money", "consumer_economics", "fintech_and_cards", "ai_business_models", "big_tech_money"
 - `accent_color`: hex string like "#38BDF8", "#22C55E", "#F59E0B", "#A855F7", or "#F43F5E"
 - `title`: 12-60 chars; `description`: 40-500 chars ending with `#shorts` + 3 hashtags and `{topic.source_name}`; `tags`: 5-8 items; `pinned_comment`: 10-160 chars.
-- `scenes`: 7 to 9 scenes total. Each sets `scene_type`, `narration`, `sfx` ("whoosh" | "pop" | "tick" | "stamp" | "cash"), `broll_query` (tight close-up macro visual query with ZERO background store signage, crowds, or non-US shops — e.g. "close up us dollar bills", "hand tapping credit card", "paper receipt close up", "coffee cup wooden desk", "airplane wing window", NEVER wide "supermarket aisle" or abstract words like "economics"), and ONLY the matching payload object:
-  * Scene 0 MUST be `"hook_split"` (narration 6-11 words <=2.5s, `kicker` <=28, `headline` <=54, `left_label`/`right_label` <=22, `left_value`/`right_value` <=18). `left_value` and `right_value` MUST show stark numeric/dollar/percentage contrast (e.g. "$1.00" vs "$6.00", "$100" vs "$138", "36%" vs "72%", "$0 Back" vs "+3% Fee") — NEVER vague phrases like "Strict Rules" or "Good".
-  * Middle scenes (5-7 scenes) MUST pick at least 4 distinct visual types from:
-    - `"receipt_breakdown"` (`receipt_title` <=34, 2-4 `items` with `label` <=26, `amount` <=14, `highlight` bool, `tag` <=14; `total_label` <=20, `total_value` <=14, `stamp_text` <=20) — ideal for showing hidden fees/markups on a receipt!
-    - `"dollar_split"` (`split_title` <=40, `total_bill` <=18, 2-4 `segments` with `label` <=20, `share_pct` 1-100 summing ~100, `display_amount` <=14, `highlight` bool; `footnote` <=48) — ideal for who keeps each slice of $1 or $100!
-    - `"dot_grid"` (`grid_title` <=42, `highlighted_count` 1-100, `extra_count` 0-20, `stat_headline` <=16, `stat_label` <=34, `subtext` <=72) — ideal for ratios/percentages like 90% renewals or 104/100 seats!
-    - `"stat_counter"` (`eyebrow` <=30, `number_prefix` <=4, `target_number`, `number_suffix` <=8, `decimals` 0-2, `caption` <=70)
-    - `"bar_chart"` (`chart_title` <=44, 2-4 `bars` with `label` <=18, `value` >0, `display_value` <=14, `highlight` bool; `footnote` <=48)
-    - `"flow_diagram"` (`diagram_title` <=44, exactly 3 `steps` with `title` <=22, `detail` <=42)
-    - `"callout_card"` (`badge` <=26, `headline` <=54, `highlight_phrase` <=42, `subtext` <=80)
-    - `"comparison_table"` (`table_title` <=44, `left_header` <=18, `right_header` <=18, 2-4 `rows` with `feature` <=22, `left_value` <=14, `right_value` <=14, `winner`: "left"|"right"|"tie")
-    - `"timeline_stack"` (`timeline_title` <=44, 3-5 `events` with `year` <=12, `event` <=36, `detail` <=48)
-    - `"quote_highlight"` (`quote` <=120, `attribution` <=36, `context` <=80)
-  * Final scene MUST be `"loop_closer"` (`takeaway_label` <=28, `payoff_headline` <=56, `loop_prompt` <=46).{feedback_block}"""
+- `thumbnail_stat`: 1 giant poster number/metric <= 8 chars (e.g. "$14T", "68%", "$1.50", "40ms") creating instant visual stop-power.
+- `thumbnail_hook`: 2-4 uppercase curiosity words <= 24 chars that complement WITHOUT repeating the full title (e.g. "NEVER LENDS $1", "HIDDEN FEE TRAP", "WHO REALLY PAYS?").
+- `scenes`: 7 to 9 scenes total. Each sets `scene_type`, `narration`, `sfx`, `broll_query` (tight macro/scene visual query with ZERO background clutter/signage):
+  * Scene 0 MUST be `"hook_split"` (narration 6-11 words <=2.5s) with stark numeric contrast on `left_value`/`right_value`.
+  * Middle scenes (5-7 scenes) MUST pick at least 4 distinct visual types.
+  * Final scene MUST be `"loop_closer"`.
+
+{SCENE_FIELD_SPECS}{feedback_block}"""
 
     dto = _generate_structured(
         client,
@@ -899,6 +911,7 @@ def _build_rotating_gemini_clients(
     api_key: str,
     api_keys: list[str] | None,
     seed_key: str,
+    timeout_ms: int = 45_000,
 ) -> list[genai.Client]:
     pool: list[str] = []
     for raw in [*(api_keys or []), api_key]:
@@ -915,7 +928,7 @@ def _build_rotating_gemini_clients(
     )
     rotated = pool[start:] + pool[:start]
     # Single-attempt HTTP per client so key-pool & Flash-model fallback switch immediately
-    opts = types.HttpOptions(timeout=45_000, retry_options=types.HttpRetryOptions(attempts=1))
+    opts = types.HttpOptions(timeout=timeout_ms, retry_options=types.HttpRetryOptions(attempts=1))
     return [genai.Client(api_key=k, http_options=opts) for k in rotated]
 
 

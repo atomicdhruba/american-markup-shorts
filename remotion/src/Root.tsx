@@ -1,9 +1,15 @@
 import React from "react";
-import { CalculateMetadataFunction, Composition } from "remotion";
+import { CalculateMetadataFunction, Composition, Still } from "remotion";
 import { DeepDiveComposition } from "./DeepDiveComposition";
 import { DEFAULT_SHORT_PROPS } from "./defaultProps";
 import { ShortPropsSchema, type ShortProps } from "./schema";
 import { ShortComposition } from "./ShortComposition";
+import {
+  DEFAULT_THUMBNAIL_PROPS,
+  ThumbnailComposition,
+  ThumbnailPropsSchema,
+  type ThumbnailProps,
+} from "./ThumbnailComposition";
 
 const calculateMetadata: CalculateMetadataFunction<ShortProps> = ({ props }) => {
   return {
@@ -43,6 +49,18 @@ export const RemotionRoot: React.FC = () => {
           seriesBadge: "AMERICAN MARKUP · DEEP DIVE",
         }}
         calculateMetadata={calculateMetadata}
+      />
+      <Still
+        id="ThumbnailCard"
+        component={ThumbnailComposition}
+        width={DEFAULT_THUMBNAIL_PROPS.width}
+        height={DEFAULT_THUMBNAIL_PROPS.height}
+        schema={ThumbnailPropsSchema}
+        defaultProps={DEFAULT_THUMBNAIL_PROPS}
+        calculateMetadata={({ props }: { props: ThumbnailProps }) => ({
+          width: props.width,
+          height: props.height,
+        })}
       />
     </>
   );

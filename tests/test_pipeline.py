@@ -1766,3 +1766,69 @@ def test_longform_blueprint_chapters_thumbnail_landscape_and_site(tmp_path, monk
     )
     payload = json.loads(news_path.read_text(encoding="utf-8"))
     assert payload["items"][0]["format"] == "deep-dive"
+
+
+def test_extract_thumbnail_story_and_fallback_renders(tmp_path) -> None:
+    from PIL import Image
+    from pipeline.models import RemotionProps, RenderedSceneProps
+    from pipeline.thumbnail import extract_thumbnail_story, generate_thumbnail
+
+    fake_props = RemotionProps(
+        runId="thumb-test",
+        fps=30,
+        width=1920,
+        height=1080,
+        totalDurationInFrames=300,
+        accentColor="#38BDF8",
+        seriesBadge="AMERICAN MARKUP · DEEP DIVE",
+        musicFile="sfx/ambient_bed.wav",
+        scenes=[
+            RenderedSceneProps(
+                scene_type="hook_split",
+                durationInFrames=300,
+                startFrame=0,
+                audioFile="a0.wav",
+                chapterTitle="The Tollbooth Empire",
+                sfx="whoosh",
+                captions=[],
+                data={
+                    "kicker": "THE MONEY TOLLBOOTH",
+                    "headline": "Trillions Processed Without Lending Risk",
+                    "left_label": "Volume Processed",
+                    "left_value": "$14 Trillion",
+                    "right_label": "Credit Risk Taken",
+                    "right_value": "$0.00",
+                },
+            )
+        ],
+    )
+    story = extract_thumbnail_story(
+        title="Visa Processes $14 Trillion But Never Lends a Dollar",
+        kicker="THE MONEY TOLLBOOTH",
+        props=fake_props,
+    )
+    assert story["heroStat"] == "$14T"
+    assert "NEVER LENDS" in story["hookLine1"]
+    assert story["leftValue"] == "$14 Trillion"
+    assert story["rightValue"] == "$0.00"
+
+    override = extract_thumbnail_story(
+        title="How Airline Boarding Groups Are Actually Priced",
+        hero_stat="42%",
+        hook_words="PRIORITY SEAT TRAP",
+    )
+    assert override["heroStat"] == "42%"
+    assert override["hookLine1"] in {"PRIORITY", "PRIORITY SEAT"}
+    assert override["hookLine2"]
+
+    non_numeric_out = tmp_path / "no_num.jpg"
+    generate_thumbnail(
+        title="Why Airline Boarding Groups Feel Broken",
+        accent_color="#F59E0B",
+        output_path=non_numeric_out,
+        kicker="AIRLINE MATH",
+        landscape=True,
+    )
+    with Image.open(non_numeric_out) as im:
+        assert im.size == (1280, 720)
+        assert im.format == "JPEG"

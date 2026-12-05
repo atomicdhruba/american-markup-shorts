@@ -149,15 +149,12 @@ export const DeepDiveComposition: React.FC<ShortProps> = (props) => {
               </Sequence>
             ))}
 
-            {/* Full-bleed 16:9 B-roll backdrop */}
-            <SceneBackdrop
-              mediaFile={scene.mediaFile}
-              mediaType={scene.mediaType}
-              mediaFileAlt={scene.mediaFileAlt}
-              mediaTypeAlt={scene.mediaTypeAlt}
-              accentColor={props.accentColor}
-              sceneIndex={idx}
-              durationInFrames={scene.durationInFrames}
+            {/* Lightweight ambient radial glow (single B-roll decode lives inside the EXHIBIT monitor) */}
+            <AbsoluteFill
+              style={{
+                background: `radial-gradient(circle at 26% 42%, ${props.accentColor}1E 0%, transparent 56%)`,
+                pointerEvents: "none",
+              }}
             />
 
             {/* Left framed documentary B-roll monitor + chapter context (avoids headline duplication) */}
@@ -244,12 +241,18 @@ export const DeepDiveComposition: React.FC<ShortProps> = (props) => {
                   }}
                 >
                   {String(
-                    scene.data.footnote ??
-                      scene.data.subtext ??
-                      scene.data.caption ??
-                      scene.data.context ??
-                      scene.data.kicker ??
-                      "Source-grounded consumer economics breakdown"
+                    scene.scene_type === "quote_highlight"
+                      ? "Primary Source Evidence"
+                      : scene.data.kicker ??
+                          scene.data.eyebrow ??
+                          scene.data.badge ??
+                          scene.data.receipt_title ??
+                          scene.data.grid_title ??
+                          scene.data.split_title ??
+                          scene.data.diagram_title ??
+                          scene.data.table_title ??
+                          scene.data.timeline_title ??
+                          "Source-grounded consumer economics breakdown"
                   )}
                 </div>
               </div>

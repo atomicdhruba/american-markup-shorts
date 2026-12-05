@@ -317,12 +317,15 @@ def run_daily(args: argparse.Namespace) -> int:
 
     kicker_text = getattr(blueprint.scenes[0], "kicker", "AMERICAN MARKUP")
     out_thumb = settings.out_dir / f"{run_id}_thumb.jpg"
-    thumb_kwargs = {"landscape": True} if is_longform else {}
+    thumb_kwargs: dict[str, object] = {"landscape": True} if is_longform else {}
     generate_thumbnail(
         title=blueprint.title,
         accent_color=blueprint.accent_color,
         output_path=out_thumb,
         kicker=kicker_text,
+        blueprint=blueprint,
+        props=props,
+        remotion_dir=settings.remotion_dir,
         **thumb_kwargs,
     )
 
