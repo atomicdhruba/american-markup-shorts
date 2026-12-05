@@ -9,7 +9,7 @@ import subprocess
 from pathlib import Path
 from typing import Any
 
-from PIL import Image, ImageDraw, ImageFont, ImageStat
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageStat
 
 _BG_PALETTE: dict[str, tuple[str, str]] = {
     "#38BDF8": ("#050B18", "#0A2540"),
@@ -185,9 +185,25 @@ def extract_thumbnail_story(
                 words = [
                     w
                     for w in words
-                    if w.lower() not in {"its", "their", "your", "that", "this", "every"}
-                ][:4]
-            line1, line2 = _split_two_lines(" ".join(words[:4]) or clean_title)
+                    if w.lower()
+                    not in {
+                        "its",
+                        "their",
+                        "your",
+                        "that",
+                        "this",
+                        "every",
+                        "the",
+                        "a",
+                        "an",
+                        "of",
+                        "to",
+                        "for",
+                        "combo",
+                    }
+                ]
+            take = 5 if len(" ".join(words[:5])) <= 28 else 4
+            line1, line2 = _split_two_lines(" ".join(words[:take]) or clean_title)
 
     return {
         "badge": clean_kicker.upper()[:28],
@@ -202,26 +218,27 @@ def extract_thumbnail_story(
 
 
 def _score_image_visual_quality(image_path: Path) -> float:
-    """Prefer well-exposed, high-contrast photographic frames over dark/flat fades."""
+    """Prefer well-exposed, high-contrast, crisp subject frames over dark/blurry fades."""
     try:
         with Image.open(image_path) as im:
-            gray = im.convert("L")
+            gray = im.convert("L").resize((320, 180))
             st = ImageStat.Stat(gray)
             mean_luma = st.mean[0]
             contrast = st.stddev[0]
-            if mean_luma < 28 or mean_luma > 230:
-                return contrast * 0.25
-            brightness_bonus = 1.0 - abs(mean_luma - 118.0) / 140.0
-            return contrast * max(0.35, brightness_bonus)
+            sharpness = ImageStat.Stat(gray.filter(ImageFilter.FIND_EDGES)).stddev[0]
+            if mean_luma < 32 or mean_luma > 228:
+                return (contrast + sharpness * 0.4) * 0.2
+            brightness_bonus = 1.0 - abs(mean_luma - 122.0) / 135.0
+            return (contrast + sharpness * 0.45) * max(0.35, brightness_bonus)
     except Exception:
         return -1.0
 
 
 def _extract_best_broll_frame(*, props: Any | None, public_dir: Path) -> str:
-    """Sample frames from scene B-roll and save the sharpest frame to public/thumb_bg.jpg."""
+    """Sample frames across scene B-roll and save the sharpest frame to public/thumb_bg.jpg."""
     scenes = list(_get_field(props, "scenes", []) or [])
     candidates: list[tuple[Path, str]] = []
-    for sc in scenes[:3]:
+    for sc in scenes[:4]:
         for key in ("mediaFile", "mediaFileAlt"):
             rel = str(_get_field(sc, key, "") or "").strip()
             kind = str(
@@ -246,7 +263,7 @@ def _extract_best_broll_frame(*, props: Any | None, public_dir: Path) -> str:
     temp_files: list[Path] = []
     dest_bg = public_dir / "thumb_bg.jpg"
 
-    for idx, (src_path, kind) in enumerate(candidates[:3]):
+    for idx, (src_path, kind) in enumerate(candidates[:4]):
         if kind == "image":
             score = _score_image_visual_quality(src_path)
             if score > best_score:
@@ -256,7 +273,7 @@ def _extract_best_broll_frame(*, props: Any | None, public_dir: Path) -> str:
 
         if not ffmpeg_bin:
             continue
-        for t_idx, ts in enumerate(("1.2", "2.4")):
+        for t_idx, ts in enumerate(("0.9", "2.1")):
             probe = public_dir / f"_thumb_probe_{idx}_{t_idx}.jpg"
             temp_files.append(probe)
             cmd = [
@@ -529,6 +546,16 @@ def _render_pillow_fallback(
     return output_path
 
 
+def _infer_sub_niche(title: str, blueprint: Any | None) -> str:
+    explicit = str(_get_field(blueprint, "sub_niche", "") or "").strip()
+    if explicit:
+        return explicit
+    low = (title or "").lower()
+    if any(k in low for k in ("visa", "mastercard", "card", "bank", "payment", "credit", "fintech")):
+        return "fintech_and_cards"
+    return "consumer_economics"
+
+
 def generate_thumbnail(
     *,
     title: str,
@@ -584,6 +611,7 @@ def generate_thumbnail(
         "bgImageFile": bg_rel,
         "seriesTag": "AMERICAN MARKUP",
         "hookStyle": str(_get_field(blueprint, "hook_style", "shock_metric") or "shock_metric"),
+        "subNiche": _infer_sub_niche(title, blueprint),
     }
 
     if remotion_dir is not None and _render_remotion_still_thumbnail(
