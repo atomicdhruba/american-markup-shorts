@@ -1,7 +1,22 @@
 {
   "brand": "The American Markup",
-  "updated_at": "2026-12-04T22:09:00Z",
+  "updated_at": "2026-12-05T11:36:10Z",
   "items": [
+    {
+      "slug": "evergreen-shrinkflation-hidden-price",
+      "published_at": "2026-12-05",
+      "category": "Consumer Econ",
+      "category_slug": "consumer-econ",
+      "headline": "How Grocery Brands Secretly Shrink Packages",
+      "dek": "Brands reduce product weights by 5% to 15% without changing shelf prices to raise unit costs without triggering consumer sensitivity. US Business Case Bank",
+      "key_stat": "14.4 oz",
+      "takeaway": "Always Check Net Weight Per Dollar",
+      "source_name": "US Business Case Bank",
+      "source_url": "https://www.bls.gov/cpi/",
+      "youtube_video_id": "ZLZm2l4Pp3g",
+      "hook_style": "hidden_mechanism",
+      "issue_no": "EX-11"
+    },
     {
       "slug": "evergreen-stripe-fraud-40ms",
       "published_at": "2026-12-04",

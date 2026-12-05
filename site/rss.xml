@@ -6,7 +6,15 @@
     <atom:link href="https://americanmarkup.site/rss.xml" rel="self" type="application/rss+xml" />
     <description>Daily source-cited dispatches on US pricing mechanics, fintech, and corporate margins.</description>
     <language>en-us</language>
-    <lastBuildDate>Fri, 04 Dec 2026 22:09:00 +0000</lastBuildDate>
+    <lastBuildDate>Sat, 05 Dec 2026 11:36:10 +0000</lastBuildDate>
+    <item>
+      <title>How Grocery Brands Secretly Shrink Packages</title>
+      <link>https://www.youtube.com/watch?v=ZLZm2l4Pp3g</link>
+      <guid isPermaLink="false">https://americanmarkup.site/news/evergreen-shrinkflation-hidden-price</guid>
+      <pubDate>Sat, 05 Dec 2026 00:00:00 +0000</pubDate>
+      <category>Consumer Econ</category>
+      <description>Brands reduce product weights by 5% to 15% without changing shelf prices to raise unit costs without triggering consumer sensitivity. US Business Case Bank Key takeaway: Always Check Net Weight Per Dollar (Source: US Business Case Bank)</description>
+    </item>
     <item>
       <title>How Stripe Blocks Card Fraud in 40ms</title>
       <link>https://www.youtube.com/watch?v=rQBCBzOsLmA</link>
