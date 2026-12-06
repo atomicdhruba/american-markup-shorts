@@ -2,8 +2,16 @@
 
 from __future__ import annotations
 
+import re
 from typing import Annotated, Literal, Union
 from pydantic import BaseModel, Field, field_validator, model_validator
+
+
+def _clean_youtube_title(raw: str) -> str:
+    """Strip stray quotes and hashtags (while preserving #1 style ranks) cleanly."""
+    cleaned = re.sub(r"(?:^|\s)#[A-Za-z][A-Za-z0-9_]*", " ", str(raw or ""))
+    cleaned = re.sub(r"\s+", " ", cleaned).strip().strip('"').strip("'")
+    return cleaned or str(raw or "").strip().strip('"')
 
 
 HookStyle = Literal["contrarian_myth", "shock_metric", "hidden_mechanism", "costly_mistake"]
@@ -273,8 +281,8 @@ class ShortBlueprint(BaseModel):
     accent_color: str = Field(..., pattern=r"^#[0-9A-Fa-f]{6}$")
     title: str = Field(..., min_length=12, max_length=65)
     description: str = Field(..., min_length=30, max_length=1500)
-    tags: list[str] = Field(..., min_length=5, max_length=10)
-    pinned_comment: str = Field(..., min_length=10, max_length=180)
+    tags: list[str] = Field(..., min_length=5, max_length=15)
+    pinned_comment: str = Field(..., min_length=10, max_length=220)
     thumbnail_stat: str = Field(default="", max_length=18)
     thumbnail_hook: str = Field(default="", max_length=36)
     synthetic_media_disclosure: bool = False
@@ -293,7 +301,7 @@ class ShortBlueprint(BaseModel):
     @field_validator("title")
     @classmethod
     def check_title_clean(cls, v: str) -> str:
-        return v.strip().strip('"')
+        return _clean_youtube_title(v)
 
     @model_validator(mode="after")
     def validate_structure_and_length(self) -> "ShortBlueprint":
@@ -404,7 +412,7 @@ class LongFormBlueprint(BaseModel):
     @field_validator("title")
     @classmethod
     def check_longform_title(cls, v: str) -> str:
-        return v.strip().strip('"')
+        return _clean_youtube_title(v)
 
     @model_validator(mode="after")
     def validate_longform_structure(self) -> "LongFormBlueprint":

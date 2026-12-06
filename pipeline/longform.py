@@ -24,7 +24,7 @@ from .script_generator import (
     _generate_structured,
     _generate_winning_hook,
     _pick_weighted_guidance,
-    format_seo_description,
+    apply_packaging_upgrades,
     pick_preferred_hook_style,
     select_best_topic,
     shared_scene_quality_issues,
@@ -185,9 +185,9 @@ SPOKEN DOCUMENTARY VOICE & RETENTION PLAYBOOK (CRITICAL):
 - `hook_style`: one of "shock_metric", "contrarian_myth", "hidden_mechanism", "costly_mistake".
 - `sub_niche`: one of "us_business_money", "consumer_economics", "fintech_and_cards", "ai_business_models", "big_tech_money".
 - `accent_color`: hex like "#38BDF8", "#22C55E", "#F59E0B", "#A855F7", or "#F43F5E".
-- `title`: crisp 20-78 chars YouTube documentary title (avoid `#shorts`!).
-- `description`: 80-600 chars educational summary citing `{topic.source_name}` (NO `#shorts`).
-- `tags`: 6-12 relevant keywords; `pinned_comment`: sharp viewer debate question.
+- `title`: crisp 28-72 chars US Deep Dive curiosity title (front-load entity + stakes in first 45 chars; avoid `#shorts`, quotes, or flat news ticker phrasing).
+- `description`: 100-420 chars clean 1-2 sentence investigation summary (NO `#shorts`, NO inline `#hashtags` or `Source:` duplicates).
+- `tags`: 8-12 keyword phrases mixing exact entity names + conversational US search queries; `pinned_comment`: sharp 2-choice debate question <= 140 chars.
 - `thumbnail_stat`: 1 massive poster metric <= 8 chars (e.g. "$14T", "68%", "$0.00") grounded in the script.
 - `thumbnail_hook`: 2-4 high-CTR uppercase curiosity words <= 24 chars that NEVER repeat the full title (e.g. "NEVER LENDS $1", "PURE TOLLBOOTH", "HIDDEN 3% CUT").
 
@@ -315,8 +315,7 @@ def create_verified_longform_blueprint(
                 last_bp = bp
                 last_verdict = verdict
                 if verdict.approved:
-                    clean_desc = format_seo_description(bp, topic).replace("#shorts", "").replace("  ", " ").strip()
-                    bp = bp.model_copy(update={"description": clean_desc})
+                    bp = apply_packaging_upgrades(bp, topic, is_longform=True)
                     return topic, bp, verdict
                 feedback = verdict.reasons or ["Tighten narrative flow and factual precision."]
 

@@ -2214,3 +2214,59 @@ def test_ci_precheck_run_id_and_flags(tmp_path) -> None:
     assert "should_run=true" in text
     assert "run_id=deep-test-01" in text
 
+
+def test_packaging_upgrades_clean_seo_tags_titles_and_comments() -> None:
+    from pipeline.main import _demo_blueprint
+    from pipeline.script_generator import apply_packaging_upgrades
+
+    base_dict = _demo_blueprint().model_dump()
+    base_dict["title"] = "Why #1 Airlines Hide Baggage Fees #shorts"
+    bp = ShortBlueprint.model_validate(base_dict)
+    assert bp.title == "Why #1 Airlines Hide Baggage Fees"
+
+    dirty_bp = bp.model_copy(
+        update={
+            "title": "Why #1 Airlines Hide Baggage Fees #shorts",
+            "description": (
+                "Paying cash at checkout doesn't dodge swipe markups. "
+                "#shorts #fintech #cash US Business Case Bank "
+                "Source: US Business Case Bank (https://example.com/report)."
+            ),
+            "tags": ["Credit Card", "Hidden Fees", "shorts", "Credit Card", "Bank Rewards"],
+            "pinned_comment": "Fair rewards model or hidden cash tax? Drop your take below.",
+        }
+    )
+
+    topic = TopicCandidate(
+        slug="cash-markup-tax",
+        title="Why Cash Buyers Subsidize Card Rewards",
+        source_name="US Business Case Bank",
+        source_url="https://example.com/report",
+        summary="Retail prices include merchant swipe fees passed on to cash buyers.",
+        keywords=["merchant fees", "retail pricing"],
+    )
+    upgraded = apply_packaging_upgrades(dirty_bp, topic, is_longform=False)
+    assert upgraded.title == "Why #1 Airlines Hide Baggage Fees"
+
+    assert "American Markup" in upgraded.tags
+    assert "American Markup Shorts" in upgraded.tags
+    assert 6 <= len(upgraded.tags) <= 14
+    assert len(", ".join(upgraded.tags)) <= 470
+    assert "Drop your take" not in upgraded.pinned_comment
+    assert "subscribe" in upgraded.pinned_comment.lower()
+    assert len(upgraded.pinned_comment) <= 220
+
+    lines = upgraded.description.splitlines()
+    assert "#shorts" not in lines[0].lower()
+    assert "source:" not in lines[0].lower()
+    assert "https://www.youtube.com/@americanmarkup?sub_confirmation=1" in upgraded.description
+    assert "https://american-markup-site.pages.dev" in upgraded.description
+    assert upgraded.description.count("Source: US Business Case Bank") == 1
+    assert lines[-1].startswith("#Shorts ")
+    assert "#AmericanMarkup" in lines[-1]
+
+    lf_desc = apply_packaging_upgrades(bp, topic, is_longform=True).description
+    assert "#shorts" not in lf_desc.lower()
+    assert lf_desc.splitlines()[-1].startswith("#DeepDive ")
+
+

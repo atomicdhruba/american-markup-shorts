@@ -15,7 +15,22 @@ from google.genai.errors import APIError
 from pydantic import BaseModel, Field, ValidationError
 
 from .discovery import enrich_topic_context, format_topic_brief, is_similar_to_recent, score_us_money_appeal
-from .models import CriticVerdict, ShortBlueprint, TopicCandidate
+from .models import CriticVerdict, LongFormBlueprint, ShortBlueprint, TopicCandidate, _clean_youtube_title
+
+CHANNEL_SUBSCRIBE_URL = "https://www.youtube.com/@americanmarkup?sub_confirmation=1"
+NEWSROOM_SITE_URL = "https://american-markup-site.pages.dev"
+PINNED_SUBSCRIBE_SUFFIX = "👇 Vote above & subscribe for tomorrow's 3 PM ET breakdown."
+
+SUBNICHE_CLUSTER_TAGS: dict[str, tuple[str, ...]] = {
+    "us_business_money": ("us economy explained", "corporate pricing secrets", "how companies make money"),
+    "consumer_economics": ("hidden fees explained", "why prices are so high", "consumer economics"),
+    "fintech_and_cards": ("credit card fees", "fintech explained", "personal finance US"),
+    "ai_business_models": ("ai business model", "tech economics", "ai industry breakdown"),
+    "big_tech_money": ("big tech profits", "tech pricing tricks", "how big tech makes money"),
+    "ai_architecture": ("ai systems explained", "tech deep dive", "ai engineering"),
+    "internet_infrastructure": ("internet infrastructure", "cloud economics", "how tech works"),
+    "chip_hardware": ("semiconductor economics", "chip supply chain", "hardware costs"),
+}
 
 TModel = TypeVar("TModel", bound=BaseModel)
 _BACKUP_CLIENTS_CTX: contextvars.ContextVar[list[genai.Client]] = contextvars.ContextVar(
@@ -496,7 +511,10 @@ def _is_valid_hook_candidate(cand: HookCandidatePayload, *, max_words: int = 13)
     words = cand.narration.strip().split()
     if not (5 <= len(words) <= max_words):
         return False
-    if not (cand.title.strip() and cand.headline.strip() and cand.left_value.strip() and cand.right_value.strip()):
+    title = cand.title.strip()
+    if not (title and cand.headline.strip() and cand.left_value.strip() and cand.right_value.strip()):
+        return False
+    if "#" in title:
         return False
     return not any(re.search(pat, cand.narration, flags=re.IGNORECASE) for pat in STALE_OPENER_PATTERNS)
 
@@ -530,7 +548,10 @@ SOURCE TOPIC (use ONLY facts supported below — NEVER invent dollar numbers or 
 
 REQUIREMENTS FOR EACH OF THE 3 CANDIDATES:
 1. Distinct angle across the 3: use 3 different `hook_style` values from ["shock_metric", "contrarian_myth", "costly_mistake", "hidden_mechanism"].
-2. Co-designed Title + Thumbnail: `title` ({title_bounds}, NO quotes), `thumbnail_stat` (<=8 chars like "$14T", "72%", "$0.00"), and `thumbnail_hook` (2-4 uppercase words <=24 chars creating curiosity WITHOUT repeating `title`).
+2. High-CTR Co-designed Title + Thumbnail:
+   - `title` ({title_bounds}, NO quotes, NO #hashtags): front-load the brand/entity + dollar shock or curiosity paradox inside the FIRST 42 characters so mobile feeds don't cut off the punchline.
+   - Use sharp open curiosity gaps (e.g., *"Why Paying Cash Still Costs You 2%"*, *"The $12,000 Feature Tesla Can't Count Yet"*, *"Why Microsoft Charges $5,900 For One Laptop"*). NEVER output flat press-ticker statements like *"Company X Launches Y at $Z"*.
+   - `thumbnail_stat` (<=8 chars like "$14T", "72%", "$0.00") and `thumbnail_hook` (2-4 uppercase words <=24 chars creating visual mystery WITHOUT repeating `title`).
 {opener_rule}
 4. `kicker` <= 24 chars, `headline` <= 52 chars, `left_label`/`right_label` <= 20 chars, `left_value`/`right_value` <= 16 chars showing stark numeric/price contrast."""
     try:
@@ -565,7 +586,7 @@ REQUIREMENTS FOR EACH OF THE 3 CANDIDATES:
     )
     judge_prompt = (
         f"Score these {format_label} packaging & opening hook bundles for everyday US viewers.\n"
-        f"Pick the `winner_index` (0-based) most likely to earn {judge_goal}, where Thumbnail + Title + Spoken Opener escalate cleanly instead of repeating the same sentence, while staying strictly factual to the source.\n"
+        f"Pick the `winner_index` (0-based) most likely to earn {judge_goal}, where Title front-loads a strong curiosity paradox (preferring 'Why/How/The Hidden...' over flat press-release statements) and Thumbnail + Title + Spoken Opener escalate cleanly instead of repeating the same sentence, while staying strictly factual to the source.\n"
         f"Source: {topic.title} — {topic.summary}\n\nCandidates:\n{listing}\n\n"
         "Return strict JSON with keys: winner_index (int), retention_prediction (1-10), reason (str)."
     )
@@ -789,14 +810,14 @@ STORYTELLING & RETENTION ARCHITECTURE (CRITICAL):
    - Scene N (`loop_closer`) narration MUST end mid-clause ("...which is why", "...so every time you", "...until you realize") with NO trailing period or ellipsis, connecting grammatically straight into Scene 0's first word!
    - `loop_prompt` must be a sharp 2-4 word editorial cue (e.g. "FOLLOW THE MONEY ->" or "CHECK THE RECEIPT ->"), NEVER "Watch again".
 6. DEBATE-DRIVEN PINNED COMMENT:
-   - Write a short two-sided opinion prompt that sparks US viewer replies (e.g. "Smart loyalty engine or sneaky markup? Drop your take"), NEVER "Did you know...?".
+   - Write a short two-choice opinion question under 125 chars that sparks US viewer replies (e.g. "Smart pricing model or stealth markup?" or "Worth $5,900 for local AI or pure hype?"), NEVER "Did you know...?" or trailing "Drop your take below." filler.
 7. POLICY SAFE: Zero personal financial, investing, card-application, medical, or legal advice. Zero filler ("Hey guys", "Did you know", "In today's video").
 
 FIELD ENUM & LENGTH CONTRACT:
 - `hook_style`: one of "contrarian_myth", "shock_metric", "hidden_mechanism", "costly_mistake"
 - `sub_niche`: one of "us_business_money", "consumer_economics", "fintech_and_cards", "ai_business_models", "big_tech_money"
 - `accent_color`: hex string like "#38BDF8", "#22C55E", "#F59E0B", "#A855F7", or "#F43F5E"
-- `title`: 12-60 chars; `description`: 40-500 chars ending with `#shorts` + 3 hashtags and `{topic.source_name}`; `tags`: 5-8 items; `pinned_comment`: 10-160 chars.
+- `title`: 15-58 chars, front-loaded curiosity hook (NO #hashtags, NO quotes); `description`: 40-300 chars clean 1-2 sentence search summary WITHOUT inline #hashtags or duplicate Source links; `tags`: 8-12 keyword phrases mixing exact company/product entities + conversational US search queries ("why X costs so much", "hidden X fee"); `pinned_comment`: 10-125 chars debate question.
 - `thumbnail_stat`: 1 giant poster number/metric <= 8 chars (e.g. "$14T", "68%", "$1.50", "40ms") creating instant visual stop-power.
 - `thumbnail_hook`: 2-4 uppercase curiosity words <= 24 chars that complement WITHOUT repeating the full title (e.g. "NEVER LENDS $1", "HIDDEN FEE TRAP", "WHO REALLY PAYS?").
 - `scenes`: 7 to 9 scenes total. Each sets `scene_type`, `narration`, `sfx`, `broll_query` (tight macro/scene visual query with ZERO background clutter/signage):
@@ -935,17 +956,163 @@ def _apply_nvidia_cross_critic(
     return verdict
 
 
-def format_seo_description(blueprint: ShortBlueprint, topic: TopicCandidate) -> str:
-    """Wrap model summary into a clean structured YouTube Shorts SEO description."""
-    body = re.sub(r"\s+", " ", blueprint.description).strip()
-    if "#shorts" not in body.lower():
-        body = f"{body} #shorts"
+def _tag_to_hashtag(tag: str) -> str:
+    tokens = re.findall(r"[A-Za-z0-9]+", tag)
+    if not tokens:
+        return ""
+    joined = "".join(t[:1].upper() + t[1:] for t in tokens[:3])
+    return f"#{joined}" if 2 <= len(joined) <= 28 else ""
+
+
+def optimize_youtube_tags(
+    raw_tags: list[str],
+    *,
+    sub_niche: str,
+    topic: TopicCandidate | None = None,
+    is_longform: bool = False,
+) -> list[str]:
+    """Assemble 4-bucket brand/entity/search/category tags within YouTube's 500-char limit."""
+    brand_tags = [
+        "American Markup",
+        "American Markup Deep Dive" if is_longform else "American Markup Shorts",
+        "US business explained",
+    ]
+    niche_tags = list(SUBNICHE_CLUSTER_TAGS.get(sub_niche, SUBNICHE_CLUSTER_TAGS["consumer_economics"]))
+    topic_kw = list(topic.keywords) if topic and topic.keywords else []
+
+    candidates: list[str] = []
+    candidates.extend(brand_tags)
+    for t in raw_tags:
+        clean = re.sub(r"\s+", " ", t.replace("#", "")).strip()
+        if clean and clean.lower() not in {"shorts", "short", "youtube shorts"}:
+            candidates.append(clean)
+    candidates.extend(topic_kw)
+    candidates.extend(niche_tags)
+
+    out: list[str] = []
+    seen: set[str] = set()
+    total_chars = 0
+    for item in candidates:
+        clean = re.sub(r"\s+", " ", item.replace("#", "")).strip()[:48]
+        key = clean.lower()
+        if not clean or len(clean) < 2 or key in seen:
+            continue
+        added_chars = len(clean) + (2 if out else 0)
+        if len(out) >= 14 or (len(out) >= 6 and total_chars + added_chars > 470):
+            break
+        seen.add(key)
+        out.append(clean)
+        total_chars += added_chars
+    return out
+
+
+def format_pinned_comment(comment: str, *, max_chars: int = 220) -> str:
+    """Pair a concise two-choice viewer question with a subscribe prompt."""
+    clean = re.sub(r"\s+", " ", (comment or "")).strip()
+    clean = re.sub(r"\s*Drop your take(?: below)?[.!]*$", "", clean, flags=re.IGNORECASE).strip()
+    if not clean:
+        clean = "Smart business strategy or sneaky consumer markup?"
+    if clean[-1] not in {"?", "!", "."}:
+        clean = f"{clean}?"
+    if "subscribe" in clean.lower():
+        return clean[:max_chars]
+
+    combined = f"{clean}\n{PINNED_SUBSCRIBE_SUFFIX}"
+    if len(combined) <= max_chars:
+        return combined
+    short_suffix = "👇 Vote & subscribe for daily 3 PM ET breakdowns."
+    if len(clean) + 1 + len(short_suffix) <= max_chars:
+        return f"{clean}\n{short_suffix}"
+    return clean[:max_chars]
+
+
+def _clean_description_body(raw_desc: str, topic: TopicCandidate, title: str, *, max_chars: int) -> str:
+    body = re.sub(r"\s+", " ", raw_desc or "").strip()
+    body = re.sub(r"\bSource:\s*[^.\n]+(?:\([^\)]*\))?\.?", " ", body, flags=re.IGNORECASE)
+    body = re.sub(r"https?://\S+", " ", body)
+    body = re.sub(r"(?:^|\s)#[A-Za-z][A-Za-z0-9_]*", " ", body)
+    body = re.sub(r"\(\s*\)", " ", body)
+    if topic.source_name:
+        escaped_src = re.escape(topic.source_name.strip())
+        body = re.sub(rf"\b{escaped_src}\b\.?", " ", body, flags=re.IGNORECASE)
+    body = re.sub(r"\s+", " ", body).strip(" .-|,;()")
+    if title and body.lower().startswith(title.strip().lower()):
+        trimmed = body[len(title.strip()) :].strip(" .-|,:;")
+        if len(trimmed) >= 24:
+            body = trimmed
+    if len(body) < 24:
+        body = re.sub(r"\s+", " ", topic.summary or "").strip()
+    if len(body) > max_chars:
+        clipped = body[: max_chars - 1].rsplit(" ", 1)[0].rstrip(" ,;:-")
+        body = f"{clipped}…"
+    elif body and body[-1] not in {".", "!", "?", "…"}:
+        body = f"{body}."
+    return body
+
+
+def format_seo_description(
+    blueprint: ShortBlueprint | LongFormBlueprint,
+    topic: TopicCandidate,
+    *,
+    is_longform: bool = False,
+) -> str:
+    """Format a clean YouTube description with SEO summary, subscribe CTA, source link, and bottom hashtags."""
+    body = _clean_description_body(
+        blueprint.description,
+        topic,
+        blueprint.title,
+        max_chars=420 if is_longform else 260,
+    )
+
+    hashtags: list[str] = ["#DeepDive" if is_longform else "#Shorts"]
+    seen_ht = {h.lower() for h in hashtags}
+    for tag in blueprint.tags:
+        ht = _tag_to_hashtag(tag)
+        if not ht:
+            continue
+        low = ht.lower()
+        if low in seen_ht or low in {"#shorts", "#short", "#deepdive", "#americanmarkup", "#americanmarkupshorts", "#americanmarkupdeepdive"}:
+            continue
+        seen_ht.add(low)
+        hashtags.append(ht)
+        if len(hashtags) >= 3:
+            break
+    if "#americanmarkup" not in seen_ht:
+        hashtags.append("#AmericanMarkup")
+
     formatted = (
         f"{body}\n\n"
-        f"Source: {topic.source_name} ({topic.source_url})\n"
-        "Follow American Markup for daily 35-second breakdowns on US business, pricing & fintech."
+        f"🔔 New US money & tech math daily at 3 PM ET — Subscribe: {CHANNEL_SUBSCRIBE_URL}\n"
+        f"📊 Full dispatches & wire: {NEWSROOM_SITE_URL}\n"
+        f"Source: {topic.source_name} ({topic.source_url})\n\n"
+        f"{' '.join(hashtags)}"
     )
-    return formatted[:1450]
+    limit = 4200 if is_longform else 1450
+    return formatted[:limit]
+
+
+def apply_packaging_upgrades(
+    blueprint: ShortBlueprint | LongFormBlueprint,
+    topic: TopicCandidate,
+    *,
+    is_longform: bool = False,
+):
+    """Apply clean SEO description, 4-bucket tags, and subscriber-converting pinned comment."""
+    upgraded_tags = optimize_youtube_tags(
+        blueprint.tags,
+        sub_niche=blueprint.sub_niche,
+        topic=topic,
+        is_longform=is_longform,
+    )
+    temp_bp = blueprint.model_copy(update={"tags": upgraded_tags})
+    max_comment = 240 if is_longform else 220
+    return temp_bp.model_copy(
+        update={
+            "title": _clean_youtube_title(blueprint.title),
+            "description": format_seo_description(temp_bp, topic, is_longform=is_longform),
+            "pinned_comment": format_pinned_comment(blueprint.pinned_comment, max_chars=max_comment),
+        }
+    )
 
 
 def _draft_and_review_topic(
@@ -1002,7 +1169,7 @@ def _draft_and_review_topic(
         last_blueprint = blueprint
         last_verdict = verdict
         if verdict.approved:
-            blueprint.description = format_seo_description(blueprint, topic)
+            blueprint = apply_packaging_upgrades(blueprint, topic, is_longform=False)
             return blueprint, verdict, None
         feedback = verdict.reasons or ["Improve hook urgency and factual precision."]
 
