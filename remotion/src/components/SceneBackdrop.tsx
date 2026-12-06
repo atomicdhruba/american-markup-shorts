@@ -61,8 +61,8 @@ const BackdropLayer: React.FC<{
     <AbsoluteFill
       style={{
         filter: isLight
-          ? "grayscale(85%) brightness(1.08) contrast(0.95)"
-          : "brightness(0.76) contrast(1.18) saturate(1.16)",
+          ? "brightness(1.04) contrast(1.06) saturate(0.92)"
+          : "brightness(0.98) contrast(1.12) saturate(1.18)",
         transform: `scale(${zoom}) translateX(${mediaType === "image" ? panX : 0}px)`,
       }}
     >
@@ -140,14 +140,14 @@ export const SceneBackdrop: React.FC<Props> = ({
         style={{
           background:
             theme?.scrimGradient ??
-            "radial-gradient(circle at 50% 44%, transparent 32%, rgba(4,7,17,0.68) 100%), linear-gradient(180deg, rgba(4,7,17,0.66) 0%, rgba(4,7,17,0.14) 30%, rgba(4,7,17,0.28) 58%, rgba(4,7,17,0.88) 100%)",
+            "linear-gradient(180deg, rgba(4,7,17,0.22) 0%, transparent 25%, transparent 72%, rgba(4,7,17,0.42) 100%)",
         }}
       />
 
       {/* Accent atmospheric edge glow */}
       <AbsoluteFill
         style={{
-          background: `radial-gradient(circle at 50% 34%, ${theme?.glowPrimary ?? accentColor}24 0%, transparent 62%)`,
+          background: `radial-gradient(circle at 50% 34%, ${theme?.glowPrimary ?? accentColor}12 0%, transparent 62%)`,
         }}
       />
     </AbsoluteFill>

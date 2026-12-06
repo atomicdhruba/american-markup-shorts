@@ -169,6 +169,7 @@ export const ObsidianCard: React.FC<{
         background: bg,
         border,
         boxShadow,
+        backdropFilter: !isPrintLike ? "blur(12px)" : undefined,
         ...style,
       }}
     >
@@ -251,6 +252,59 @@ export const CornerReticles: React.FC<{
   );
 };
 
+export const HeadlinePlate: React.FC<{
+  readonly theme?: VisualTheme;
+  readonly style?: React.CSSProperties;
+  readonly children: React.ReactNode;
+}> = ({ theme, style, children }) => {
+  if (theme?.isLight) {
+    return (
+      <div
+        style={{
+          position: "relative",
+          display: "flex",
+          flexDirection: "column",
+          gap: 12,
+          padding: "20px 26px",
+          borderRadius: 14,
+          backgroundColor: "rgba(255, 253, 248, 0.94)",
+          border: theme.cardBorder,
+          boxShadow: `8px 8px 0px ${theme.accentHot}`,
+          ...style,
+        }}
+      >
+        {children}
+      </div>
+    );
+  }
+  return (
+    <div
+      style={{
+        position: "relative",
+        display: "flex",
+        flexDirection: "column",
+        gap: 12,
+        ...style,
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          inset: "-18px -26px",
+          background:
+            theme?.name === "cobalt_studio"
+              ? "radial-gradient(ellipse at 45% 50%, rgba(7, 14, 42, 0.62) 0%, transparent 74%)"
+              : "radial-gradient(ellipse at 45% 50%, rgba(4, 7, 17, 0.56) 0%, transparent 74%)",
+          pointerEvents: "none",
+        }}
+      />
+      <div style={{ position: "relative", display: "flex", flexDirection: "column", gap: 12 }}>
+        {children}
+      </div>
+    </div>
+  );
+};
+
 export const SceneTitleHeader: React.FC<{
   readonly title: string;
   readonly accentColor: string;
@@ -266,11 +320,9 @@ export const SceneTitleHeader: React.FC<{
   const eyeColor = theme ? (theme.isLight ? theme.accentHot : theme.accentPrimary) : accentColor;
 
   return (
-    <div
+    <HeadlinePlate
+      theme={theme}
       style={{
-        display: "flex",
-        flexDirection: "column",
-        gap: 10,
         opacity: interpolate(enter, [0, 1], [0.7, 1]),
         translate: `0px ${(1 - enter) * 14}px`,
       }}
@@ -301,6 +353,6 @@ export const SceneTitleHeader: React.FC<{
         {title}
       </h2>
       <KineticRule accentColor={accentColor} theme={theme} maxWidth={220} />
-    </div>
+    </HeadlinePlate>
   );
 };

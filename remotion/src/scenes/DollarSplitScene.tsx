@@ -3,6 +3,7 @@ import { AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoCon
 import {
   CONDENSED_FONT,
   DISPLAY_FONT,
+  HeadlinePlate,
   KineticRule,
   ObsidianCard,
   SCENE_PADDING,
@@ -70,7 +71,7 @@ export const DollarSplitScene: React.FC<Props> = ({ data, accentColor, theme }) 
       }}
     >
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 18 }}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 10, flex: 1 }}>
+        <HeadlinePlate theme={theme} style={{ flex: 1 }}>
           <h2
             style={{
               margin: 0,
@@ -84,7 +85,7 @@ export const DollarSplitScene: React.FC<Props> = ({ data, accentColor, theme }) 
             {title}
           </h2>
           <KineticRule accentColor={activeAccent} theme={theme} maxWidth={180} />
-        </div>
+        </HeadlinePlate>
 
         <div
           style={{
@@ -250,7 +251,18 @@ export const DollarSplitScene: React.FC<Props> = ({ data, accentColor, theme }) 
       </div>
 
       {footnote ? (
-        <span style={{ fontSize: 28, fontWeight: 700, color: theme?.textMuted ?? "#94A3B8" }}>
+        <span
+          style={{
+            alignSelf: "flex-start",
+            padding: "8px 16px",
+            borderRadius: 8,
+            backgroundColor: theme?.isLight ? "rgba(255, 253, 248, 0.94)" : "rgba(4, 7, 17, 0.76)",
+            border: theme?.isLight ? "2px solid #0B1220" : "1px solid rgba(255, 255, 255, 0.14)",
+            fontSize: 26,
+            fontWeight: 700,
+            color: theme?.isLight ? "#0B1220" : theme?.textMuted ?? "#CBD5E1",
+          }}
+        >
           {footnote}
         </span>
       ) : null}

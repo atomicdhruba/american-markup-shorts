@@ -4,6 +4,7 @@ import {
   CONDENSED_FONT,
   CornerReticles,
   DISPLAY_FONT,
+  HeadlinePlate,
   KineticRule,
   ObsidianCard,
   SCENE_PADDING,
@@ -69,7 +70,7 @@ export const HookSplitScene: React.FC<Props> = ({ data, accentColor, theme }) =>
     >
       <StampBadge text={kicker} accentColor={activeAccent} theme={theme} />
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <HeadlinePlate theme={theme}>
         <h1
           style={{
             margin: 0,
@@ -85,7 +86,7 @@ export const HookSplitScene: React.FC<Props> = ({ data, accentColor, theme }) =>
           {headline}
         </h1>
         <KineticRule accentColor={activeAccent} theme={theme} maxWidth={260} />
-      </div>
+      </HeadlinePlate>
 
       <div
         style={{

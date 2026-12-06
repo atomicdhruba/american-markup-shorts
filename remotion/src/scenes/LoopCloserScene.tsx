@@ -2,6 +2,7 @@ import React from "react";
 import { AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import {
   CONDENSED_FONT,
+  HeadlinePlate,
   KineticRule,
   ObsidianCard,
   SCENE_PADDING,
@@ -44,28 +45,30 @@ export const LoopCloserScene: React.FC<Props> = ({ data, accentColor, theme }) =
     >
       <StampBadge text={label} accentColor={activeAccent} theme={theme} />
 
-      <h2
-        style={{
-          margin: 0,
-          fontSize: 76,
-          lineHeight: 1.05,
-          fontWeight: 800,
-          color: theme?.textPrimary ?? "#FFFFFF",
-          textShadow: theme?.textShadow ?? "0 12px 34px rgba(0, 0, 0, 0.94)",
-          scale: String(
-            interpolate(pop, [0, 1], [0.92, 1], {
-              extrapolateLeft: "clamp",
-              extrapolateRight: "clamp",
-              easing: Easing.bezier(0.16, 1, 0.3, 1),
-            })
-          ),
-          transformOrigin: "left center",
-        }}
-      >
-        {headline}
-      </h2>
+      <HeadlinePlate theme={theme}>
+        <h2
+          style={{
+            margin: 0,
+            fontSize: 76,
+            lineHeight: 1.05,
+            fontWeight: 800,
+            color: theme?.textPrimary ?? "#FFFFFF",
+            textShadow: theme?.textShadow ?? "0 12px 34px rgba(0, 0, 0, 0.94)",
+            scale: String(
+              interpolate(pop, [0, 1], [0.92, 1], {
+                extrapolateLeft: "clamp",
+                extrapolateRight: "clamp",
+                easing: Easing.bezier(0.16, 1, 0.3, 1),
+              })
+            ),
+            transformOrigin: "left center",
+          }}
+        >
+          {headline}
+        </h2>
 
-      <KineticRule accentColor={activeAccent} theme={theme} maxWidth={360} />
+        <KineticRule accentColor={activeAccent} theme={theme} maxWidth={360} />
+      </HeadlinePlate>
 
       <ObsidianCard
         accentColor={activeAccent}

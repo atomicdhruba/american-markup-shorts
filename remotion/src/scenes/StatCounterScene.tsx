@@ -2,6 +2,7 @@ import React from "react";
 import { AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import {
   DISPLAY_FONT,
+  HeadlinePlate,
   ObsidianCard,
   SCENE_PADDING,
   StampBadge,
@@ -77,77 +78,90 @@ export const StatCounterScene: React.FC<Props> = ({ data, accentColor, theme }) 
           gap: 22,
         }}
       >
-        <svg
-          width="820"
-          height="240"
-          viewBox="0 0 820 240"
-          style={{
-            position: "absolute",
-            right: -30,
-            top: -28,
-            opacity: theme?.isLight ? 0.65 : 0.48,
-            pointerEvents: "none",
-          }}
-        >
-          <path
-            d="M 20 210 C 160 205, 250 170, 380 140 C 510 110, 620 65, 765 18"
-            fill="none"
-            stroke={theme?.isLight ? hotAccent : activeAccent}
-            strokeWidth="7"
-            strokeLinecap="round"
-            strokeDasharray={sparkLength}
-            strokeDashoffset={dashOffset}
-          />
-          {frame >= 22 ? (
-            <circle
-              cx="765"
-              cy="18"
-              r={12 * peakPop}
-              fill={theme?.isLight ? "#0B1220" : "#FFE14D"}
-              stroke={hotAccent}
-              strokeWidth="4"
-            />
-          ) : null}
-        </svg>
-
-        <div
-          style={{
-            fontFamily: DISPLAY_FONT,
-            fontSize: 184,
-            lineHeight: 0.92,
-            letterSpacing: "0.02em",
-            fontVariantNumeric: "tabular-nums",
-            color: theme?.textPrimary ?? "#FFFFFF",
-            textShadow: theme?.textShadow ?? `0 14px 40px rgba(0, 0, 0, 0.95)`,
-            scale: String(interpolate(cardSpring, [0, 1], [0.92, 1]) * settleGlow),
-            transformOrigin: "left center",
-          }}
-        >
-          <span style={{ color: activeAccent }}>{prefix}</span>
-          {currentVal}
-          <span style={{ color: hotAccent }}>{suffix}</span>
-        </div>
-
-        <div
-          style={{
-            position: "relative",
-            width: "100%",
-            height: 16,
-            borderRadius: 999,
-            backgroundColor: theme?.isLight
-              ? "rgba(11, 18, 32, 0.14)"
-              : "rgba(148, 163, 184, 0.22)",
-          }}
-        >
+        <HeadlinePlate theme={theme} style={{ width: "100%" }}>
           <div
             style={{
-              width: `${Math.max(4, progress * 100)}%`,
-              height: "100%",
-              background: `linear-gradient(90deg, ${activeAccent} 0%, ${hotAccent} 100%)`,
-              borderRadius: 999,
+              position: "relative",
+              width: "100%",
+              overflow: theme?.isLight ? "hidden" : "visible",
+              display: "flex",
+              flexDirection: "column",
+              gap: 18,
             }}
-          />
-        </div>
+          >
+            <svg
+              width="820"
+              height="240"
+              viewBox="0 0 820 240"
+              style={{
+                position: "absolute",
+                right: theme?.isLight ? -10 : -30,
+                top: theme?.isLight ? -6 : -28,
+                opacity: theme?.isLight ? 0.65 : 0.48,
+                pointerEvents: "none",
+              }}
+            >
+              <path
+                d="M 20 210 C 160 205, 250 170, 380 140 C 510 110, 620 65, 765 18"
+                fill="none"
+                stroke={theme?.isLight ? hotAccent : activeAccent}
+                strokeWidth="7"
+                strokeLinecap="round"
+                strokeDasharray={sparkLength}
+                strokeDashoffset={dashOffset}
+              />
+              {frame >= 22 ? (
+                <circle
+                  cx="765"
+                  cy="18"
+                  r={12 * peakPop}
+                  fill={theme?.isLight ? "#0B1220" : "#FFE14D"}
+                  stroke={hotAccent}
+                  strokeWidth="4"
+                />
+              ) : null}
+            </svg>
+
+            <div
+              style={{
+                fontFamily: DISPLAY_FONT,
+                fontSize: 184,
+                lineHeight: 0.92,
+                letterSpacing: "0.02em",
+                fontVariantNumeric: "tabular-nums",
+                color: theme?.textPrimary ?? "#FFFFFF",
+                textShadow: theme?.textShadow ?? `0 14px 40px rgba(0, 0, 0, 0.95)`,
+                scale: String(interpolate(cardSpring, [0, 1], [0.92, 1]) * settleGlow),
+                transformOrigin: "left center",
+              }}
+            >
+              <span style={{ color: activeAccent }}>{prefix}</span>
+              {currentVal}
+              <span style={{ color: hotAccent }}>{suffix}</span>
+            </div>
+
+            <div
+              style={{
+                position: "relative",
+                width: "100%",
+                height: 16,
+                borderRadius: 999,
+                backgroundColor: theme?.isLight
+                  ? "rgba(11, 18, 32, 0.14)"
+                  : "rgba(148, 163, 184, 0.22)",
+              }}
+            >
+              <div
+                style={{
+                  width: `${Math.max(4, progress * 100)}%`,
+                  height: "100%",
+                  background: `linear-gradient(90deg, ${activeAccent} 0%, ${hotAccent} 100%)`,
+                  borderRadius: 999,
+                }}
+              />
+            </div>
+          </div>
+        </HeadlinePlate>
 
         <ObsidianCard
           accentColor={activeAccent}
