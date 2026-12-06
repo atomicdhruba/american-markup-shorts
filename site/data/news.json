@@ -1,7 +1,23 @@
 {
   "brand": "The American Markup",
-  "updated_at": "2026-12-05T11:36:10Z",
+  "updated_at": "2026-12-06T15:14:01Z",
   "items": [
+    {
+      "slug": "microsoft-s-surface-laptop-ultra-is-a-luxurious-pc-with-a-clumsy-ai-story-e7b433",
+      "published_at": "2026-12-06",
+      "format": "short",
+      "category": "Big Tech",
+      "category_slug": "big-tech",
+      "headline": "Microsoft Surface Laptop Ultra Costs $5,900",
+      "dek": "Microsoft's new Surface Laptop Ultra scales up to $5,900 for max RAM, but its local AI push falls flat. We break down the hardware math behind Microsoft's premium lineup.",
+      "key_stat": "$5,900",
+      "takeaway": "Paying $5,900 For Half-Baked Local AI",
+      "source_name": "Fast Company",
+      "source_url": "https://www.fastcompany.com/91653446/microsofts-surface-laptop-ultra-is-a-luxurious-pc-with-a-clumsy-ai-story",
+      "youtube_video_id": "n_YBdyDoEP0",
+      "hook_style": "shock_metric",
+      "issue_no": "EX-12"
+    },
     {
       "slug": "evergreen-shrinkflation-hidden-price",
       "published_at": "2026-12-05",
