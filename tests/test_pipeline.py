@@ -2173,3 +2173,44 @@ def test_longform_shootout_and_nvidia_dynamic_max_tokens(monkeypatch) -> None:
     assert winner.thumbnail_hook == "ZERO RISK"
     assert "Verified Source Excerpt:" in seen_prompts[0]
     assert seen_max_tokens[0] >= 600
+
+
+def test_ci_precheck_run_id_and_flags(tmp_path) -> None:
+    from datetime import datetime, timezone
+    from scripts.ci_precheck import check_should_run, compute_run_id, main
+
+    dt = datetime(2026, 12, 6, 6, 17, tzinfo=timezone.utc)
+    assert compute_run_id(longform=False, now=dt) == "2026-12-06"
+    assert compute_run_id(longform=True, now=dt) == "deep-2026-12-06"
+    assert compute_run_id(longform=False, custom_run_id="custom-99", now=dt) == "custom-99"
+
+    should, reason = check_should_run("", "2026-12-06", dry_run=True)
+    assert should is True and "dry_run" in reason
+    should_f, reason_f = check_should_run("", "2026-12-06", force=True)
+    assert should_f is True and "force" in reason_f
+    should_no_db, _ = check_should_run("", "2026-12-06")
+    assert should_no_db is True
+
+    out_file = tmp_path / "github_output.txt"
+    import os
+    old_out = os.environ.get("GITHUB_OUTPUT")
+    old_db = os.environ.get("DATABASE_URL")
+    try:
+        os.environ["GITHUB_OUTPUT"] = str(out_file)
+        os.environ["DATABASE_URL"] = ""
+        rc = main(["--longform", "--run-id=deep-test-01", "--dry-run"])
+        assert rc == 0
+    finally:
+        if old_out is None:
+            os.environ.pop("GITHUB_OUTPUT", None)
+        else:
+            os.environ["GITHUB_OUTPUT"] = old_out
+        if old_db is None:
+            os.environ.pop("DATABASE_URL", None)
+        else:
+            os.environ["DATABASE_URL"] = old_db
+
+    text = out_file.read_text(encoding="utf-8")
+    assert "should_run=true" in text
+    assert "run_id=deep-test-01" in text
+
