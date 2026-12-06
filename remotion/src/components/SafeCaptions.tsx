@@ -2,11 +2,13 @@ import React, { useMemo } from "react";
 import { createTikTokStyleCaptions, type TikTokToken } from "@remotion/captions";
 import { Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import type { CaptionWord } from "../schema";
+import type { VisualTheme } from "../themes";
 
 type Props = {
   readonly captions: readonly CaptionWord[];
   readonly accentColor: string;
   readonly widescreen?: boolean;
+  readonly theme?: VisualTheme;
 };
 
 type CaptionChunk = {
@@ -52,7 +54,7 @@ function pickHighlightIndex(tokens: readonly TikTokToken[]): number {
   return bestIdx;
 }
 
-export const SafeCaptions: React.FC<Props> = ({ captions, widescreen = false }) => {
+export const SafeCaptions: React.FC<Props> = ({ captions, widescreen = false, theme }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const timeMs = (frame / fps) * 1000;
@@ -139,10 +141,19 @@ export const SafeCaptions: React.FC<Props> = ({ captions, widescreen = false }) 
           justifyContent: "center",
           alignItems: "center",
           gap: widescreen ? "6px 18px" : "8px 26px",
-          padding: widescreen ? "10px 26px" : "8px 12px",
-          borderRadius: widescreen ? 16 : 0,
-          backgroundColor: widescreen ? "rgba(6, 9, 19, 0.78)" : "transparent",
-          border: widescreen ? "1px solid rgba(148, 163, 184, 0.25)" : "none",
+          padding: widescreen ? "10px 26px" : theme?.isLight ? "10px 26px" : "8px 12px",
+          borderRadius: widescreen ? 16 : theme?.isLight ? 14 : 0,
+          backgroundColor: widescreen
+            ? "rgba(6, 9, 19, 0.84)"
+            : theme?.isLight
+              ? "rgba(11, 18, 32, 0.92)"
+              : "transparent",
+          border: widescreen
+            ? "1px solid rgba(148, 163, 184, 0.28)"
+            : theme?.isLight
+              ? "2px solid #0B1220"
+              : "none",
+          boxShadow: theme?.isLight && !widescreen ? "6px 6px 0px #DC2626" : "none",
           scale: String(chunkScale),
         }}
       >

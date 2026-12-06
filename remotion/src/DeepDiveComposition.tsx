@@ -15,6 +15,7 @@ import { SafeCaptions } from "./components/SafeCaptions";
 import { SceneBackdrop } from "./components/SceneBackdrop";
 import { computeMusicVolume, getBeatSfxFrames, SceneBody } from "./sceneHelpers";
 import type { ShortProps } from "./schema";
+import { resolveVisualTheme, type VisualTheme } from "./themes";
 
 const { fontFamily } = loadFont("normal", {
   weights: ["500", "700"],
@@ -25,7 +26,8 @@ const WidescreenTopBar: React.FC<{
   readonly accentColor: string;
   readonly seriesBadge: string;
   readonly chapterTitle?: string;
-}> = ({ accentColor, seriesBadge, chapterTitle }) => {
+  readonly theme: VisualTheme;
+}> = ({ accentColor, seriesBadge, chapterTitle, theme }) => {
   const frame = useCurrentFrame();
   const { durationInFrames } = useVideoConfig();
   const pct = interpolate(frame, [0, Math.max(1, durationInFrames - 1)], [0, 100], {
@@ -53,9 +55,9 @@ const WidescreenTopBar: React.FC<{
             alignItems: "center",
             gap: 10,
             padding: "8px 18px",
-            borderRadius: 999,
-            backgroundColor: "rgba(6, 9, 19, 0.88)",
-            border: `1px solid ${accentColor}66`,
+            borderRadius: theme.isLight ? 6 : 999,
+            backgroundColor: theme.badgeBg,
+            border: `1.5px solid ${theme.badgeBorder}`,
           }}
         >
           <span
@@ -63,10 +65,10 @@ const WidescreenTopBar: React.FC<{
               width: 10,
               height: 10,
               borderRadius: "50%",
-              backgroundColor: accentColor,
+              backgroundColor: theme.accentHot,
             }}
           />
-          <span style={{ fontSize: 18, fontWeight: 700, letterSpacing: "0.08em", color: "#F8FAFC" }}>
+          <span style={{ fontSize: 18, fontWeight: 700, letterSpacing: "0.08em", color: theme.badgeText }}>
             {seriesBadge}
           </span>
         </div>
@@ -75,13 +77,13 @@ const WidescreenTopBar: React.FC<{
           <div
             style={{
               padding: "8px 18px",
-              borderRadius: 999,
-              backgroundColor: "rgba(15, 23, 42, 0.88)",
-              border: "1px solid rgba(148, 163, 184, 0.3)",
+              borderRadius: theme.isLight ? 6 : 999,
+              backgroundColor: theme.badgeBg,
+              border: `1px solid ${theme.badgeBorder}`,
               fontSize: 17,
               fontWeight: 700,
               letterSpacing: "0.05em",
-              color: accentColor,
+              color: theme.isLight ? "#FFE14D" : theme.accentPrimary,
               textTransform: "uppercase",
             }}
           >
@@ -131,13 +133,19 @@ const WidescreenTopBar: React.FC<{
 
 export const DeepDiveComposition: React.FC<ShortProps> = (props) => {
   const frame = useCurrentFrame();
+  const theme = resolveVisualTheme({
+    runId: props.runId,
+    hookStyle: props.hookStyle,
+    visualTheme: props.visualTheme,
+    accentColor: props.accentColor,
+  });
   const activeScene =
     props.scenes.find((s) => frame >= s.startFrame && frame < s.startFrame + s.durationInFrames) ||
     props.scenes[0];
 
   return (
-    <AbsoluteFill style={{ fontFamily, backgroundColor: "#060913" }}>
-      <BackgroundGrid accentColor={props.accentColor} hookStyle={props.hookStyle} />
+    <AbsoluteFill style={{ fontFamily, backgroundColor: theme.bgBase }}>
+      <BackgroundGrid accentColor={theme.accentPrimary} hookStyle={props.hookStyle} theme={theme} />
 
       {props.musicFile ? (
         <Audio
@@ -202,9 +210,9 @@ export const DeepDiveComposition: React.FC<ShortProps> = (props) => {
                   height: 462,
                   borderRadius: 18,
                   overflow: "hidden",
-                  border: `2px solid ${props.accentColor}55`,
-                  boxShadow: "0 20px 50px rgba(0, 0, 0, 0.55)",
-                  backgroundColor: "rgba(6, 9, 19, 0.72)",
+                  border: theme.cardBorder,
+                  boxShadow: theme.cardShadow,
+                  backgroundColor: "#060913",
                   position: "relative",
                 }}
               >
@@ -213,7 +221,7 @@ export const DeepDiveComposition: React.FC<ShortProps> = (props) => {
                   mediaType={scene.mediaType}
                   mediaFileAlt={scene.mediaFileAlt}
                   mediaTypeAlt={scene.mediaTypeAlt}
-                  accentColor={props.accentColor}
+                  accentColor={theme.accentPrimary}
                   sceneIndex={idx}
                   durationInFrames={scene.durationInFrames}
                 />
@@ -225,7 +233,7 @@ export const DeepDiveComposition: React.FC<ShortProps> = (props) => {
                     padding: "6px 14px",
                     borderRadius: 999,
                     backgroundColor: "rgba(6, 9, 19, 0.85)",
-                    border: `1px solid ${props.accentColor}66`,
+                    border: `1px solid ${theme.accentPrimary}66`,
                     fontSize: 13,
                     fontWeight: 700,
                     letterSpacing: "0.08em",
@@ -240,18 +248,19 @@ export const DeepDiveComposition: React.FC<ShortProps> = (props) => {
               <div
                 style={{
                   padding: "20px 24px",
-                  borderRadius: 16,
-                  backgroundColor: "rgba(6, 9, 19, 0.84)",
-                  borderLeft: `5px solid ${props.accentColor}`,
-                  boxShadow: "0 14px 36px rgba(0, 0, 0, 0.45)",
+                  borderRadius: 14,
+                  background: theme.cardBg,
+                  border: theme.cardBorder,
+                  borderLeft: `6px solid ${theme.accentHot}`,
+                  boxShadow: theme.cardShadow,
                 }}
               >
                 <div
                   style={{
                     fontSize: 15,
-                    fontWeight: 700,
+                    fontWeight: 800,
                     letterSpacing: "0.09em",
-                    color: props.accentColor,
+                    color: theme.accentHot,
                     textTransform: "uppercase",
                     marginBottom: 6,
                   }}
@@ -262,8 +271,8 @@ export const DeepDiveComposition: React.FC<ShortProps> = (props) => {
                   style={{
                     fontSize: 22,
                     lineHeight: 1.32,
-                    fontWeight: 600,
-                    color: "#E2E8F0",
+                    fontWeight: 700,
+                    color: theme.cardText,
                   }}
                 >
                   {String(
@@ -297,18 +306,19 @@ export const DeepDiveComposition: React.FC<ShortProps> = (props) => {
                 opacity: enter,
               }}
             >
-              <SceneBody scene={scene} accentColor={props.accentColor} />
+              <SceneBody scene={scene} accentColor={theme.accentPrimary} theme={theme} />
             </div>
 
-            <SafeCaptions captions={scene.captions} accentColor={props.accentColor} widescreen />
+            <SafeCaptions captions={scene.captions} accentColor={theme.accentPrimary} widescreen theme={theme} />
           </Sequence>
         );
       })}
 
       <WidescreenTopBar
-        accentColor={props.accentColor}
+        accentColor={theme.accentPrimary}
         seriesBadge={props.seriesBadge}
         chapterTitle={activeScene?.chapterTitle}
+        theme={theme}
       />
     </AbsoluteFill>
   );

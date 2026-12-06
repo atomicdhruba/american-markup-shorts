@@ -6,6 +6,7 @@ import {
   SCENE_PADDING,
   SceneTitleHeader,
 } from "../components/MotionPrimitives";
+import type { VisualTheme } from "../themes";
 
 type BarItem = {
   label: string;
@@ -17,15 +18,21 @@ type BarItem = {
 type Props = {
   readonly data: Record<string, unknown>;
   readonly accentColor: string;
+  readonly theme?: VisualTheme;
 };
 
-export const BarChartScene: React.FC<Props> = ({ data, accentColor }) => {
+export const BarChartScene: React.FC<Props> = ({ data, accentColor, theme }) => {
   const frame = useCurrentFrame();
 
   const title = String(data.chart_title ?? "COMPARISON");
   const footnote = String(data.footnote ?? "");
   const rawBars = Array.isArray(data.bars) ? (data.bars as BarItem[]) : [];
   const maxVal = Math.max(1, ...rawBars.map((b) => Number(b.value) || 1));
+
+  const activeAccent = theme?.accentPrimary ?? accentColor;
+  const hotAccent = theme?.accentHot ?? "#FFE14D";
+  const isLightCard =
+    theme?.name === "editorial_paper" || theme?.name === "cobalt_studio";
 
   return (
     <AbsoluteFill
@@ -37,10 +44,16 @@ export const BarChartScene: React.FC<Props> = ({ data, accentColor }) => {
         gap: 24,
       }}
     >
-      <SceneTitleHeader title={title} accentColor={accentColor} eyebrow="DATA BREAKDOWN" />
+      <SceneTitleHeader
+        title={title}
+        accentColor={activeAccent}
+        theme={theme}
+        eyebrow="DATA BREAKDOWN"
+      />
 
       <ObsidianCard
-        accentColor={accentColor}
+        accentColor={activeAccent}
+        theme={theme}
         sheenDelay={18}
         style={{
           width: "100%",
@@ -50,13 +63,12 @@ export const BarChartScene: React.FC<Props> = ({ data, accentColor }) => {
           gap: 26,
         }}
       >
-        {/* Subtle vertical telemetry chart gridlines */}
         <svg
           width="100%"
           height="100%"
           viewBox="0 0 800 320"
           preserveAspectRatio="none"
-          style={{ position: "absolute", inset: 0, opacity: 0.14, pointerEvents: "none" }}
+          style={{ position: "absolute", inset: 0, opacity: isLightCard ? 0.18 : 0.14, pointerEvents: "none" }}
         >
           {[200, 400, 600].map((x) => (
             <line
@@ -65,7 +77,7 @@ export const BarChartScene: React.FC<Props> = ({ data, accentColor }) => {
               y1="0"
               x2={x}
               y2="320"
-              stroke="#E2E8F0"
+              stroke={isLightCard ? "#0B1220" : "#E2E8F0"}
               strokeWidth="1.5"
               strokeDasharray="6 6"
             />
@@ -89,7 +101,9 @@ export const BarChartScene: React.FC<Props> = ({ data, accentColor }) => {
                   style={{
                     fontSize: 34,
                     fontWeight: isWinner ? 800 : 600,
-                    color: isWinner ? "#FFFFFF" : "#CBD5E1",
+                    color: isWinner
+                      ? theme?.cardText ?? "#FFFFFF"
+                      : theme?.cardMutedText ?? "#CBD5E1",
                   }}
                 >
                   {bar.label}
@@ -100,7 +114,11 @@ export const BarChartScene: React.FC<Props> = ({ data, accentColor }) => {
                     fontSize: 40,
                     fontWeight: 800,
                     fontVariantNumeric: "tabular-nums",
-                    color: isWinner ? "#FFE14D" : "#94A3B8",
+                    color: isWinner
+                      ? isLightCard
+                        ? hotAccent
+                        : "#FFE14D"
+                      : theme?.cardMutedText ?? "#94A3B8",
                     letterSpacing: "0.02em",
                   }}
                 >
@@ -111,8 +129,10 @@ export const BarChartScene: React.FC<Props> = ({ data, accentColor }) => {
                 style={{
                   width: "100%",
                   height: 36,
-                  borderRadius: 12,
-                  backgroundColor: "rgba(148, 163, 184, 0.14)",
+                  borderRadius: isLightCard ? 8 : 12,
+                  backgroundColor: isLightCard
+                    ? "rgba(11, 18, 32, 0.1)"
+                    : "rgba(148, 163, 184, 0.14)",
                   overflow: "hidden",
                 }}
               >
@@ -120,12 +140,13 @@ export const BarChartScene: React.FC<Props> = ({ data, accentColor }) => {
                   style={{
                     width: `${widthPct}%`,
                     height: "100%",
-                    borderRadius: 12,
+                    borderRadius: isLightCard ? 8 : 12,
                     background: isWinner
-                      ? `linear-gradient(90deg, ${accentColor} 0%, #FFE14D 100%)`
-                      : "linear-gradient(90deg, #334155 0%, #64748B 100%)",
-                    boxShadow: isWinner ? `0 0 22px ${accentColor}77` : "none",
-                    borderRight: isWinner ? "4px solid #FFFFFF" : "none",
+                      ? `linear-gradient(90deg, ${activeAccent} 0%, ${hotAccent} 100%)`
+                      : isLightCard
+                        ? "#94A3B8"
+                        : "linear-gradient(90deg, #334155 0%, #64748B 100%)",
+                    borderRight: isWinner && !isLightCard ? "4px solid #FFFFFF" : "none",
                   }}
                 />
               </div>
@@ -138,12 +159,21 @@ export const BarChartScene: React.FC<Props> = ({ data, accentColor }) => {
         <div
           style={{
             padding: "12px 18px",
-            borderLeft: `4px solid ${accentColor}`,
-            backgroundColor: "rgba(6, 10, 22, 0.85)",
+            borderLeft: `5px solid ${hotAccent}`,
+            backgroundColor: theme?.cardBg ?? "rgba(6, 10, 22, 0.85)",
+            border: theme?.isLight ? "2px solid #0B1220" : undefined,
             borderRadius: "0 12px 12px 0",
           }}
         >
-          <span style={{ fontSize: 28, fontWeight: 600, color: "#CBD5E1" }}>{footnote}</span>
+          <span
+            style={{
+              fontSize: 28,
+              fontWeight: 700,
+              color: theme?.cardText ?? "#CBD5E1",
+            }}
+          >
+            {footnote}
+          </span>
         </div>
       ) : null}
     </AbsoluteFill>

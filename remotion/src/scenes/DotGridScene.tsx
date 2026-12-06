@@ -6,13 +6,15 @@ import {
   SCENE_PADDING,
   SceneTitleHeader,
 } from "../components/MotionPrimitives";
+import type { VisualTheme } from "../themes";
 
 type Props = {
   readonly data: Record<string, unknown>;
   readonly accentColor: string;
+  readonly theme?: VisualTheme;
 };
 
-export const DotGridScene: React.FC<Props> = ({ data, accentColor }) => {
+export const DotGridScene: React.FC<Props> = ({ data, accentColor, theme }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
@@ -43,6 +45,16 @@ export const DotGridScene: React.FC<Props> = ({ data, accentColor }) => {
 
   const cells = Array.from({ length: 100 }, (_, i) => i);
   const overflowCells = Array.from({ length: extra }, (_, i) => i);
+  const activeAccent = theme?.accentPrimary ?? accentColor;
+  const hotAccent = theme?.accentHot ?? "#FFE14D";
+  const isNoirOrCyber =
+    theme?.name === "cyber_terminal" || theme?.name === "financial_emerald";
+  const litDotColor = theme?.isLight ? "#DC2626" : activeAccent;
+  const unlitDotColor = isNoirOrCyber
+    ? "rgba(148, 163, 184, 0.22)"
+    : theme?.isLight
+      ? "rgba(11, 18, 32, 0.14)"
+      : "rgba(11, 18, 32, 0.16)";
 
   return (
     <AbsoluteFill
@@ -54,11 +66,12 @@ export const DotGridScene: React.FC<Props> = ({ data, accentColor }) => {
         gap: 18,
       }}
     >
-      <SceneTitleHeader title={title} accentColor={accentColor} eyebrow="SCALE MATRIX" />
+      <SceneTitleHeader title={title} accentColor={activeAccent} theme={theme} eyebrow="SCALE MATRIX" />
 
       <ObsidianCard
-        accentColor={accentColor}
-        highlight
+        accentColor={activeAccent}
+        theme={theme}
+        highlight={isNoirOrCyber}
         sheenDelay={16}
         style={{
           padding: "24px 26px",
@@ -75,18 +88,23 @@ export const DotGridScene: React.FC<Props> = ({ data, accentColor }) => {
               lineHeight: 0.94,
               letterSpacing: "0.02em",
               fontVariantNumeric: "tabular-nums",
-              color: "#FFE14D",
-              textShadow: `0 6px 24px ${accentColor}55`,
+              color: isNoirOrCyber ? "#FFE14D" : hotAccent,
             }}
           >
             {statHeadline}
           </span>
-          <span style={{ fontSize: 30, fontWeight: 700, color: "#E2E8F0", lineHeight: 1.2 }}>
+          <span
+            style={{
+              fontSize: 30,
+              fontWeight: 700,
+              color: isNoirOrCyber ? theme?.cardHighlightText ?? "#E2E8F0" : theme?.cardText ?? "#E2E8F0",
+              lineHeight: 1.2,
+            }}
+          >
             {statLabel}
           </span>
         </div>
 
-        {/* Staggered wave-pop 10x10 matrix */}
         <div
           style={{
             width: "100%",
@@ -116,8 +134,7 @@ export const DotGridScene: React.FC<Props> = ({ data, accentColor }) => {
                   width: "100%",
                   aspectRatio: "1",
                   borderRadius: "50%",
-                  backgroundColor: isLit ? accentColor : "rgba(148, 163, 184, 0.2)",
-                  boxShadow: isLit ? `0 0 14px ${accentColor}77` : "none",
+                  backgroundColor: isLit ? litDotColor : unlitDotColor,
                   transform: `scale(${popScale})`,
                 }}
               />
@@ -140,7 +157,6 @@ export const DotGridScene: React.FC<Props> = ({ data, accentColor }) => {
                     height: 24,
                     borderRadius: "50%",
                     backgroundColor: isOverflowLit ? "#FF2A4B" : "rgba(255, 42, 75, 0.2)",
-                    boxShadow: isOverflowLit ? "0 0 14px rgba(255, 42, 75, 0.8)" : "none",
                   }}
                 />
               );
@@ -153,14 +169,22 @@ export const DotGridScene: React.FC<Props> = ({ data, accentColor }) => {
         <div
           style={{
             padding: "16px 22px",
-            borderRadius: 16,
-            backgroundColor: "rgba(7, 11, 24, 0.92)",
-            borderLeft: `5px solid ${accentColor}`,
+            borderRadius: 14,
+            backgroundColor: theme?.isLight ? "#0B1220" : theme?.cardBg ?? "rgba(7, 11, 24, 0.92)",
+            borderLeft: `5px solid ${hotAccent}`,
             opacity: frame >= 20 ? subReveal : 0,
             translate: `0px ${(1 - subReveal) * 14}px`,
           }}
         >
-          <span style={{ fontSize: 29, fontWeight: 600, color: "#CBD5E1" }}>{subtext}</span>
+          <span
+            style={{
+              fontSize: 29,
+              fontWeight: 700,
+              color: theme?.isLight ? "#FFFFFF" : theme?.cardText ?? "#CBD5E1",
+            }}
+          >
+            {subtext}
+          </span>
         </div>
       ) : null}
     </AbsoluteFill>

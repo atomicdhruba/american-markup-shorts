@@ -1,13 +1,15 @@
 import React from "react";
 import { AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import { CONDENSED_FONT, CornerReticles, SCENE_PADDING } from "../components/MotionPrimitives";
+import type { VisualTheme } from "../themes";
 
 type Props = {
   readonly data: Record<string, unknown>;
   readonly accentColor: string;
+  readonly theme?: VisualTheme;
 };
 
-export const CalloutCardScene: React.FC<Props> = ({ data, accentColor }) => {
+export const CalloutCardScene: React.FC<Props> = ({ data, accentColor, theme }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
@@ -31,6 +33,10 @@ export const CalloutCardScene: React.FC<Props> = ({ data, accentColor }) => {
     extrapolateRight: "clamp",
   });
 
+  const paperBg = theme?.paperBg ?? "#FAF8F2";
+  const paperInk = theme?.paperText ?? "#0F172A";
+  const paperBorder = theme?.paperBorder ?? accentColor;
+
   return (
     <AbsoluteFill
       style={{
@@ -45,23 +51,25 @@ export const CalloutCardScene: React.FC<Props> = ({ data, accentColor }) => {
         style={{
           position: "relative",
           padding: "42px 38px",
-          borderRadius: 24,
-          backgroundColor: "#FAF8F2",
-          border: `3px solid ${accentColor}`,
-          boxShadow: `0 30px 75px rgba(0, 0, 0, 0.78), 0 0 36px ${accentColor}2A`,
+          borderRadius: theme?.isLight ? 14 : 24,
+          backgroundColor: paperBg,
+          border: `3px solid ${paperBorder}`,
+          boxShadow: theme?.isLight
+            ? "10px 10px 0px #0B1220"
+            : `0 30px 75px rgba(0, 0, 0, 0.78), 0 0 36px ${accentColor}2A`,
           display: "flex",
           flexDirection: "column",
           gap: 22,
           transform: `rotate(-0.8deg) scale(${interpolate(cardSpring, [0, 1], [0.92, 1])})`,
         }}
       >
-        <CornerReticles accentColor="#E11D48" inset={12} />
+        <CornerReticles accentColor="#DC2626" inset={12} />
 
         <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
           <span
             style={{
               padding: "8px 18px",
-              borderRadius: 8,
+              borderRadius: 6,
               backgroundColor: "#0F172A",
               color: "#FFE14D",
               fontFamily: CONDENSED_FONT,
@@ -72,7 +80,7 @@ export const CalloutCardScene: React.FC<Props> = ({ data, accentColor }) => {
           >
             {badge.toUpperCase()}
           </span>
-          <div style={{ flex: 1, height: 3, backgroundColor: "#E2E8F0", borderRadius: 99 }} />
+          <div style={{ flex: 1, height: 3, backgroundColor: "#CBD5E1", borderRadius: 99 }} />
         </div>
 
         <h2
@@ -81,32 +89,24 @@ export const CalloutCardScene: React.FC<Props> = ({ data, accentColor }) => {
             fontSize: 58,
             lineHeight: 1.08,
             fontWeight: 800,
-            color: "#0F172A",
+            color: paperInk,
           }}
         >
           {headline}
         </h2>
 
-        {/* Animated marker highlighter streak */}
         <div style={{ position: "relative", alignSelf: "flex-start", padding: "10px 18px" }}>
           <div
             style={{
               position: "absolute",
               inset: 0,
               width: `${sweepPct}%`,
-              borderRadius: 10,
+              borderRadius: 8,
               background: "linear-gradient(90deg, #FEF08A 0%, #FDE047 100%)",
-              borderLeft: "7px solid #FF2A4B",
+              borderLeft: "7px solid #DC2626",
             }}
           />
-          <span
-            style={{
-              position: "relative",
-              fontSize: 42,
-              fontWeight: 800,
-              color: "#0F172A",
-            }}
-          >
+          <span style={{ position: "relative", fontSize: 42, fontWeight: 800, color: paperInk }}>
             {highlightPhrase}
           </span>
         </div>
@@ -117,7 +117,7 @@ export const CalloutCardScene: React.FC<Props> = ({ data, accentColor }) => {
             fontSize: 34,
             lineHeight: 1.3,
             fontWeight: 600,
-            color: "#334155",
+            color: theme?.paperMutedText ?? "#334155",
             opacity: subReveal,
             translate: `0px ${(1 - subReveal) * 10}px`,
           }}

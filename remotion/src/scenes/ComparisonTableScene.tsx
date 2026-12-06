@@ -1,6 +1,7 @@
 import React from "react";
 import { AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import { CONDENSED_FONT, SCENE_PADDING } from "../components/MotionPrimitives";
+import type { VisualTheme } from "../themes";
 
 type RowItem = {
   feature: string;
@@ -12,15 +13,11 @@ type RowItem = {
 type Props = {
   readonly data: Record<string, unknown>;
   readonly accentColor: string;
+  readonly theme?: VisualTheme;
 };
 
 const CheckBadge: React.FC<{ readonly color: string; readonly pop: number }> = ({ color, pop }) => (
-  <svg
-    width="22"
-    height="22"
-    viewBox="0 0 22 22"
-    style={{ transform: `scale(${pop})`, flexShrink: 0 }}
-  >
+  <svg width="22" height="22" viewBox="0 0 22 22" style={{ transform: `scale(${pop})`, flexShrink: 0 }}>
     <circle cx="11" cy="11" r="10" fill={color} />
     <path
       d="M 6.5 11.2 L 9.6 14.3 L 15.8 7.8"
@@ -33,7 +30,7 @@ const CheckBadge: React.FC<{ readonly color: string; readonly pop: number }> = (
   </svg>
 );
 
-export const ComparisonTableScene: React.FC<Props> = ({ data, accentColor }) => {
+export const ComparisonTableScene: React.FC<Props> = ({ data, accentColor, theme }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
@@ -48,6 +45,10 @@ export const ComparisonTableScene: React.FC<Props> = ({ data, accentColor }) => 
     config: { damping: 16, stiffness: 185 },
   });
 
+  const paperBg = theme?.paperBg ?? "#FAF8F2";
+  const paperInk = theme?.paperText ?? "#0F172A";
+  const paperBorder = theme?.paperBorder ?? accentColor;
+
   return (
     <AbsoluteFill
       style={{
@@ -61,11 +62,13 @@ export const ComparisonTableScene: React.FC<Props> = ({ data, accentColor }) => 
       <div
         style={{
           width: "100%",
-          borderRadius: 24,
-          backgroundColor: "#FAF8F2",
-          color: "#0F172A",
-          border: `3px solid ${accentColor}`,
-          boxShadow: `0 30px 75px rgba(0, 0, 0, 0.78), 0 0 32px ${accentColor}2A`,
+          borderRadius: theme?.isLight ? 14 : 24,
+          backgroundColor: paperBg,
+          color: paperInk,
+          border: `3px solid ${paperBorder}`,
+          boxShadow: theme?.isLight
+            ? "10px 10px 0px #0B1220"
+            : `0 30px 75px rgba(0, 0, 0, 0.78), 0 0 32px ${accentColor}2A`,
           overflow: "hidden",
           transform: `scale(${interpolate(cardReveal, [0, 1], [0.94, 1])})`,
         }}
@@ -96,8 +99,8 @@ export const ComparisonTableScene: React.FC<Props> = ({ data, accentColor }) => 
             style={{
               padding: "5px 12px",
               borderRadius: 999,
-              backgroundColor: accentColor,
-              color: "#040711",
+              backgroundColor: theme?.accentHot ?? accentColor,
+              color: theme?.isLight ? "#FFFFFF" : "#040711",
               fontSize: 16,
               fontWeight: 800,
               letterSpacing: "0.08em",
@@ -119,24 +122,10 @@ export const ComparisonTableScene: React.FC<Props> = ({ data, accentColor }) => 
           <span style={{ fontSize: 22, fontWeight: 800, color: "#475569", letterSpacing: "0.08em" }}>
             METRIC
           </span>
-          <span
-            style={{
-              fontSize: 26,
-              fontWeight: 800,
-              color: "#334155",
-              textAlign: "center",
-            }}
-          >
+          <span style={{ fontSize: 26, fontWeight: 800, color: "#334155", textAlign: "center" }}>
             {leftHeader}
           </span>
-          <span
-            style={{
-              fontSize: 26,
-              fontWeight: 800,
-              color: "#0F172A",
-              textAlign: "center",
-            }}
-          >
+          <span style={{ fontSize: 26, fontWeight: 800, color: paperInk, textAlign: "center" }}>
             {rightHeader}
           </span>
         </div>
@@ -162,23 +151,14 @@ export const ComparisonTableScene: React.FC<Props> = ({ data, accentColor }) => 
                 gridTemplateColumns: "1.1fr 0.9fr 0.9fr",
                 alignItems: "center",
                 padding: "18px 26px",
-                backgroundColor: idx % 2 === 1 ? "#F1F5F9" : "#FAF8F2",
+                backgroundColor: idx % 2 === 1 ? "#F1F5F9" : paperBg,
                 borderBottom: idx < rawRows.length - 1 ? "1px solid #CBD5E1" : "none",
                 opacity: reveal,
                 translate: `0px ${(1 - reveal) * 14}px`,
               }}
             >
-              <span style={{ fontSize: 28, fontWeight: 700, color: "#0F172A" }}>
-                {row.feature}
-              </span>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 8,
-                }}
-              >
+              <span style={{ fontSize: 28, fontWeight: 700, color: paperInk }}>{row.feature}</span>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
                 {row.winner === "left" ? <CheckBadge color="#059669" pop={checkPop} /> : null}
                 <span
                   style={{
@@ -190,14 +170,7 @@ export const ComparisonTableScene: React.FC<Props> = ({ data, accentColor }) => 
                   {row.left_value}
                 </span>
               </div>
-              <div
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 8,
-                }}
-              >
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}>
                 {row.winner === "right" ? <CheckBadge color="#E11D48" pop={checkPop} /> : null}
                 <span
                   style={{

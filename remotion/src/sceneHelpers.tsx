@@ -12,36 +12,38 @@ import { ReceiptBreakdownScene } from "./scenes/ReceiptBreakdownScene";
 import { StatCounterScene } from "./scenes/StatCounterScene";
 import { TimelineStackScene } from "./scenes/TimelineStackScene";
 import type { RenderedScene } from "./schema";
+import type { VisualTheme } from "./themes";
 
 export const SceneBody: React.FC<{
   readonly scene: RenderedScene;
   readonly accentColor: string;
-}> = ({ scene, accentColor }) => {
+  readonly theme?: VisualTheme;
+}> = ({ scene, accentColor, theme }) => {
   switch (scene.scene_type) {
     case "hook_split":
-      return <HookSplitScene data={scene.data} accentColor={accentColor} />;
+      return <HookSplitScene data={scene.data} accentColor={accentColor} theme={theme} />;
     case "stat_counter":
-      return <StatCounterScene data={scene.data} accentColor={accentColor} />;
+      return <StatCounterScene data={scene.data} accentColor={accentColor} theme={theme} />;
     case "bar_chart":
-      return <BarChartScene data={scene.data} accentColor={accentColor} />;
+      return <BarChartScene data={scene.data} accentColor={accentColor} theme={theme} />;
     case "flow_diagram":
-      return <FlowDiagramScene data={scene.data} accentColor={accentColor} />;
+      return <FlowDiagramScene data={scene.data} accentColor={accentColor} theme={theme} />;
     case "callout_card":
-      return <CalloutCardScene data={scene.data} accentColor={accentColor} />;
+      return <CalloutCardScene data={scene.data} accentColor={accentColor} theme={theme} />;
     case "loop_closer":
-      return <LoopCloserScene data={scene.data} accentColor={accentColor} />;
+      return <LoopCloserScene data={scene.data} accentColor={accentColor} theme={theme} />;
     case "comparison_table":
-      return <ComparisonTableScene data={scene.data} accentColor={accentColor} />;
+      return <ComparisonTableScene data={scene.data} accentColor={accentColor} theme={theme} />;
     case "timeline_stack":
-      return <TimelineStackScene data={scene.data} accentColor={accentColor} />;
+      return <TimelineStackScene data={scene.data} accentColor={accentColor} theme={theme} />;
     case "quote_highlight":
-      return <QuoteHighlightScene data={scene.data} accentColor={accentColor} />;
+      return <QuoteHighlightScene data={scene.data} accentColor={accentColor} theme={theme} />;
     case "receipt_breakdown":
-      return <ReceiptBreakdownScene data={scene.data} accentColor={accentColor} />;
+      return <ReceiptBreakdownScene data={scene.data} accentColor={accentColor} theme={theme} />;
     case "dollar_split":
-      return <DollarSplitScene data={scene.data} accentColor={accentColor} />;
+      return <DollarSplitScene data={scene.data} accentColor={accentColor} theme={theme} />;
     case "dot_grid":
-      return <DotGridScene data={scene.data} accentColor={accentColor} />;
+      return <DotGridScene data={scene.data} accentColor={accentColor} theme={theme} />;
     default:
       return null;
   }

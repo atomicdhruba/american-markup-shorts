@@ -7,13 +7,15 @@ import {
   SCENE_PADDING,
   StampBadge,
 } from "../components/MotionPrimitives";
+import type { VisualTheme } from "../themes";
 
 type Props = {
   readonly data: Record<string, unknown>;
   readonly accentColor: string;
+  readonly theme?: VisualTheme;
 };
 
-export const LoopCloserScene: React.FC<Props> = ({ data, accentColor }) => {
+export const LoopCloserScene: React.FC<Props> = ({ data, accentColor, theme }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
@@ -28,6 +30,7 @@ export const LoopCloserScene: React.FC<Props> = ({ data, accentColor }) => {
   });
   const pulseX = interpolate(Math.sin((frame / fps) * Math.PI * 2.5), [-1, 1], [0, 12]);
   const cleanPrompt = loopPrompt.replace(/\s*->\s*$/, "").toUpperCase();
+  const activeAccent = theme?.accentPrimary ?? accentColor;
 
   return (
     <AbsoluteFill
@@ -39,7 +42,7 @@ export const LoopCloserScene: React.FC<Props> = ({ data, accentColor }) => {
         gap: 26,
       }}
     >
-      <StampBadge text={label} accentColor={accentColor} />
+      <StampBadge text={label} accentColor={activeAccent} theme={theme} />
 
       <h2
         style={{
@@ -47,8 +50,8 @@ export const LoopCloserScene: React.FC<Props> = ({ data, accentColor }) => {
           fontSize: 76,
           lineHeight: 1.05,
           fontWeight: 800,
-          color: "#FFFFFF",
-          textShadow: "0 12px 34px rgba(0, 0, 0, 0.94)",
+          color: theme?.textPrimary ?? "#FFFFFF",
+          textShadow: theme?.textShadow ?? "0 12px 34px rgba(0, 0, 0, 0.94)",
           scale: String(
             interpolate(pop, [0, 1], [0.92, 1], {
               extrapolateLeft: "clamp",
@@ -62,10 +65,11 @@ export const LoopCloserScene: React.FC<Props> = ({ data, accentColor }) => {
         {headline}
       </h2>
 
-      <KineticRule accentColor={accentColor} maxWidth={360} />
+      <KineticRule accentColor={activeAccent} theme={theme} maxWidth={360} />
 
       <ObsidianCard
-        accentColor={accentColor}
+        accentColor={activeAccent}
+        theme={theme}
         highlight
         sheenDelay={10}
         style={{
@@ -74,7 +78,7 @@ export const LoopCloserScene: React.FC<Props> = ({ data, accentColor }) => {
           alignItems: "center",
           gap: 16,
           padding: "16px 28px",
-          borderRadius: 999,
+          borderRadius: theme?.isLight ? 10 : 999,
           translate: `${pulseX}px 0px`,
         }}
       >
@@ -84,13 +88,15 @@ export const LoopCloserScene: React.FC<Props> = ({ data, accentColor }) => {
             fontSize: 32,
             fontWeight: 800,
             letterSpacing: "0.08em",
-            color: "#FFE14D",
+            color:
+              theme?.name === "investigative_noir"
+                ? "#DC2626"
+                : "#FFE14D",
           }}
         >
           {cleanPrompt}
         </span>
 
-        {/* Staggered cascading kinetic chevron cluster */}
         <span style={{ display: "inline-flex", gap: 4 }}>
           {[0, 1, 2].map((i) => {
             const op = interpolate(
@@ -105,7 +111,7 @@ export const LoopCloserScene: React.FC<Props> = ({ data, accentColor }) => {
                   fontFamily: CONDENSED_FONT,
                   fontSize: 34,
                   fontWeight: 800,
-                  color: accentColor,
+                  color: theme?.name === "investigative_noir" ? "#DC2626" : activeAccent,
                   opacity: op,
                   lineHeight: 1,
                 }}

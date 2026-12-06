@@ -48,6 +48,7 @@ export const ShortPropsSchema = z.object({
   totalDurationInFrames: z.number().int().positive(),
   accentColor: z.string(),
   hookStyle: z.string().optional(),
+  visualTheme: z.string().optional(),
   seriesBadge: z.string(),
   musicFile: z.string(),
   scenes: z.array(RenderedSceneSchema).min(1),

@@ -9,13 +9,15 @@ import {
   SCENE_PADDING,
   StampBadge,
 } from "../components/MotionPrimitives";
+import type { VisualTheme } from "../themes";
 
 type Props = {
   readonly data: Record<string, unknown>;
   readonly accentColor: string;
+  readonly theme?: VisualTheme;
 };
 
-export const HookSplitScene: React.FC<Props> = ({ data, accentColor }) => {
+export const HookSplitScene: React.FC<Props> = ({ data, accentColor, theme }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
@@ -26,13 +28,11 @@ export const HookSplitScene: React.FC<Props> = ({ data, accentColor }) => {
   const rightLabel = String(data.right_label ?? "After");
   const rightValue = String(data.right_value ?? "Fast");
 
-  // Keep Frame 0 tack-sharp as scroll-stopper thumbnail
   const headlineScale = interpolate(frame, [0, 12], [0.95, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
     easing: Easing.bezier(0.16, 1, 0.3, 1),
   });
-
   const leftSlide = spring({
     frame,
     fps,
@@ -52,6 +52,11 @@ export const HookSplitScene: React.FC<Props> = ({ data, accentColor }) => {
     frame >= 24 ? 1 + 0.024 * Math.sin(((frame - 24) / fps) * Math.PI * 1.5) : 1;
   const ringDeg = frame * 1.6;
 
+  const activeAccent = theme?.accentPrimary ?? accentColor;
+  const hotAccent = theme?.accentHot ?? "#FFE14D";
+  const rightValColor =
+    theme?.name === "investigative_noir" ? "#DC2626" : hotAccent;
+
   return (
     <AbsoluteFill
       style={{
@@ -62,7 +67,7 @@ export const HookSplitScene: React.FC<Props> = ({ data, accentColor }) => {
         gap: 28,
       }}
     >
-      <StampBadge text={kicker} accentColor={accentColor} />
+      <StampBadge text={kicker} accentColor={activeAccent} theme={theme} />
 
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         <h1
@@ -71,15 +76,15 @@ export const HookSplitScene: React.FC<Props> = ({ data, accentColor }) => {
             fontSize: 80,
             lineHeight: 1.02,
             fontWeight: 800,
-            color: "#FFFFFF",
-            textShadow: "0 10px 32px rgba(0, 0, 0, 0.92)",
+            color: theme?.textPrimary ?? "#FFFFFF",
+            textShadow: theme?.textShadow ?? "0 10px 32px rgba(0, 0, 0, 0.92)",
             scale: String(headlineScale),
             transformOrigin: "left center",
           }}
         >
           {headline}
         </h1>
-        <KineticRule accentColor={accentColor} maxWidth={260} />
+        <KineticRule accentColor={activeAccent} theme={theme} maxWidth={260} />
       </div>
 
       <div
@@ -92,7 +97,8 @@ export const HookSplitScene: React.FC<Props> = ({ data, accentColor }) => {
         }}
       >
         <ObsidianCard
-          accentColor={accentColor}
+          accentColor={activeAccent}
+          theme={theme}
           sheenDelay={45}
           style={{
             padding: "28px 24px",
@@ -109,7 +115,7 @@ export const HookSplitScene: React.FC<Props> = ({ data, accentColor }) => {
               fontSize: 24,
               fontWeight: 700,
               letterSpacing: "0.08em",
-              color: "#94A3B8",
+              color: theme?.cardMutedText ?? "#94A3B8",
             }}
           >
             {leftLabel.toUpperCase()}
@@ -120,7 +126,7 @@ export const HookSplitScene: React.FC<Props> = ({ data, accentColor }) => {
               fontSize: 64,
               lineHeight: 1.04,
               letterSpacing: "0.02em",
-              color: "#F1F5F9",
+              color: theme?.cardText ?? "#F1F5F9",
             }}
           >
             {leftValue}
@@ -128,7 +134,8 @@ export const HookSplitScene: React.FC<Props> = ({ data, accentColor }) => {
         </ObsidianCard>
 
         <ObsidianCard
-          accentColor={accentColor}
+          accentColor={activeAccent}
+          theme={theme}
           highlight
           sheenDelay={14}
           style={{
@@ -141,14 +148,19 @@ export const HookSplitScene: React.FC<Props> = ({ data, accentColor }) => {
             scale: String(winnerPulse),
           }}
         >
-          <CornerReticles accentColor={accentColor} inset={10} />
+          {!theme?.isLight ? <CornerReticles accentColor={activeAccent} inset={10} /> : null}
           <span
             style={{
               fontFamily: CONDENSED_FONT,
               fontSize: 24,
               fontWeight: 800,
               letterSpacing: "0.08em",
-              color: accentColor,
+              color:
+                theme?.name === "investigative_noir"
+                  ? "#DC2626"
+                  : theme?.isLight
+                    ? "#93C5FD"
+                    : activeAccent,
             }}
           >
             {rightLabel.toUpperCase()}
@@ -159,15 +171,13 @@ export const HookSplitScene: React.FC<Props> = ({ data, accentColor }) => {
               fontSize: 64,
               lineHeight: 1.04,
               letterSpacing: "0.02em",
-              color: "#FFE14D",
-              textShadow: `0 6px 24px ${accentColor}44`,
+              color: theme?.name === "editorial_paper" ? "#FFE14D" : rightValColor,
             }}
           >
             {rightValue}
           </span>
         </ObsidianCard>
 
-        {/* Center rotating orbital ring + VS tension core */}
         <div
           style={{
             position: "absolute",
@@ -193,7 +203,7 @@ export const HookSplitScene: React.FC<Props> = ({ data, accentColor }) => {
               cy="36"
               r="32"
               fill="none"
-              stroke={accentColor}
+              stroke={theme?.isLight ? "#0B1220" : activeAccent}
               strokeWidth="2.5"
               strokeDasharray="10 7"
             />
@@ -204,8 +214,8 @@ export const HookSplitScene: React.FC<Props> = ({ data, accentColor }) => {
               height: 52,
               borderRadius: "50%",
               background: "linear-gradient(135deg, #FF2A4B 0%, #BE123C 100%)",
-              border: "2.5px solid #FFE14D",
-              boxShadow: "0 10px 26px rgba(255, 42, 75, 0.6)",
+              border: `2.5px solid ${theme?.isLight ? "#0B1220" : "#FFE14D"}`,
+              boxShadow: "0 10px 26px rgba(255, 42, 75, 0.55)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",

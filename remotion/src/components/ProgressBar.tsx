@@ -1,12 +1,14 @@
 import React from "react";
 import { interpolate, useCurrentFrame, useVideoConfig } from "remotion";
+import type { VisualTheme } from "../themes";
 
 type Props = {
   readonly accentColor: string;
   readonly seriesBadge: string;
+  readonly theme?: VisualTheme;
 };
 
-export const ProgressBar: React.FC<Props> = ({ accentColor, seriesBadge }) => {
+export const ProgressBar: React.FC<Props> = ({ accentColor, seriesBadge, theme }) => {
   const frame = useCurrentFrame();
   const { durationInFrames } = useVideoConfig();
 
@@ -14,6 +16,9 @@ export const ProgressBar: React.FC<Props> = ({ accentColor, seriesBadge }) => {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
+
+  const barCol1 = theme ? theme.accentPrimary : accentColor;
+  const barCol2 = theme ? theme.accentHot : "#FFE14D";
 
   return (
     <div
@@ -40,9 +45,10 @@ export const ProgressBar: React.FC<Props> = ({ accentColor, seriesBadge }) => {
             alignItems: "center",
             gap: 10,
             padding: "8px 18px",
-            borderRadius: 999,
-            backgroundColor: "rgba(15, 23, 42, 0.85)",
-            border: `1px solid ${accentColor}55`,
+            borderRadius: theme?.isLight ? 6 : 999,
+            backgroundColor: theme?.badgeBg ?? "rgba(15, 23, 42, 0.85)",
+            border: `1.5px solid ${theme?.badgeBorder ?? `${accentColor}55`}`,
+            boxShadow: theme?.isLight ? "4px 4px 0px #DC2626" : "none",
           }}
         >
           <span
@@ -50,7 +56,7 @@ export const ProgressBar: React.FC<Props> = ({ accentColor, seriesBadge }) => {
               width: 10,
               height: 10,
               borderRadius: "50%",
-              backgroundColor: accentColor,
+              backgroundColor: theme?.accentHot ?? accentColor,
             }}
           />
           <span
@@ -58,7 +64,7 @@ export const ProgressBar: React.FC<Props> = ({ accentColor, seriesBadge }) => {
               fontSize: 22,
               fontWeight: 700,
               letterSpacing: "0.08em",
-              color: "#E2E8F0",
+              color: theme?.badgeText ?? "#E2E8F0",
             }}
           >
             {seriesBadge}
@@ -66,22 +72,22 @@ export const ProgressBar: React.FC<Props> = ({ accentColor, seriesBadge }) => {
         </div>
       </div>
 
-      {/* Continuous retention progress rail with glowing leading head */}
       <div
         style={{
           position: "relative",
           width: "100%",
           height: 6,
           borderRadius: 999,
-          backgroundColor: "rgba(148, 163, 184, 0.22)",
+          backgroundColor: theme?.isLight
+            ? "rgba(11, 18, 32, 0.16)"
+            : "rgba(148, 163, 184, 0.22)",
         }}
       >
         <div
           style={{
             width: `${pct}%`,
             height: "100%",
-            background: `linear-gradient(90deg, ${accentColor} 0%, #FFE14D 100%)`,
-            boxShadow: `0 0 14px ${accentColor}88`,
+            background: `linear-gradient(90deg, ${barCol1} 0%, ${barCol2} 100%)`,
             borderRadius: 999,
           }}
         />
@@ -94,9 +100,8 @@ export const ProgressBar: React.FC<Props> = ({ accentColor, seriesBadge }) => {
               width: 14,
               height: 14,
               borderRadius: "50%",
-              backgroundColor: "#FFFFFF",
-              border: `3px solid ${accentColor}`,
-              boxShadow: `0 0 16px ${accentColor}`,
+              backgroundColor: theme?.isLight ? "#0B1220" : "#FFFFFF",
+              border: `3px solid ${barCol2}`,
               transform: "translate(-50%, -50%)",
             }}
           />

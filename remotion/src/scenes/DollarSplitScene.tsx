@@ -7,6 +7,7 @@ import {
   ObsidianCard,
   SCENE_PADDING,
 } from "../components/MotionPrimitives";
+import type { VisualTheme } from "../themes";
 
 type SplitSegment = {
   label: string;
@@ -18,11 +19,13 @@ type SplitSegment = {
 type Props = {
   readonly data: Record<string, unknown>;
   readonly accentColor: string;
+  readonly theme?: VisualTheme;
 };
 
 const PALETTE = ["#334155", "#475569", "#64748B", "#1E293B"];
+const LIGHT_PALETTE = ["#94A3B8", "#CBD5E1", "#64748B", "#475569"];
 
-export const DollarSplitScene: React.FC<Props> = ({ data, accentColor }) => {
+export const DollarSplitScene: React.FC<Props> = ({ data, accentColor, theme }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
@@ -52,6 +55,9 @@ export const DollarSplitScene: React.FC<Props> = ({ data, accentColor }) => {
   const ringRadius = 34;
   const ringCircumference = 2 * Math.PI * ringRadius;
   const ringDash = ringCircumference * (heroPct / 100) * barGrow;
+  const activeAccent = theme?.accentPrimary ?? accentColor;
+  const hotAccent = theme?.accentHot ?? "#FFE14D";
+  const isPrint = theme?.name === "editorial_paper" || theme?.name === "cobalt_studio";
 
   return (
     <AbsoluteFill
@@ -71,50 +77,42 @@ export const DollarSplitScene: React.FC<Props> = ({ data, accentColor }) => {
               fontSize: 48,
               lineHeight: 1.06,
               fontWeight: 800,
-              color: "#FFFFFF",
-              textShadow: "0 8px 28px rgba(0, 0, 0, 0.9)",
+              color: theme?.textPrimary ?? "#FFFFFF",
+              textShadow: theme?.textShadow ?? "0 8px 28px rgba(0, 0, 0, 0.9)",
             }}
           >
             {title}
           </h2>
-          <KineticRule accentColor={accentColor} maxWidth={180} />
+          <KineticRule accentColor={activeAccent} theme={theme} maxWidth={180} />
         </div>
 
-        {/* Animated donut ring summary + total bill chip */}
         <div
           style={{
             display: "flex",
             alignItems: "center",
             gap: 14,
             padding: "10px 18px",
-            borderRadius: 18,
-            backgroundColor: "rgba(7, 11, 24, 0.92)",
-            border: `2px solid ${accentColor}`,
-            boxShadow: `0 12px 30px rgba(0, 0, 0, 0.55)`,
+            borderRadius: 16,
+            backgroundColor: theme?.isLight ? "#0B1220" : "rgba(7, 11, 24, 0.92)",
+            border: `2.5px solid ${activeAccent}`,
+            boxShadow: isPrint ? "6px 6px 0px #DC2626" : "0 12px 30px rgba(0, 0, 0, 0.55)",
             flexShrink: 0,
           }}
         >
           <svg width="84" height="84" viewBox="0 0 84 84">
-            <circle cx="42" cy="42" r={ringRadius} fill="none" stroke="rgba(148,163,184,0.22)" strokeWidth="8" />
+            <circle cx="42" cy="42" r={ringRadius} fill="none" stroke="rgba(148,163,184,0.25)" strokeWidth="8" />
             <circle
               cx="42"
               cy="42"
               r={ringRadius}
               fill="none"
-              stroke={accentColor}
+              stroke={theme?.isLight ? "#FFE14D" : activeAccent}
               strokeWidth="8"
               strokeLinecap="round"
               strokeDasharray={`${ringDash} ${ringCircumference}`}
               transform="rotate(-90 42 42)"
             />
-            <text
-              x="42"
-              y="48"
-              textAnchor="middle"
-              fill="#FFFFFF"
-              fontSize="20"
-              fontWeight="800"
-            >
+            <text x="42" y="48" textAnchor="middle" fill="#FFFFFF" fontSize="20" fontWeight="800">
               {Math.round(heroPct * barGrow)}%
             </text>
           </svg>
@@ -131,15 +129,15 @@ export const DollarSplitScene: React.FC<Props> = ({ data, accentColor }) => {
         </div>
       </div>
 
-      {/* Stacked proportion bar with quarter calibration ticks */}
       <div
         style={{
           position: "relative",
           width: "100%",
-          height: 66,
-          borderRadius: 20,
-          backgroundColor: "rgba(6, 10, 22, 0.9)",
-          border: "2px solid rgba(255, 255, 255, 0.18)",
+          height: 64,
+          borderRadius: isPrint ? 12 : 20,
+          backgroundColor: theme?.isLight ? "#FFFDF8" : "rgba(6, 10, 22, 0.9)",
+          border: theme?.cardBorder ?? "2px solid rgba(255, 255, 255, 0.18)",
+          boxShadow: theme?.cardShadow ?? "none",
           padding: 6,
           display: "flex",
           gap: 6,
@@ -155,18 +153,16 @@ export const DollarSplitScene: React.FC<Props> = ({ data, accentColor }) => {
               style={{
                 width: `${pct}%`,
                 height: "100%",
-                borderRadius: 14,
+                borderRadius: isPrint ? 8 : 14,
                 background: isWinner
-                  ? `linear-gradient(90deg, ${accentColor} 0%, #FFE14D 100%)`
-                  : PALETTE[idx % PALETTE.length],
-                boxShadow: isWinner ? `0 0 24px ${accentColor}66` : "none",
+                  ? `linear-gradient(90deg, ${activeAccent} 0%, ${hotAccent} 100%)`
+                  : (isPrint ? LIGHT_PALETTE : PALETTE)[idx % PALETTE.length],
               }}
             />
           );
         })}
       </div>
 
-      {/* Segment breakdown rows */}
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         {rawSegments.map((seg, idx) => {
           const delay = 10 + idx * 6;
@@ -178,16 +174,22 @@ export const DollarSplitScene: React.FC<Props> = ({ data, accentColor }) => {
           const isWinner = Boolean(seg.highlight);
           const winnerScale =
             isWinner && frame >= 36 ? interpolate(emphasisPulse, [0, 1], [1, 1.028]) : 1;
+          const rowText = isWinner
+            ? theme?.cardHighlightText ?? "#FFFFFF"
+            : theme?.cardText ?? "#CBD5E1";
+          const rowMuted = isWinner
+            ? theme?.cardHighlightMutedText ?? "#FFE14D"
+            : theme?.cardMutedText ?? "#94A3B8";
 
           return (
             <ObsidianCard
               key={`${seg.label}-card-${idx}`}
-              accentColor={accentColor}
+              accentColor={activeAccent}
+              theme={theme}
               highlight={isWinner}
               sheenDelay={18 + idx * 10}
               style={{
                 padding: "18px 24px",
-                borderRadius: 20,
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "center",
@@ -202,17 +204,15 @@ export const DollarSplitScene: React.FC<Props> = ({ data, accentColor }) => {
                     width: 16,
                     height: 16,
                     borderRadius: 5,
-                    backgroundColor: isWinner ? "#FFE14D" : PALETTE[idx % PALETTE.length],
+                    backgroundColor: isWinner
+                      ? theme?.name === "investigative_noir"
+                        ? "#DC2626"
+                        : "#FFE14D"
+                      : (isPrint ? LIGHT_PALETTE : PALETTE)[idx % PALETTE.length],
                     flexShrink: 0,
                   }}
                 />
-                <span
-                  style={{
-                    fontSize: 32,
-                    fontWeight: isWinner ? 800 : 600,
-                    color: isWinner ? "#FFFFFF" : "#CBD5E1",
-                  }}
-                >
+                <span style={{ fontSize: 32, fontWeight: isWinner ? 800 : 600, color: rowText }}>
                   {seg.label}
                 </span>
               </div>
@@ -224,7 +224,11 @@ export const DollarSplitScene: React.FC<Props> = ({ data, accentColor }) => {
                     fontSize: 44,
                     fontWeight: 800,
                     fontVariantNumeric: "tabular-nums",
-                    color: isWinner ? "#FFE14D" : "#E2E8F0",
+                    color: isWinner
+                      ? theme?.name === "investigative_noir"
+                        ? "#DC2626"
+                        : "#FFE14D"
+                      : rowText,
                   }}
                 >
                   {seg.display_amount}
@@ -234,7 +238,7 @@ export const DollarSplitScene: React.FC<Props> = ({ data, accentColor }) => {
                     fontSize: 24,
                     fontWeight: 700,
                     fontVariantNumeric: "tabular-nums",
-                    color: "#94A3B8",
+                    color: rowMuted,
                   }}
                 >
                   {Math.round(Number(seg.share_pct) || 0)}%
@@ -246,7 +250,9 @@ export const DollarSplitScene: React.FC<Props> = ({ data, accentColor }) => {
       </div>
 
       {footnote ? (
-        <span style={{ fontSize: 28, fontWeight: 600, color: "#94A3B8" }}>{footnote}</span>
+        <span style={{ fontSize: 28, fontWeight: 700, color: theme?.textMuted ?? "#94A3B8" }}>
+          {footnote}
+        </span>
       ) : null}
     </AbsoluteFill>
   );

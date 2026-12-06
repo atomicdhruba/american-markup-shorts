@@ -6,6 +6,7 @@ import {
   SCENE_PADDING,
   SceneTitleHeader,
 } from "../components/MotionPrimitives";
+import type { VisualTheme } from "../themes";
 
 type TimelineEvent = {
   year: string;
@@ -16,9 +17,10 @@ type TimelineEvent = {
 type Props = {
   readonly data: Record<string, unknown>;
   readonly accentColor: string;
+  readonly theme?: VisualTheme;
 };
 
-export const TimelineStackScene: React.FC<Props> = ({ data, accentColor }) => {
+export const TimelineStackScene: React.FC<Props> = ({ data, accentColor, theme }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
@@ -29,6 +31,8 @@ export const TimelineStackScene: React.FC<Props> = ({ data, accentColor }) => {
     extrapolateRight: "clamp",
     easing: Easing.bezier(0.16, 1, 0.3, 1),
   });
+  const activeAccent = theme?.accentPrimary ?? accentColor;
+  const hotAccent = theme?.accentHot ?? "#FFE14D";
 
   return (
     <AbsoluteFill
@@ -40,10 +44,11 @@ export const TimelineStackScene: React.FC<Props> = ({ data, accentColor }) => {
         gap: 24,
       }}
     >
-      <SceneTitleHeader title={title} accentColor={accentColor} eyebrow="EVOLUTION" />
+      <SceneTitleHeader title={title} accentColor={activeAccent} theme={theme} eyebrow="EVOLUTION" />
 
       <ObsidianCard
-        accentColor={accentColor}
+        accentColor={activeAccent}
+        theme={theme}
         sheenDelay={20}
         style={{
           display: "flex",
@@ -59,7 +64,6 @@ export const TimelineStackScene: React.FC<Props> = ({ data, accentColor }) => {
             paddingLeft: 32,
           }}
         >
-          {/* Animated growing vertical timeline spine */}
           <div
             style={{
               position: "absolute",
@@ -67,8 +71,7 @@ export const TimelineStackScene: React.FC<Props> = ({ data, accentColor }) => {
               top: 12,
               width: 4,
               height: `${spinePct * 0.9}%`,
-              background: `linear-gradient(180deg, ${accentColor} 0%, #FFE14D 100%)`,
-              boxShadow: `0 0 12px ${accentColor}88`,
+              background: `linear-gradient(180deg, ${activeAccent} 0%, ${hotAccent} 100%)`,
               borderRadius: 99,
             }}
           />
@@ -100,7 +103,6 @@ export const TimelineStackScene: React.FC<Props> = ({ data, accentColor }) => {
                   translate: `${(1 - reveal) * -22}px 0px`,
                 }}
               >
-                {/* Animated milestone node ring */}
                 <div
                   style={{
                     position: "absolute",
@@ -109,9 +111,8 @@ export const TimelineStackScene: React.FC<Props> = ({ data, accentColor }) => {
                     width: 24,
                     height: 24,
                     borderRadius: "50%",
-                    backgroundColor: isLast ? "#FFE14D" : accentColor,
-                    border: "4px solid #040711",
-                    boxShadow: `0 0 16px ${isLast ? "#FFE14D" : accentColor}`,
+                    backgroundColor: isLast ? hotAccent : activeAccent,
+                    border: `4px solid ${theme?.cardBg ?? "#040711"}`,
                     transform: `scale(${nodePop})`,
                   }}
                 />
@@ -120,7 +121,7 @@ export const TimelineStackScene: React.FC<Props> = ({ data, accentColor }) => {
                     fontFamily: CONDENSED_FONT,
                     fontSize: 28,
                     fontWeight: 800,
-                    color: isLast ? "#FFE14D" : accentColor,
+                    color: isLast ? hotAccent : activeAccent,
                     letterSpacing: "0.08em",
                   }}
                 >
@@ -130,7 +131,7 @@ export const TimelineStackScene: React.FC<Props> = ({ data, accentColor }) => {
                   style={{
                     fontSize: 34,
                     fontWeight: 800,
-                    color: "#FFFFFF",
+                    color: theme?.cardText ?? "#FFFFFF",
                     lineHeight: 1.12,
                   }}
                 >
@@ -140,7 +141,7 @@ export const TimelineStackScene: React.FC<Props> = ({ data, accentColor }) => {
                   style={{
                     fontSize: 27,
                     fontWeight: 500,
-                    color: "#CBD5E1",
+                    color: theme?.cardMutedText ?? "#CBD5E1",
                     lineHeight: 1.28,
                   }}
                 >

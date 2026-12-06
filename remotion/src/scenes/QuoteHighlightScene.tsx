@@ -1,13 +1,15 @@
 import React from "react";
 import { AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import { ObsidianCard, SCENE_PADDING } from "../components/MotionPrimitives";
+import type { VisualTheme } from "../themes";
 
 type Props = {
   readonly data: Record<string, unknown>;
   readonly accentColor: string;
+  readonly theme?: VisualTheme;
 };
 
-export const QuoteHighlightScene: React.FC<Props> = ({ data, accentColor }) => {
+export const QuoteHighlightScene: React.FC<Props> = ({ data, accentColor, theme }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
@@ -31,6 +33,10 @@ export const QuoteHighlightScene: React.FC<Props> = ({ data, accentColor }) => {
     easing: Easing.bezier(0.22, 1, 0.36, 1),
   });
 
+  const paperBg = theme?.paperBg ?? "#FAF8F2";
+  const paperInk = theme?.paperText ?? "#0F172A";
+  const paperBorder = theme?.paperBorder ?? accentColor;
+
   return (
     <AbsoluteFill
       style={{
@@ -45,10 +51,12 @@ export const QuoteHighlightScene: React.FC<Props> = ({ data, accentColor }) => {
         style={{
           position: "relative",
           padding: "44px 36px 44px 42px",
-          borderRadius: 22,
-          backgroundColor: "#FAF8F2",
-          border: `3px solid ${accentColor}`,
-          boxShadow: `0 30px 75px rgba(0, 0, 0, 0.78), 0 0 32px ${accentColor}2A`,
+          borderRadius: theme?.isLight ? 14 : 22,
+          backgroundColor: paperBg,
+          border: `3px solid ${paperBorder}`,
+          boxShadow: theme?.isLight
+            ? "10px 10px 0px #0B1220"
+            : `0 30px 75px rgba(0, 0, 0, 0.78), 0 0 32px ${accentColor}2A`,
           display: "flex",
           flexDirection: "column",
           gap: 22,
@@ -56,7 +64,6 @@ export const QuoteHighlightScene: React.FC<Props> = ({ data, accentColor }) => {
           transform: `rotate(0.6deg) scale(${interpolate(cardSpring, [0, 1], [0.92, 1])})`,
         }}
       >
-        {/* Growing crimson documentary evidence bar */}
         <div
           style={{
             position: "absolute",
@@ -64,7 +71,7 @@ export const QuoteHighlightScene: React.FC<Props> = ({ data, accentColor }) => {
             top: 0,
             width: 10,
             height: `${spinePct}%`,
-            backgroundColor: "#FF2A4B",
+            backgroundColor: "#DC2626",
           }}
         />
 
@@ -73,7 +80,7 @@ export const QuoteHighlightScene: React.FC<Props> = ({ data, accentColor }) => {
             fontSize: 150,
             lineHeight: 0.55,
             fontWeight: 900,
-            color: "#0F172A",
+            color: paperInk,
             opacity: quoteMarkReveal * 0.22,
             userSelect: "none",
           }}
@@ -87,7 +94,7 @@ export const QuoteHighlightScene: React.FC<Props> = ({ data, accentColor }) => {
             fontSize: 48,
             lineHeight: 1.2,
             fontWeight: 800,
-            color: "#0F172A",
+            color: paperInk,
             fontStyle: "italic",
           }}
         >
@@ -102,16 +109,10 @@ export const QuoteHighlightScene: React.FC<Props> = ({ data, accentColor }) => {
                 maxWidth: 52,
                 height: 5,
                 borderRadius: 2,
-                backgroundColor: "#FF2A4B",
+                backgroundColor: "#DC2626",
               }}
             />
-            <span
-              style={{
-                fontSize: 30,
-                fontWeight: 800,
-                color: "#0F172A",
-              }}
-            >
+            <span style={{ fontSize: 30, fontWeight: 800, color: paperInk }}>
               {attribution}
             </span>
           </div>
@@ -120,20 +121,23 @@ export const QuoteHighlightScene: React.FC<Props> = ({ data, accentColor }) => {
 
       {context ? (
         <ObsidianCard
-          accentColor={accentColor}
+          accentColor={theme?.accentPrimary ?? accentColor}
+          theme={theme}
+          highlight={theme?.isLight}
           sheenDelay={18}
           style={{
             padding: "16px 22px",
-            borderRadius: 16,
-            borderLeft: `5px solid ${accentColor}`,
+            borderRadius: 14,
           }}
         >
           <p
             style={{
               margin: 0,
               fontSize: 30,
-              fontWeight: 600,
-              color: "#E2E8F0",
+              fontWeight: 700,
+              color: theme?.isLight
+                ? theme?.cardHighlightText ?? "#FFFFFF"
+                : theme?.cardText ?? "#E2E8F0",
               lineHeight: 1.3,
             }}
           >

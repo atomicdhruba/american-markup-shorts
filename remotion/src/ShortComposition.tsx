@@ -15,6 +15,7 @@ import { SafeCaptions } from "./components/SafeCaptions";
 import { SceneBackdrop } from "./components/SceneBackdrop";
 import { computeMusicVolume, getBeatSfxFrames, SceneBody } from "./sceneHelpers";
 import type { ShortProps } from "./schema";
+import { resolveVisualTheme } from "./themes";
 
 const { fontFamily } = loadFont("normal", {
   weights: ["500", "700"],
@@ -122,9 +123,16 @@ const SceneStage: React.FC<{
 };
 
 export const ShortComposition: React.FC<ShortProps> = (props) => {
+  const theme = resolveVisualTheme({
+    runId: props.runId,
+    hookStyle: props.hookStyle,
+    visualTheme: props.visualTheme,
+    accentColor: props.accentColor,
+  });
+
   return (
-    <AbsoluteFill style={{ fontFamily, backgroundColor: "#060913" }}>
-      <BackgroundGrid accentColor={props.accentColor} hookStyle={props.hookStyle} />
+    <AbsoluteFill style={{ fontFamily, backgroundColor: theme.bgBase }}>
+      <BackgroundGrid accentColor={theme.accentPrimary} hookStyle={props.hookStyle} theme={theme} />
 
       {props.musicFile ? (
         <Audio
@@ -161,26 +169,27 @@ export const ShortComposition: React.FC<ShortProps> = (props) => {
               sceneIndex={idx}
               isLast={isLast}
               durationInFrames={scene.durationInFrames}
-              accentColor={props.accentColor}
+              accentColor={theme.accentPrimary}
             >
               <SceneBackdrop
                 mediaFile={scene.mediaFile}
                 mediaType={scene.mediaType}
                 mediaFileAlt={scene.mediaFileAlt}
                 mediaTypeAlt={scene.mediaTypeAlt}
-                accentColor={props.accentColor}
+                accentColor={theme.accentPrimary}
                 sceneIndex={idx}
                 durationInFrames={scene.durationInFrames}
+                theme={theme}
               />
-              <SceneBody scene={scene} accentColor={props.accentColor} />
+              <SceneBody scene={scene} accentColor={theme.accentPrimary} theme={theme} />
             </SceneStage>
 
-            <SafeCaptions captions={scene.captions} accentColor={props.accentColor} />
+            <SafeCaptions captions={scene.captions} accentColor={theme.accentPrimary} theme={theme} />
           </Sequence>
         );
       })}
 
-      <ProgressBar accentColor={props.accentColor} seriesBadge={props.seriesBadge} />
+      <ProgressBar accentColor={theme.accentPrimary} seriesBadge={props.seriesBadge} theme={theme} />
     </AbsoluteFill>
   );
 };
