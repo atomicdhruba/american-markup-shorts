@@ -99,8 +99,8 @@ export const FlowDiagramScene: React.FC<Props> = ({ data, accentColor, theme }) 
                     fontSize: 28,
                     fontWeight: 800,
                     color: isFinal
-                      ? theme?.name === "cyber_terminal"
-                        ? "#040711"
+                      ? theme?.name === "cobalt_studio"
+                        ? "#0B1220"
                         : "#FFFFFF"
                       : theme?.isLight
                         ? "#FFFFFF"

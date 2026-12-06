@@ -47,14 +47,11 @@ export const DotGridScene: React.FC<Props> = ({ data, accentColor, theme }) => {
   const overflowCells = Array.from({ length: extra }, (_, i) => i);
   const activeAccent = theme?.accentPrimary ?? accentColor;
   const hotAccent = theme?.accentHot ?? "#FFE14D";
-  const isNoirOrCyber =
-    theme?.name === "cyber_terminal" || theme?.name === "financial_emerald";
+  const isDarkCard = !theme || theme.name === "investigative_noir";
   const litDotColor = theme?.isLight ? "#DC2626" : activeAccent;
-  const unlitDotColor = isNoirOrCyber
-    ? "rgba(148, 163, 184, 0.22)"
-    : theme?.isLight
-      ? "rgba(11, 18, 32, 0.14)"
-      : "rgba(11, 18, 32, 0.16)";
+  const unlitDotColor = isDarkCard
+    ? "rgba(239, 227, 200, 0.22)"
+    : "rgba(11, 18, 32, 0.16)";
 
   return (
     <AbsoluteFill
@@ -71,7 +68,6 @@ export const DotGridScene: React.FC<Props> = ({ data, accentColor, theme }) => {
       <ObsidianCard
         accentColor={activeAccent}
         theme={theme}
-        highlight={isNoirOrCyber}
         sheenDelay={16}
         style={{
           padding: "24px 26px",
@@ -88,7 +84,7 @@ export const DotGridScene: React.FC<Props> = ({ data, accentColor, theme }) => {
               lineHeight: 0.94,
               letterSpacing: "0.02em",
               fontVariantNumeric: "tabular-nums",
-              color: isNoirOrCyber ? "#FFE14D" : hotAccent,
+              color: hotAccent,
             }}
           >
             {statHeadline}
@@ -97,7 +93,7 @@ export const DotGridScene: React.FC<Props> = ({ data, accentColor, theme }) => {
             style={{
               fontSize: 30,
               fontWeight: 700,
-              color: isNoirOrCyber ? theme?.cardHighlightText ?? "#E2E8F0" : theme?.cardText ?? "#E2E8F0",
+              color: theme?.cardText ?? "#E2E8F0",
               lineHeight: 1.2,
             }}
           >

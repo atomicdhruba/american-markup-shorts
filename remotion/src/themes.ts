@@ -1,9 +1,7 @@
 export type ThemeName =
   | "editorial_paper"
   | "investigative_noir"
-  | "financial_emerald"
-  | "cobalt_studio"
-  | "cyber_terminal";
+  | "cobalt_studio";
 
 export type VisualTheme = {
   readonly name: ThemeName;
@@ -120,44 +118,6 @@ const THEMES: Record<ThemeName, VisualTheme> = {
     badgeBorder: "rgba(239, 68, 68, 0.75)",
     decorStyle: "noir_pins",
   },
-  financial_emerald: {
-    name: "financial_emerald",
-    isLight: false,
-    bgBase: "#03150F",
-    bgGradient: "linear-gradient(160deg, #06291E 0%, #020E0A 100%)",
-    gridLineColor: "rgba(234, 179, 8, 0.08)",
-    dotColor: "rgba(16, 185, 129, 0.18)",
-    scanColor: "rgba(250, 204, 21, 0.34)",
-    glowPrimary: "#10B981",
-    glowSecondary: "#EAB308",
-    textPrimary: "#F8FAFC",
-    textMuted: "#A7F3D0",
-    textShadow: "0 3px 10px rgba(0, 0, 0, 0.96), 0 10px 32px rgba(0, 0, 0, 0.9)",
-    accentPrimary: "#10B981",
-    accentHot: "#FACC15",
-    accentHighlighter: "#FDE047",
-    onAccentText: "#03150F",
-    cardBg: "rgba(6, 32, 23, 0.80)",
-    cardHighlightBg: "rgba(9, 46, 33, 0.86)",
-    cardBorder: "1.5px solid rgba(250, 204, 21, 0.32)",
-    cardHighlightBorder: "2.5px solid #FACC15",
-    cardText: "#F8FAFC",
-    cardMutedText: "#A7F3D0",
-    cardHighlightText: "#FFFFFF",
-    cardHighlightMutedText: "#D1FAE5",
-    cardShadow: "0 20px 46px rgba(0, 0, 0, 0.72)",
-    cardHighlightShadow: "0 22px 54px rgba(0, 0, 0, 0.8), 0 0 28px rgba(250, 204, 21, 0.25)",
-    paperBg: "#FBF9F2",
-    paperBorder: "#D97706",
-    paperText: "#062017",
-    paperMutedText: "#3F5D52",
-    scrimGradient:
-      "radial-gradient(circle at 50% 45%, transparent 48%, rgba(2,14,10,0.48) 100%), linear-gradient(180deg, rgba(3,21,15,0.36) 0%, rgba(3,21,15,0.06) 28%, rgba(3,21,15,0.12) 66%, rgba(2,14,10,0.56) 100%)",
-    badgeBg: "rgba(6, 34, 24, 0.9)",
-    badgeText: "#FEF08A",
-    badgeBorder: "rgba(250, 204, 21, 0.55)",
-    decorStyle: "ledger_brass",
-  },
   cobalt_studio: {
     name: "cobalt_studio",
     isLight: false,
@@ -196,52 +156,12 @@ const THEMES: Record<ThemeName, VisualTheme> = {
     badgeBorder: "#FF5E3A",
     decorStyle: "pop_blocks",
   },
-  cyber_terminal: {
-    name: "cyber_terminal",
-    isLight: false,
-    bgBase: "#040711",
-    bgGradient: "linear-gradient(160deg, #091126 0%, #03060E 100%)",
-    gridLineColor: "rgba(148, 163, 184, 0.085)",
-    dotColor: "rgba(255, 255, 255, 0.09)",
-    scanColor: "rgba(56, 189, 248, 0.42)",
-    glowPrimary: "#38BDF8",
-    glowSecondary: "#FF2A4B",
-    textPrimary: "#FFFFFF",
-    textMuted: "#CBD5E1",
-    textShadow: "0 3px 10px rgba(0, 0, 0, 0.96), 0 10px 32px rgba(0, 0, 0, 0.9)",
-    accentPrimary: "#38BDF8",
-    accentHot: "#FFE14D",
-    accentHighlighter: "#FFE14D",
-    onAccentText: "#040711",
-    cardBg: "linear-gradient(155deg, rgba(10, 16, 32, 0.78) 0%, rgba(4, 7, 15, 0.84) 100%)",
-    cardHighlightBg: "linear-gradient(155deg, rgba(14, 21, 40, 0.84) 0%, rgba(5, 8, 18, 0.88) 100%)",
-    cardBorder: "1.5px solid rgba(255, 255, 255, 0.16)",
-    cardHighlightBorder: "2.5px solid #38BDF8",
-    cardText: "#F8FAFC",
-    cardMutedText: "#CBD5E1",
-    cardHighlightText: "#FFFFFF",
-    cardHighlightMutedText: "#E2E8F0",
-    cardShadow: "0 20px 48px rgba(0, 0, 0, 0.65)",
-    cardHighlightShadow: "0 22px 54px rgba(0, 0, 0, 0.72), 0 0 32px rgba(56, 189, 248, 0.25)",
-    paperBg: "#FAF8F2",
-    paperBorder: "#38BDF8",
-    paperText: "#0F172A",
-    paperMutedText: "#475569",
-    scrimGradient:
-      "radial-gradient(circle at 50% 45%, transparent 48%, rgba(4,7,17,0.44) 100%), linear-gradient(180deg, rgba(4,7,17,0.34) 0%, rgba(4,7,17,0.04) 28%, rgba(4,7,17,0.10) 64%, rgba(4,7,17,0.52) 100%)",
-    badgeBg: "rgba(15, 23, 42, 0.88)",
-    badgeText: "#E2E8F0",
-    badgeBorder: "rgba(56, 189, 248, 0.5)",
-    decorStyle: "tech_hud",
-  },
 };
 
 const THEME_ROTATION: readonly ThemeName[] = [
   "editorial_paper",
   "investigative_noir",
   "cobalt_studio",
-  "financial_emerald",
-  "cyber_terminal",
 ];
 
 function hashString(input: string): number {
@@ -260,21 +180,10 @@ export function resolveVisualTheme(options: {
   readonly accentColor?: string;
 }): VisualTheme {
   const explicit = (options.visualTheme || "").trim() as ThemeName;
-  if (explicit && THEMES[explicit]) {
+  if (explicit && Object.prototype.hasOwnProperty.call(THEMES, explicit)) {
     return THEMES[explicit];
   }
   const seed = `${options.runId || "default"}:${options.hookStyle || ""}`;
   const chosenName = THEME_ROTATION[hashString(seed) % THEME_ROTATION.length];
-  const base = THEMES[chosenName];
-
-  if (chosenName === "cyber_terminal" && options.accentColor) {
-    return {
-      ...base,
-      accentPrimary: options.accentColor,
-      glowPrimary: options.accentColor,
-      cardHighlightBorder: `2.5px solid ${options.accentColor}`,
-      cardHighlightShadow: `0 22px 54px rgba(0, 0, 0, 0.72), 0 0 32px ${options.accentColor}40`,
-    };
-  }
-  return base;
+  return THEMES[chosenName];
 }

@@ -51,7 +51,7 @@ export const StatCounterScene: React.FC<Props> = ({ data, accentColor, theme }) 
   const settleGlow =
     frame >= 28 ? 1 + 0.018 * Math.sin(((frame - 28) / fps) * Math.PI * 1.8) : 1;
 
-  const sparkLength = 760;
+  const sparkLength = 340;
   const dashOffset = sparkLength * (1 - progress);
   const activeAccent = theme?.accentPrimary ?? accentColor;
   const hotAccent = theme?.accentHot ?? "#FFE14D";
@@ -83,61 +83,82 @@ export const StatCounterScene: React.FC<Props> = ({ data, accentColor, theme }) 
             style={{
               position: "relative",
               width: "100%",
-              overflow: theme?.isLight ? "hidden" : "visible",
               display: "flex",
               flexDirection: "column",
               gap: 18,
             }}
           >
-            <svg
-              width="820"
-              height="240"
-              viewBox="0 0 820 240"
-              style={{
-                position: "absolute",
-                right: theme?.isLight ? -10 : -30,
-                top: theme?.isLight ? -6 : -28,
-                opacity: theme?.isLight ? 0.65 : 0.48,
-                pointerEvents: "none",
-              }}
-            >
-              <path
-                d="M 20 210 C 160 205, 250 170, 380 140 C 510 110, 620 65, 765 18"
-                fill="none"
-                stroke={theme?.isLight ? hotAccent : activeAccent}
-                strokeWidth="7"
-                strokeLinecap="round"
-                strokeDasharray={sparkLength}
-                strokeDashoffset={dashOffset}
-              />
-              {frame >= 22 ? (
-                <circle
-                  cx="765"
-                  cy="18"
-                  r={12 * peakPop}
-                  fill={theme?.isLight ? "#0B1220" : "#FFE14D"}
-                  stroke={hotAccent}
-                  strokeWidth="4"
-                />
-              ) : null}
-            </svg>
-
             <div
               style={{
-                fontFamily: DISPLAY_FONT,
-                fontSize: 184,
-                lineHeight: 0.92,
-                letterSpacing: "0.02em",
-                fontVariantNumeric: "tabular-nums",
-                color: theme?.textPrimary ?? "#FFFFFF",
-                textShadow: theme?.textShadow ?? `0 14px 40px rgba(0, 0, 0, 0.95)`,
-                scale: String(interpolate(cardSpring, [0, 1], [0.92, 1]) * settleGlow),
-                transformOrigin: "left center",
+                display: "flex",
+                alignItems: "flex-end",
+                justifyContent: "space-between",
+                gap: 24,
               }}
             >
-              <span style={{ color: activeAccent }}>{prefix}</span>
-              {currentVal}
-              <span style={{ color: hotAccent }}>{suffix}</span>
+              <div
+                style={{
+                  fontFamily: DISPLAY_FONT,
+                  fontSize: 184,
+                  lineHeight: 0.9,
+                  letterSpacing: "0.02em",
+                  fontVariantNumeric: "tabular-nums",
+                  color: theme?.textPrimary ?? "#FFFFFF",
+                  textShadow: theme?.textShadow ?? `0 14px 40px rgba(0, 0, 0, 0.95)`,
+                  scale: String(interpolate(cardSpring, [0, 1], [0.92, 1]) * settleGlow),
+                  transformOrigin: "left center",
+                  flexShrink: 0,
+                }}
+              >
+                <span style={{ color: activeAccent }}>{prefix}</span>
+                {currentVal}
+                <span style={{ color: hotAccent }}>{suffix}</span>
+              </div>
+
+              <svg
+                width="290"
+                height="132"
+                viewBox="0 0 320 140"
+                style={{
+                  flex: 1,
+                  maxWidth: 320,
+                  height: 132,
+                  overflow: "visible",
+                  pointerEvents: "none",
+                }}
+              >
+                {[38, 76, 114].map((y) => (
+                  <line
+                    key={y}
+                    x1="6"
+                    y1={y}
+                    x2="306"
+                    y2={y}
+                    stroke={theme?.isLight ? "rgba(11,18,32,0.12)" : "rgba(255,255,255,0.16)"}
+                    strokeWidth="2"
+                    strokeDasharray="6 6"
+                  />
+                ))}
+                <path
+                  d="M 10 124 C 76 118, 128 96, 184 72 C 232 52, 268 30, 302 14"
+                  fill="none"
+                  stroke={theme?.isLight ? hotAccent : activeAccent}
+                  strokeWidth="8"
+                  strokeLinecap="round"
+                  strokeDasharray={sparkLength}
+                  strokeDashoffset={dashOffset}
+                />
+                {frame >= 22 ? (
+                  <circle
+                    cx="302"
+                    cy="14"
+                    r={11 * peakPop}
+                    fill={theme?.isLight ? "#0B1220" : "#FFE14D"}
+                    stroke={hotAccent}
+                    strokeWidth="4"
+                  />
+                ) : null}
+              </svg>
             </div>
 
             <div
