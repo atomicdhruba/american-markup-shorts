@@ -1832,3 +1832,344 @@ def test_extract_thumbnail_story_and_fallback_renders(tmp_path) -> None:
     with Image.open(non_numeric_out) as im:
         assert im.size == (1280, 720)
         assert im.format == "JPEG"
+
+
+def test_enrich_topic_context_and_brief_formatting(monkeypatch) -> None:
+    from pipeline import discovery as pd
+
+    class FakeResp:
+        def __init__(self, status_code: int, text: str, ctype: str = "text/html; charset=utf-8") -> None:
+            self.status_code = status_code
+            self.text = text
+            self.headers = {"content-type": ctype}
+
+    html_page = """
+    <html>
+      <head><script>var secret = 123;</script></head>
+      <body>
+        <nav><p>Subscribe now for our newsletter updates and offers.</p></nav>
+        <p>Visa earned a 67 percent operating margin while processing $14 trillion across US cards last year.</p>
+        <p>Issuing banks take the lending risk while the routing network collects roughly 0.14 percent per swipe.</p>
+      </body>
+    </html>
+    """
+
+    class FakeHttp:
+        def __init__(self, *a, **kw) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def get(self, url):
+            if "blocked" in url:
+                return FakeResp(403, "Forbidden")
+            return FakeResp(200, html_page)
+
+    monkeypatch.setattr(pd.httpx, "Client", FakeHttp)
+
+    t_ok = TopicCandidate(
+        slug="visa-margin-story",
+        title="How Visa Protects 67% Margins",
+        source_name="CNBC Business",
+        source_url="https://www.cnbc.com/visa-story",
+        summary="Visa earns fees per swipe without lending.",
+    )
+    enriched = pd.enrich_topic_context(t_ok)
+    assert "67 percent operating margin" in enriched.research_context
+    assert "secret = 123" not in enriched.research_context
+    assert "Subscribe now" not in enriched.research_context
+    brief = pd.format_topic_brief(enriched)
+    assert "Verified Source Excerpt:" in brief
+
+    t_blocked = t_ok.model_copy(update={"source_url": "https://www.cnbc.com/blocked"})
+    assert pd.enrich_topic_context(t_blocked).research_context == ""
+
+
+def test_deterministic_checks_catch_ai_slop_vague_quotes_bad_loops_and_broken_splits() -> None:
+    from pipeline.main import _demo_blueprint
+    from pipeline import longform as lf
+    from pipeline.models import LongFormBlueprint
+
+    bp_slop = _demo_blueprint()
+    bp_slop.scenes[1].narration = "Examining a simple grocery receipt shows how fees work,"
+    assert any("AI filler" in r for r in _deterministic_policy_check(bp_slop))
+
+    bp_bad_loop = _demo_blueprint()
+    bp_bad_loop.scenes[-1].narration = "Your cash quietly covers someone else's card points."
+    assert any("terminal punctuation" in r for r in _deterministic_policy_check(bp_bad_loop))
+
+    bp_bad_split = _demo_blueprint()
+    bp_bad_split.scenes[2] = bp_bad_split.scenes[2].model_copy(
+        update={
+            "segments": [
+                {"label": "A", "share_pct": 25.0, "display_amount": "$1", "highlight": True},
+                {"label": "B", "share_pct": 25.0, "display_amount": "$1", "highlight": False},
+            ]
+        }
+    )
+    assert any("dollar_split segments sum to" in r for r in _deterministic_policy_check(bp_bad_split))
+
+    pad_formal = "because American retail consumers consistently absorb higher checkout fees across national merchant categories every month"
+    lf_bp = LongFormBlueprint(
+        hook_style="shock_metric",
+        sub_niche="consumer_economics",
+        accent_color="#38BDF8",
+        title="How Dealerships Make Money On Loans",
+        description="A deep breakdown of US dealership financing spreads and insurance add-on pricing margins.",
+        tags=["auto", "dealership", "financing", "markup", "fintech", "retail"],
+        pinned_comment="Have you seen a dealer push in-house loans?",
+        chapters=[
+            {
+                "chapter_title": "1. The Hook",
+                "scenes": [
+                    {
+                        "scene_type": "hook_split",
+                        "kicker": "DEALER MATH",
+                        "headline": "Cars Aren't The Profit Engine",
+                        "left_label": "Car",
+                        "left_value": "3%",
+                        "right_label": "Loan",
+                        "right_value": "45%",
+                        "narration": "Car dealers make tiny car markups while charging huge finance office fees across contracts.",
+                        "sfx": "whoosh",
+                    },
+                    {
+                        "scene_type": "quote_highlight",
+                        "quote": "Back-end products fund most dealership overhead today.",
+                        "attribution": "Leading financial analysts",
+                        "context": "Industry note",
+                        "narration": f"Examining a simple dealership loan sheet shows back office fees {pad_formal}.",
+                        "sfx": "pop",
+                    },
+                    {
+                        "scene_type": "callout_card",
+                        "badge": "CHECK",
+                        "headline": "Front Discounts Hide Spreads",
+                        "highlight_phrase": "Back-End Spreads",
+                        "subtext": "Rate markups convert car discounts into loan interest",
+                        "narration": f"Discounted vehicle tags draw shoppers into finance interviews {pad_formal}.",
+                        "sfx": "pop",
+                    },
+                ],
+            },
+            {
+                "chapter_title": "2. Dealer Reserve",
+                "scenes": [
+                    {
+                        "scene_type": "bar_chart",
+                        "chart_title": "APR COMPARISON",
+                        "bars": [
+                            {"label": "Buy", "value": 6.0, "display_value": "6%", "highlight": False},
+                            {"label": "Sell", "value": 8.0, "display_value": "8%", "highlight": True},
+                        ],
+                        "narration": f"Wholesale lender buy quotes rise by two percentage points inside showrooms {pad_formal}.",
+                        "sfx": "tick",
+                    },
+                    {
+                        "scene_type": "flow_diagram",
+                        "diagram_title": "LOAN FLOW",
+                        "steps": [
+                            {"title": "1. Buy Rate", "detail": "Bank sets base APR"},
+                            {"title": "2. Spread", "detail": "Dealer adds markup"},
+                            {"title": "3. Payout", "detail": "Bank splits commission"},
+                        ],
+                        "narration": f"Every basis point added inside contracts produces immediate dealer payouts {pad_formal}.",
+                        "sfx": "whoosh",
+                    },
+                    {
+                        "scene_type": "dot_grid",
+                        "grid_title": "BUYERS",
+                        "highlighted_count": 80,
+                        "extra_count": 0,
+                        "stat_headline": "80%",
+                        "stat_label": "Skip outside pre-approval",
+                        "narration": f"Most buyers accept monthly loan offers without outside quotes {pad_formal}.",
+                        "sfx": "pop",
+                    },
+                ],
+            },
+            {
+                "chapter_title": "3. Add-On Margin",
+                "scenes": [
+                    {
+                        "scene_type": "receipt_breakdown",
+                        "receipt_title": "FINANCE MENU",
+                        "items": [
+                            {"label": "Warranty", "amount": "$2,400", "highlight": True, "tag": "HIGH"},
+                            {"label": "GAP", "amount": "$1,100", "highlight": False, "tag": ""},
+                        ],
+                        "total_label": "Total",
+                        "total_value": "$3,500",
+                        "stamp_text": "ROLLED IN",
+                        "narration": f"Warranty plans and add-ons roll directly into long loan balances {pad_formal}.",
+                        "sfx": "stamp",
+                    },
+                    {
+                        "scene_type": "comparison_table",
+                        "table_title": "SHOWROOM VS BANK",
+                        "left_header": "Dealer",
+                        "right_header": "Credit Union",
+                        "rows": [
+                            {"feature": "Markup", "left_value": "2%", "right_value": "0%", "winner": "right"},
+                            {"feature": "Add-Ons", "left_value": "High", "right_value": "None", "winner": "right"},
+                        ],
+                        "narration": f"Comparing credit union quotes prevents costly interest markups over time {pad_formal}.",
+                        "sfx": "tick",
+                    },
+                    {
+                        "scene_type": "stat_counter",
+                        "eyebrow": "LOAN TERM",
+                        "number_prefix": "",
+                        "target_number": 72,
+                        "number_suffix": " mo",
+                        "decimals": 0,
+                        "caption": "Longer auto loan terms spread extra dealer interest over six years",
+                        "narration": f"Extending auto loans across seventy two months spreads extra charges quietly {pad_formal}.",
+                        "sfx": "cash",
+                    },
+                ],
+            },
+            {
+                "chapter_title": "4. Buyer Shield",
+                "scenes": [
+                    {
+                        "scene_type": "timeline_stack",
+                        "timeline_title": "LOAN SHIFT",
+                        "events": [
+                            {"year": "1990s", "event": "Sticker Profit", "detail": "Dealers earned margin upfront"},
+                            {"year": "2010s", "event": "Menu Fees", "detail": "Finance products led profit"},
+                            {"year": "2020s", "event": "Long Terms", "detail": "Extended loans hide markups"},
+                        ],
+                        "narration": f"Dealership revenue moved steadily from vehicle stickers into extended finance contracts {pad_formal}.",
+                        "sfx": "tick",
+                    },
+                    {
+                        "scene_type": "dollar_split",
+                        "split_title": "PROFIT SPLIT",
+                        "total_bill": "$100 PROFIT",
+                        "segments": [
+                            {"label": "Loan & Add-Ons", "share_pct": 55, "display_amount": "$55", "highlight": True},
+                            {"label": "Car Sale", "share_pct": 45, "display_amount": "$45", "highlight": False},
+                        ],
+                        "narration": f"More than half of typical showroom gross profit comes from back office loans {pad_formal}.",
+                        "sfx": "cash",
+                    },
+                    {
+                        "scene_type": "loop_closer",
+                        "takeaway_label": "TAKEAWAY",
+                        "payoff_headline": "Compare Loan APR First",
+                        "loop_prompt": "KNOW YOUR APR",
+                        "narration": "Car dealers make tiny car markups while charging huge finance office fees across contracts.",
+                        "sfx": "whoosh",
+                    },
+                ],
+            },
+        ],
+    )
+    from pipeline import script_generator as sg
+
+    assert sg._soften_stiff_phrases("Here is why you are paying extra.") == "Here's why you're paying extra."
+    lf_issues = lf._deterministic_longform_check(lf_bp)
+    assert any("AI filler" in r for r in lf_issues)
+    assert any("vague attribution" in r for r in lf_issues)
+    assert any("repeats Scene 0" in r for r in lf_issues)
+
+
+def test_longform_shootout_and_nvidia_dynamic_max_tokens(monkeypatch) -> None:
+    from types import SimpleNamespace
+    from pipeline import script_generator as sg
+
+    seen_prompts: list[str] = []
+    seen_max_tokens: list[int] = []
+
+    class DummyModels:
+        def generate_content(self, *, model, contents, config):
+            seen_prompts.append(contents)
+            return SimpleNamespace(
+                parsed=sg.HookShootoutPayload(
+                    candidates=[
+                        sg.HookCandidatePayload(
+                            hook_style="shock_metric",
+                            title="How Visa Built a $14T Payment Monopoly",
+                            thumbnail_stat="$14T",
+                            thumbnail_hook="ZERO RISK",
+                            kicker="TOLLBOOTH",
+                            headline="$14T Moving With Zero Credit Risk",
+                            left_label="Volume",
+                            left_value="$14T",
+                            right_label="Default Risk",
+                            right_value="$0.00",
+                            narration="Every time you swipe a card, your bank gambles while Visa collects cleanly.",
+                        ),
+                        sg.HookCandidatePayload(
+                            hook_style="hidden_mechanism",
+                            title="The Hidden Cut Behind Every Card Tap",
+                            thumbnail_stat="0.14%",
+                            thumbnail_hook="HIDDEN CUT",
+                            kicker="SWIPE TAX",
+                            headline="Who Splits Your Store Swipe Fee",
+                            left_label="Store Pays",
+                            left_value="2.5%",
+                            right_label="Visa Risk",
+                            right_value="0%",
+                            narration="Retail stores quietly bake every swipe fee directly into grocery shelf tags.",
+                        ),
+                    ]
+                )
+            )
+
+    class FakeResp:
+        def __init__(self, payload: dict) -> None:
+            self.status_code = 200
+            self._payload = payload
+
+        def json(self) -> dict:
+            return self._payload
+
+    class FakeHttp:
+        def __init__(self, *a, **kw) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def post(self, url, *, headers, json):
+            seen_max_tokens.append(int(json["max_tokens"]))
+            if "topic" in str(json.get("messages", [])):
+                return FakeResp(
+                    {"choices": [{"message": {"content": '{"topics": []}'}}]}
+                )
+            return FakeResp(
+                {"choices": [{"message": {"content": '{"winner_index": 0, "retention_prediction": 9, "reason": "Best"}'}}]}
+            )
+
+    monkeypatch.setattr(sg.httpx, "Client", FakeHttp)
+    topic = TopicCandidate(
+        slug="visa-test",
+        title="Visa Network Economics",
+        source_name="Investor Relations",
+        source_url="https://example.com/visa",
+        summary="Visa processes $14T per year with zero lending risk.",
+        research_context="Visa maintains a 67% operating margin across billions of swipes.",
+    )
+    winner = sg._generate_winning_hook(
+        client=SimpleNamespace(models=DummyModels()),
+        backup_clients=[],
+        gemini_model="gemini-3.6-flash",
+        nvidia_keys=["nk-1"],
+        nvidia_model="minimaxai/minimax-m3.1-flash",
+        topic=topic,
+        mode="longform",
+    )
+    assert winner is not None
+    assert winner.thumbnail_stat == "$14T"
+    assert winner.thumbnail_hook == "ZERO RISK"
+    assert "Verified Source Excerpt:" in seen_prompts[0]
+    assert seen_max_tokens[0] >= 600

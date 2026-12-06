@@ -9,22 +9,25 @@ from typing import Any, Callable
 from google import genai
 from pydantic import BaseModel, ValidationError
 
+from .discovery import enrich_topic_context, format_topic_brief
 from .models import CriticVerdict, LongFormBlueprint, RenderedSceneProps, TopicCandidate
 from .script_generator import (
     _BACKUP_CLIENTS_CTX,
-    BANNED_YMYL_PATTERNS,
     SCENE_FIELD_SPECS,
     STALE_OPENER_PATTERNS,
     GeminiCriticDTO,
     GeminiSceneDTO,
+    HookCandidatePayload,
     _apply_nvidia_cross_critic,
     _build_rotating_gemini_clients,
     _dto_scene_to_dict,
     _generate_structured,
+    _generate_winning_hook,
     _pick_weighted_guidance,
     format_seo_description,
     pick_preferred_hook_style,
     select_best_topic,
+    shared_scene_quality_issues,
 )
 
 
@@ -101,13 +104,18 @@ def _dto_to_longform_blueprint(dto: LongFormBlueprintDTO) -> LongFormBlueprint:
     )
 
 
+def _token_overlap(a: str, b: str) -> float:
+    ta = set(re.findall(r"[a-z0-9]{3,}", (a or "").lower()))
+    tb = set(re.findall(r"[a-z0-9]{3,}", (b or "").lower()))
+    if not ta or not tb:
+        return 0.0
+    return len(ta & tb) / float(len(ta | tb))
+
+
 def _deterministic_longform_check(bp: LongFormBlueprint) -> list[str]:
     all_scenes = bp.scenes
     full_text = " ".join(s.narration for s in all_scenes) + " " + bp.title
-    issues: list[str] = []
-    for pattern in BANNED_YMYL_PATTERNS:
-        if re.search(pattern, full_text, flags=re.IGNORECASE):
-            issues.append(f"Matched restricted YMYL/spam phrase: {pattern}")
+    issues = shared_scene_quality_issues(all_scenes, full_text=full_text)
     opener = all_scenes[0].narration
     if len(opener.split()) > 22:
         issues.append("Chapter 1 opening hook exceeds 22 words; keep cold open tight and urgent")
@@ -117,10 +125,10 @@ def _deterministic_longform_check(bp: LongFormBlueprint) -> list[str]:
             break
     if len(set(s.scene_type for s in all_scenes)) < 5:
         issues.append("Need at least 5 distinct visual templates across chapters for long-form retention")
-    for prev, curr in zip(all_scenes, all_scenes[1:]):
-        if prev.scene_type == curr.scene_type:
-            issues.append(f"Adjacent scenes repeat scene_type='{curr.scene_type}'; vary visuals every cut")
-            break
+    if _token_overlap(opener, all_scenes[-1].narration) >= 0.72:
+        issues.append(
+            "Final closing scene repeats Scene 0 almost word-for-word; deliver a clear new consumer takeaway instead."
+        )
     return issues
 
 
@@ -131,6 +139,7 @@ def _generate_longform_draft(
     weights: dict[str, dict[str, float]],
     feedback: list[str] | None = None,
     preferred_hook_style: str | None = None,
+    winning_hook: HookCandidatePayload | None = None,
 ) -> LongFormBlueprint:
     feedback_block = ""
     if feedback:
@@ -139,31 +148,45 @@ def _generate_longform_draft(
             + "\n- ".join(feedback)
         )
 
-    prompt = f"""You are the lead writer and motion director for "American Markup", producing a 3-to-4 minute widescreen (16:9) investigative breakdown on US consumer pricing mechanics and corporate business math.
+    winning_hook_block = ""
+    if winning_hook is not None:
+        winning_hook_block = (
+            "\nWINNING 3-ANGLE PACKAGING & COLD OPEN (lock `title`, `hook_style`, `thumbnail_stat`, `thumbnail_hook`, and Chapter 1 Scene 0 `hook_split` cleanly to this winner):\n"
+            f"- hook_style: {winning_hook.hook_style}\n"
+            f"- title: {winning_hook.title}\n"
+            f"- thumbnail_stat: {winning_hook.thumbnail_stat or ''}\n"
+            f"- thumbnail_hook: {winning_hook.thumbnail_hook or ''}\n"
+            f"- Scene 0 cold open narration: {winning_hook.narration}\n"
+            f"- Scene 0 hook_split: kicker={winning_hook.kicker!r}, headline={winning_hook.headline!r}, "
+            f"left=({winning_hook.left_label!r}: {winning_hook.left_value!r}), "
+            f"right=({winning_hook.right_label!r}: {winning_hook.right_value!r})\n"
+        )
 
-SOURCE TOPIC (strictly grounded — NEVER invent statistics, percentages, dollar figures, or fake quotes):
-Title: {topic.title}
-Source: {topic.source_name} ({topic.source_url})
-Summary: {topic.summary}
+    prompt = f"""You are the lead writer and documentary director for "American Markup", crafting a 3-to-4 minute widescreen (16:9) investigative video on US consumer pricing mechanics and corporate business math (think Johnny Harris / Modern MBA / How Money Works pacing).
 
+SOURCE BRIEF (strictly grounded — pull real dollar figures, percentages, dates, and company names from below; NEVER invent stats or fake quotes):
+{format_topic_brief(topic)}
+{winning_hook_block}
 STRATEGY WEIGHTS:
 {_pick_weighted_guidance(weights)}
 Preferred hook style: {preferred_hook_style or "shock_metric"}
 
-DEEP-DIVE STRUCTURE CONTRACT:
-- Organize into 4 chapters (`chapters`: 4 items, `chapter_title` 4-36 chars each):
-  1. Chapter 1 ("The Markup Hook"): 3 scenes. Scene 0 MUST be `hook_split` with stark numeric contrast and an urgent <=20-word cold open hook (max 200 chars).
-  2. Chapter 2 ("How The Pricing Trap Works"): 3-4 scenes unpacking the visible consumer experience vs behind-the-scenes math.
-  3. Chapter 3 ("Who Keeps Your Money"): 3-4 scenes comparing margins, stakeholders, and historical evolution.
-  4. Chapter 4 ("The System Takeaway"): 3 scenes ending with `loop_closer` (max 200 chars) summarizing the broader US economic pattern.
-- Total scenes: 12 to 15 scenes overall. Keep EVERY individual scene's `narration` between 24 and 36 words (STRICTLY <= 200 chars on hook_split/loop_closer and <= 240 chars on middle scenes) totaling 360 to 540 spoken words (~3 to 3.8 minutes).
-- NEVER repeat the same `scene_type` on two adjacent scenes. Use at least 5 distinct visual types (`hook_split`, `receipt_breakdown`, `dollar_split`, `bar_chart`, `flow_diagram`, `comparison_table`, `dot_grid`, `stat_counter`, `timeline_stack`, `callout_card`, `quote_highlight`, `loop_closer`).
-- Every on-screen figure MUST match the spoken narration figure verbatim.
+SPOKEN DOCUMENTARY VOICE & RETENTION PLAYBOOK (CRITICAL):
+1. SOUND HUMAN, NEVER LIKE AN ESSAY: Write for the ear using spoken American English, natural contractions ("you're", "doesn't", "won't", "here's"), short active sentences (8-18 words), and second-person wallet stakes ("Next time you spend $100 at Target...").
+   STRICTLY FORBIDDEN PHRASES: "Examining a simple...", "demonstrates how", "command astonishing", "negligible additional cost", "scales seamlessly", "frequently observe", "in today's economy", "furthermore", "delve into".
+2. CO-DESIGNED PACKAGING (NO 3X PARAPHRASE): Title sets the intrigue, `thumbnail_hook` poses the visual mystery, and Scene 0 immediately drops viewers into the conflict in <=20 words WITHOUT repeating `title` verbatim.
+3. STORY ESCALATION & CHAPTER CLIFFHANGERS (organize into 4 chapters, `chapter_title` 4-36 chars each):
+   - Chapter 1 ("The Hook & Wallet Stake"): 3 scenes opening with `hook_split` (<=200 chars), moving from macro scale straight to an everyday American shopper's bill. End with an open question bridging into Chapter 2.
+   - Chapter 2 ("How The Pricing Trap Works"): 3-4 scenes tracing exact dollar splits (`receipt_breakdown`, `dollar_split`, `flow_diagram`). End with a curiosity re-hook (e.g., "If stores hate losing that cut, why don't they just refuse it?").
+   - Chapter 3 ("Who Keeps Your Money"): 3-4 scenes revealing margins, moats, and historical evolution (`bar_chart`, `comparison_table`, `timeline_stack`). End with a bridge into the takeaway.
+   - Chapter 4 ("The System Takeaway"): 3 scenes ending with `loop_closer` (<=200 chars) delivering a memorable, non-repetitive consumer insight + natural closing payoff (do NOT repeat Scene 0 verbatim!).
+4. EXHIBIT WALKTHROUGH & REAL QUOTES: On data visuals (`receipt_breakdown`, `dollar_split`, `bar_chart`, `stat_counter`), explicitly walk viewers through at least 1-2 numbers visible on screen rather than summarizing vaguely. Only use `quote_highlight` for a real named person, company filing, or agency from the brief—NEVER write `"Leading financial analysts"` or `"Experts say"`.
+5. SCENES & TIMING: Total 12 to 15 scenes (`24-36` spoken words per middle scene; STRICTLY <= 200 chars on hook_split/loop_closer and <= 240 chars on middle scenes), totaling 360 to 540 words. NEVER repeat adjacent `scene_type`. Use >=5 distinct visual templates.
 - `hook_style`: one of "shock_metric", "contrarian_myth", "hidden_mechanism", "costly_mistake".
 - `sub_niche`: one of "us_business_money", "consumer_economics", "fintech_and_cards", "ai_business_models", "big_tech_money".
 - `accent_color`: hex like "#38BDF8", "#22C55E", "#F59E0B", "#A855F7", or "#F43F5E".
-- `title`: crisp 20-78 chars YouTube documentary title (avoid `#shorts` in title or description!).
-- `description`: 80-600 chars educational summary citing `{topic.source_name}` (NO `#shorts` tag — this is widescreen 16:9 long-form).
+- `title`: crisp 20-78 chars YouTube documentary title (avoid `#shorts`!).
+- `description`: 80-600 chars educational summary citing `{topic.source_name}` (NO `#shorts`).
 - `tags`: 6-12 relevant keywords; `pinned_comment`: sharp viewer debate question.
 - `thumbnail_stat`: 1 massive poster metric <= 8 chars (e.g. "$14T", "68%", "$0.00") grounded in the script.
 - `thumbnail_hook`: 2-4 high-CTR uppercase curiosity words <= 24 chars that NEVER repeat the full title (e.g. "NEVER LENDS $1", "PURE TOLLBOOTH", "HIDDEN 3% CUT").
@@ -194,9 +217,13 @@ def _review_longform_draft(
 
     prompt = (
         "Audit this 3-5 minute widescreen US Business explainer for factual grounding, "
-        "viewer retention, YPP compliance, and exact spoken-to-visual numeric consistency.\n\n"
-        f"Source:\n{topic.title}\n{topic.summary}\n\n"
-        f"Draft JSON:\n{json.dumps(bp.model_dump(), indent=2)[:12000]}"
+        "conversational voice, chapter transitions, YPP compliance, and exact spoken-to-visual numeric consistency.\n\n"
+        f"Source Brief:\n{format_topic_brief(topic)}\n\n"
+        f"Draft JSON:\n{json.dumps(bp.model_dump(), indent=2)[:12000]}\n\n"
+        "Reject (`approved=false`) if:\n"
+        "- Narration sounds like stiff academic essay prose instead of engaging conversational documentary storytelling.\n"
+        "- Chapters lack tension/re-hook bridges, Scene 0 paraphrases `title` verbatim, or Scene N repeats Scene 0.\n"
+        "- `quote_highlight` invents vague attributions like 'Financial Analysts' or numbers mismatch between visuals and speech."
     )
     dto = _generate_structured(client, model, prompt, GeminiCriticDTO, temperature=0.1)
     verdict = CriticVerdict(
@@ -248,7 +275,17 @@ def create_verified_longform_blueprint(
         last_verdict: CriticVerdict | None = None
         last_error: Exception | None = None
 
-        for idx, topic in enumerate(topic_pool):
+        for idx, raw_topic in enumerate(topic_pool):
+            topic = enrich_topic_context(raw_topic)
+            winning_hook = _generate_winning_hook(
+                client=client,
+                backup_clients=backup_clients,
+                gemini_model=model,
+                nvidia_keys=nvidia_api_keys or [],
+                nvidia_model=nvidia_model,
+                topic=topic,
+                mode="longform",
+            )
             feedback: list[str] | None = None
             for _ in range(max_attempts):
                 try:
@@ -259,6 +296,7 @@ def create_verified_longform_blueprint(
                         weights,
                         feedback=feedback,
                         preferred_hook_style=target_hook,
+                        winning_hook=winning_hook,
                     )
                 except (ValidationError, ValueError) as exc:
                     last_error = exc

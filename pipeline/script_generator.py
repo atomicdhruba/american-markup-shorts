@@ -14,7 +14,7 @@ from google.genai import types
 from google.genai.errors import APIError
 from pydantic import BaseModel, Field, ValidationError
 
-from .discovery import is_similar_to_recent, score_us_money_appeal
+from .discovery import enrich_topic_context, format_topic_brief, is_similar_to_recent, score_us_money_appeal
 from .models import CriticVerdict, ShortBlueprint, TopicCandidate
 
 TModel = TypeVar("TModel", bound=BaseModel)
@@ -61,10 +61,12 @@ class TopicSelection(BaseModel):
 
 
 class HookCandidatePayload(BaseModel):
-    """Single competing 0-3s opening hook concept for the 3-Hook Shootout."""
+    """Single competing opening hook + packaging bundle for the 3-Hook Shootout."""
 
     hook_style: str
     title: str
+    thumbnail_stat: Optional[str] = None
+    thumbnail_hook: Optional[str] = None
     kicker: str
     headline: str
     left_label: str
@@ -296,6 +298,71 @@ STALE_OPENER_PATTERNS = [
     r"^\s*welcome\s+back\b",
 ]
 
+AI_SLOP_PATTERNS = [
+    r"\bexamining\s+(?:a\s+)?simple\b",
+    r"\bdemonstrates\s+how\b",
+    r"\bfrequently\s+observe\b",
+    r"\bcommand\s+astonishing\b",
+    r"\bnegligible\s+additional\b",
+    r"\bscales\s+seamlessly\b",
+    r"\bdelve(?:s|d)?\s+into\b",
+    r"\bit\s+is\s+worth\s+noting\b",
+    r"\bin\s+conclusion\b",
+    r"\bunderscores\s+(?:the\s+)?importance\b",
+    r"\bpivotal\s+role\b",
+    r"\btapestry\s+of\b",
+]
+
+VAGUE_ATTRIBUTION_RE = re.compile(
+    r"^(?:leading\s+)?(?:financial\s+analysts|industry\s+(?:experts|observers)|market\s+analysts|many\s+experts|analysts|experts)\b",
+    flags=re.IGNORECASE,
+)
+
+CONTRACTION_RE = re.compile(
+    r"\b(?:you're|we're|they're|it's|that's|here's|what's|there's|isn't|aren't|wasn't|weren't|"
+    r"don't|doesn't|didn't|won't|can't|couldn't|shouldn't|wouldn't|you'll|we'll|they'll|you've|we've)\b",
+    flags=re.IGNORECASE,
+)
+
+
+def shared_scene_quality_issues(scenes: list[Any], *, full_text: str) -> list[str]:
+    """Deterministic checks shared by Shorts and Long-Form scripts (YMYL, AI slop, math, quotes)."""
+    issues: list[str] = []
+    for pattern in BANNED_YMYL_PATTERNS:
+        if re.search(pattern, full_text, flags=re.IGNORECASE):
+            issues.append(f"Matched restricted YMYL/spam phrase: {pattern}")
+
+    all_narrations = " ".join(str(getattr(s, "narration", "")) for s in scenes)
+    for pattern in AI_SLOP_PATTERNS:
+        if re.search(pattern, all_narrations, flags=re.IGNORECASE):
+            issues.append(
+                f"Narration uses textbook AI filler ({pattern}); rewrite in crisp spoken American English."
+            )
+            break
+
+    for prev, curr in zip(scenes, scenes[1:]):
+        if prev.scene_type == curr.scene_type:
+            issues.append(
+                f"Adjacent scenes repeat scene_type='{curr.scene_type}'; vary visual templates every beat"
+            )
+            break
+
+    for idx, sc in enumerate(scenes):
+        if sc.scene_type == "quote_highlight":
+            attr = str(getattr(sc, "attribution", "")).strip()
+            if VAGUE_ATTRIBUTION_RE.search(attr):
+                issues.append(
+                    f"Scene {idx} quote_highlight uses vague attribution '{attr}'; cite a real named source or use callout_card."
+                )
+        elif sc.scene_type == "dollar_split":
+            segments = getattr(sc, "segments", []) or []
+            total_pct = sum(float(getattr(seg, "share_pct", 0.0)) for seg in segments)
+            if not (94.0 <= total_pct <= 106.0):
+                issues.append(
+                    f"Scene {idx} dollar_split segments sum to {total_pct:.1f}%, must sum cleanly near 100%."
+                )
+    return issues
+
 
 def _candidate_model_chain(primary_model: str) -> list[str]:
     seen: list[str] = []
@@ -376,6 +443,7 @@ def _nvidia_generate_structured(
     user_prompt: str,
     schema: type[TModel],
     temperature: float = 0.1,
+    max_tokens: int = 1200,
 ) -> TModel | None:
     """Query NVIDIA NIM OpenAI-compatible chat completions across key & model fallbacks."""
     if not nvidia_keys:
@@ -402,7 +470,7 @@ def _nvidia_generate_structured(
                                 {"role": "system", "content": system_prompt},
                                 {"role": "user", "content": user_prompt},
                             ],
-                            "max_tokens": 500,
+                            "max_tokens": max_tokens,
                             "temperature": temperature,
                         },
                     )
@@ -424,9 +492,9 @@ def _nvidia_generate_structured(
     return None
 
 
-def _is_valid_hook_candidate(cand: HookCandidatePayload) -> bool:
+def _is_valid_hook_candidate(cand: HookCandidatePayload, *, max_words: int = 13) -> bool:
     words = cand.narration.strip().split()
-    if not (5 <= len(words) <= 13):
+    if not (5 <= len(words) <= max_words):
         return False
     if not (cand.title.strip() and cand.headline.strip() and cand.left_value.strip() and cand.right_value.strip()):
         return False
@@ -441,21 +509,29 @@ def _generate_winning_hook(
     nvidia_keys: list[str],
     nvidia_model: str,
     topic: TopicCandidate,
+    mode: str = "short",
 ) -> HookCandidatePayload | None:
-    """Draft 3 competing 0-3s hook concepts and pick the top-scoring angle via cross-LLM judge."""
+    """Draft 3 competing packaging + opening hook bundles and pick the top angle via cross-LLM judge."""
     if not hasattr(client, "models"):
         return None
-    shootout_prompt = f"""You are a viral YouTube Shorts strategist for "American Markup" (US consumer economics & business mechanics).
-Generate EXACTLY 3 sharply different opening hook concepts (Title + Scene 0 Hook Split) for this topic.
+    is_longform = mode == "longform"
+    opener_rule = (
+        "3. `narration`: Scene 0 spoken cold open MUST be 10-19 words creating immediate curiosity that ESCALATES the click (NEVER repeat or paraphrase `title` verbatim!)."
+        if is_longform
+        else "3. `narration`: Scene 0 spoken opener MUST be 6-11 words (~2.2s) creating instant tension that ESCALATES the click (NEVER paraphrase `title` verbatim!). Zero filler."
+    )
+    format_label = "YouTube 16:9 Deep Dive documentary" if is_longform else "YouTube Shorts"
+    title_bounds = "20-76 chars" if is_longform else "15-58 chars"
+    shootout_prompt = f"""You are a viral {format_label} packaging & retention strategist for "American Markup" (US consumer economics & business mechanics).
+Generate EXACTLY 3 sharply different Packaging + Opening Hook bundles (Title + Thumbnail Stat/Hook + Scene 0 Hook Split) for this topic.
 
 SOURCE TOPIC (use ONLY facts supported below — NEVER invent dollar numbers or percentages):
-Title: {topic.title}
-Summary: {topic.summary}
+{format_topic_brief(topic)}
 
 REQUIREMENTS FOR EACH OF THE 3 CANDIDATES:
 1. Distinct angle across the 3: use 3 different `hook_style` values from ["shock_metric", "contrarian_myth", "costly_mistake", "hidden_mechanism"].
-2. `title`: crisp curiosity-driven YouTube Shorts title (15-58 chars, NO quotes).
-3. `narration`: Scene 0 spoken opener MUST be 6-11 words (~2.2s) creating instant tension in the first 7 words. Zero filler ("Did you know", "In today's video").
+2. Co-designed Title + Thumbnail: `title` ({title_bounds}, NO quotes), `thumbnail_stat` (<=8 chars like "$14T", "72%", "$0.00"), and `thumbnail_hook` (2-4 uppercase words <=24 chars creating curiosity WITHOUT repeating `title`).
+{opener_rule}
 4. `kicker` <= 24 chars, `headline` <= 52 chars, `left_label`/`right_label` <= 20 chars, `left_value`/`right_value` <= 16 chars showing stark numeric/price contrast."""
     try:
         shootout = _generate_structured(
@@ -470,19 +546,26 @@ REQUIREMENTS FOR EACH OF THE 3 CANDIDATES:
         print(f"[hook-shootout] Skipped hook competition ({type(exc).__name__}); falling back to single draft.")
         return None
 
-    valid = [c for c in shootout.candidates if _is_valid_hook_candidate(c)]
+    max_w = 21 if is_longform else 13
+    valid = [c for c in shootout.candidates if _is_valid_hook_candidate(c, max_words=max_w)]
     if not valid:
         return None
     if len(valid) == 1:
         return valid[0]
 
     listing = "\n".join(
-        f"[{i}] ({c.hook_style}) Title: {c.title} | Spoken: \"{c.narration}\" | Visual: {c.left_label}={c.left_value} vs {c.right_label}={c.right_value}"
+        f"[{i}] ({c.hook_style}) Title: {c.title} | Thumb: [{c.thumbnail_stat or ''}] {c.thumbnail_hook or ''} | "
+        f"Spoken: \"{c.narration}\" | Visual: {c.left_label}={c.left_value} vs {c.right_label}={c.right_value}"
         for i, c in enumerate(valid)
     )
+    judge_goal = (
+        "highest Browse CTR and 30-second cold-open hold"
+        if is_longform
+        else "<20% swipe-away in seconds 0-3"
+    )
     judge_prompt = (
-        "Score these YouTube Shorts opening hooks for everyday US viewers scrolling the Shorts feed.\n"
-        "Pick the `winner_index` (0-based) most likely to achieve <20% swipe-away in seconds 0-3 while staying strictly factual to the source.\n"
+        f"Score these {format_label} packaging & opening hook bundles for everyday US viewers.\n"
+        f"Pick the `winner_index` (0-based) most likely to earn {judge_goal}, where Thumbnail + Title + Spoken Opener escalate cleanly instead of repeating the same sentence, while staying strictly factual to the source.\n"
         f"Source: {topic.title} — {topic.summary}\n\nCandidates:\n{listing}\n\n"
         "Return strict JSON with keys: winner_index (int), retention_prediction (1-10), reason (str)."
     )
@@ -490,10 +573,11 @@ REQUIREMENTS FOR EACH OF THE 3 CANDIDATES:
     judgment = _nvidia_generate_structured(
         nvidia_keys=nvidia_keys,
         primary_model=nvidia_model,
-        system_prompt="You are a ruthless YouTube Shorts retention editor. Output ONLY valid JSON.",
+        system_prompt="You are a ruthless YouTube retention & packaging editor. Output ONLY valid JSON.",
         user_prompt=judge_prompt,
         schema=HookJudgeVerdict,
         temperature=0.1,
+        max_tokens=700,
     )
     if judgment is None:
         try:
@@ -515,6 +599,23 @@ REQUIREMENTS FOR EACH OF THE 3 CANDIDATES:
     return chosen
 
 
+def _soften_stiff_phrases(text: str) -> str:
+    """Convert common stiff uncontracted pairs in spoken narration to natural American speech."""
+    replacements = (
+        (r"\b(Here|here)\s+is\b", r"\1's"),
+        (r"\b(That|that)\s+is\b", r"\1's"),
+        (r"\b(You|you)\s+are\b", r"\1're"),
+        (r"\b(We|we)\s+are\b", r"\1're"),
+        (r"\b(They|they)\s+are\b", r"\1're"),
+        (r"\b(Do|do)\s+not\b", r"\1n't"),
+        (r"\b(Does|does)\s+not\b", r"\1n't"),
+    )
+    out = text
+    for pat, rep in replacements:
+        out = re.sub(pat, rep, out)
+    return out
+
+
 def _dto_scene_to_dict(sc: GeminiSceneDTO) -> dict[str, Any]:
     """Convert a single LLM scene DTO into a strict SceneInput dict payload."""
     st = sc.scene_type.strip()
@@ -523,7 +624,7 @@ def _dto_scene_to_dict(sc: GeminiSceneDTO) -> dict[str, Any]:
         raise ValueError(f"Scene with scene_type='{st}' is missing its '{st}' payload object")
     payload = payload_obj.model_dump()
     payload["scene_type"] = st
-    payload["narration"] = sc.narration.strip()
+    payload["narration"] = _soften_stiff_phrases(sc.narration.strip())
     if sc.broll_query and sc.broll_query.strip():
         payload["broll_query"] = sc.broll_query.strip()[:60]
     clean_sfx = sc.sfx.strip()
@@ -636,11 +737,13 @@ def generate_blueprint(
         )
 
     winning_hook_block = ""
-    if winning_hook is not None and not feedback:
+    if winning_hook is not None:
         winning_hook_block = (
-            "\nWINNING 3-HOOK SHOOTOUT ANGLE (lock `title`, `hook_style`, and Scene 0 `hook_split` tightly to this winning hook unless a number contradicts the source):\n"
+            "\nWINNING 3-HOOK SHOOTOUT ANGLE (lock `title`, `hook_style`, `thumbnail_stat`, `thumbnail_hook`, and Scene 0 `hook_split` tightly to this winning angle unless a number contradicts the source):\n"
             f"- hook_style: {winning_hook.hook_style}\n"
             f"- title: {winning_hook.title}\n"
+            f"- thumbnail_stat: {winning_hook.thumbnail_stat or ''}\n"
+            f"- thumbnail_hook: {winning_hook.thumbnail_hook or ''}\n"
             f"- Scene 0 spoken narration: {winning_hook.narration}\n"
             f"- Scene 0 hook_split: kicker={winning_hook.kicker!r}, headline={winning_hook.headline!r}, "
             f"left=({winning_hook.left_label!r}: {winning_hook.left_value!r}), "
@@ -656,27 +759,26 @@ def generate_blueprint(
     prompt = f"""You are the lead writer and motion director for "American Markup", a viral US YouTube Shorts show explaining the hidden markups, fees, and business math behind everyday American spending.
 
 SOURCE TOPIC (stay strictly grounded in these facts and verified context — NEVER invent fake percentages, dollar amounts, or quotes):
-Title: {topic.title}
-Source: {topic.source_name} ({topic.source_url})
-Summary: {topic.summary}
+{format_topic_brief(topic)}
 {winning_hook_block}
 ADAPTIVE STRATEGY WEIGHTS:
 {_pick_weighted_guidance(weights)}
 {hook_directive}
 
-HOOK STYLE PLAYBOOK (Scene 0 MUST create immediate tension in its first 7 words):
+HOOK STYLE PLAYBOOK (Scene 0 MUST create immediate tension in its first 7 words WITHOUT repeating `title` verbatim):
 - "shock_metric": Lead with a jaw-dropping dollar figure on an everyday item (e.g. "Why a 79-dollar printer needs 3,000-dollar ink...").
 - "hidden_mechanism": Expose an invisible receipt/app trick happening behind the scenes (e.g. "Every tap in this coffee app funds...").
 - "costly_mistake": Show how a normal habit quietly costs regular shoppers extra money (e.g. "Paying cash at checkout quietly charges you...").
 - "contrarian_myth": Frame a common belief as a trap, NEVER as a flat true-sounding statement (e.g. "Think your bank pays for two percent cash back? Think again.").
 
 STORYTELLING & RETENTION ARCHITECTURE (CRITICAL):
-1. PERSONAL WALLET STAKES: Frame the story around an everyday US shopper's receipt, bill, or habit—NOT dry corporate MBA jargon.
-2. VOICE vs. VISUAL SEPARATION:
-   - Spoken `narration` tells the story in punchy, natural spoken American English (use contractions like "you're", "doesn't", "that's", short active sentences).
-   - On-screen visuals show PROOF ONLY (receipt line items, dollar splits, numbers, 2-5 word labels). NEVER repeat the spoken sentence inside a card!
-3. EXACT NUMBER PARITY & CLEAN TEXT:
+1. PERSONAL WALLET STAKES: Frame the story around an everyday US shopper's receipt, bill, or habit—NOT dry corporate MBA jargon. Pull concrete figures, dates, and company names from the Verified Source Excerpt when present.
+2. VOICE vs. VISUAL SYNCHRONIZATION:
+   - Spoken `narration` tells the story in punchy, natural spoken American English (use contractions like "you're", "doesn't", "that's", short active sentences). Never use stiff academic filler ("Examining...", "demonstrates how", "command astonishing", "scales seamlessly").
+   - On-screen visuals show PROOF ONLY (receipt line items, dollar splits, numbers, 2-5 word labels). Walk listeners directly through at least 1-2 numbers visible on-screen on `receipt_breakdown`, `dollar_split`, `bar_chart`, and `stat_counter` rather than speaking abstractly!
+3. EXACT NUMBER PARITY & VERIFIABLE QUOTES:
    - Every spoken number MUST match the on-screen visual number (if screen shows "$1.6B", narration MUST say "$1.6 billion", NEVER "over one billion").
+   - Use `quote_highlight` ONLY when attributing a real named person, agency, or filing from the brief—NEVER fake `"Leading financial analysts"` attributions.
    - Never insert unnatural hyphens (write "unregulated", not "un-regulated").
 4. FAST VISUAL PACING (7 to 9 scenes, 75 to 115 words total, ~23-32 seconds):
    - Scene 0 (`hook_split`) narration MUST be 6 to 11 spoken words (~1.8-2.5 seconds) so the opening shock cuts straight into visual proof before viewers swipe.
@@ -717,10 +819,7 @@ FIELD ENUM & LENGTH CONTRACT:
 
 def _deterministic_policy_check(blueprint: ShortBlueprint) -> list[str]:
     full_text = " ".join(s.narration for s in blueprint.scenes) + " " + blueprint.title
-    issues: list[str] = []
-    for pattern in BANNED_YMYL_PATTERNS:
-        if re.search(pattern, full_text, flags=re.IGNORECASE):
-            issues.append(f"Matched restricted YMYL/spam phrase: {pattern}")
+    issues = shared_scene_quality_issues(blueprint.scenes, full_text=full_text)
     opener = blueprint.scenes[0].narration
     if len(opener.split()) > 13:
         issues.append("Scene 0 hook_split narration exceeds 13 words; tighten opening hook to <=11 words (~2.5s)")
@@ -730,10 +829,11 @@ def _deterministic_policy_check(blueprint: ShortBlueprint) -> list[str]:
             break
     if len(set(s.scene_type for s in blueprint.scenes)) < 4:
         issues.append("Need at least 4 distinct scene types for high visual retention")
-    for prev, curr in zip(blueprint.scenes, blueprint.scenes[1:]):
-        if prev.scene_type == curr.scene_type:
-            issues.append(f"Adjacent scenes repeat scene_type='{curr.scene_type}'; vary visual templates every beat")
-            break
+    closer_txt = blueprint.scenes[-1].narration.strip()
+    if closer_txt.endswith((".", "!", "?", "…")):
+        issues.append(
+            "Final loop_closer narration ends with terminal punctuation; end mid-clause with NO period/ellipsis so audio loops straight into Scene 0"
+        )
     return issues
 
 
@@ -761,13 +861,14 @@ def review_blueprint(
     prompt = (
         "Audit this YouTube Short draft for YPP 'Inauthentic Content' risk, factual accuracy, "
         "US viewer retention, and policy compliance.\n\n"
-        f"Source Summary:\n{topic.title}\n{topic.summary}\n\n"
+        f"Source Brief:\n{format_topic_brief(topic)}\n\n"
         f"Draft JSON:\n{json.dumps(blueprint.model_dump(), indent=2)}\n\n"
         "Score factual_score and retention_score from 1 to 10.\n"
         "Reject (`approved=false`) if:\n"
         "- It invents unsupported numbers/claims contradicting the source, OR spoken narration numbers mismatch on-screen scene numbers.\n"
-        "- Scene 0 sounds like a slow Wikipedia definition, lacks stark dollar/number contrast on hook_split cards, or states a myth without tension in the first 7 words.\n"
-        "- Visual cards parrot the full spoken narration sentence instead of showing crisp proof/labels.\n"
+        "- Scene 0 sounds like a slow Wikipedia definition, paraphrases `title` verbatim instead of escalating tension, or lacks stark dollar/number contrast on hook_split cards.\n"
+        "- Visual cards parrot the full spoken narration sentence, OR `quote_highlight` uses generic unverified attributions like 'Financial Analysts'.\n"
+        "- Narration uses stiff academic AI clichés instead of crisp spoken American English.\n"
         "- The final loop_closer narration does not connect grammatically into Scene 0's first word.\n"
         "- It gives personalized investing, medical, or legal advice.\n"
         "- Visual text exceeds container lengths or feels repetitive."
@@ -804,9 +905,9 @@ def _apply_nvidia_cross_critic(
     if not nvidia_keys or not verdict.approved:
         return verdict
     prompt = (
-        "Audit this YouTube Short draft for YPP 'Inauthentic Content' risk, factual accuracy, "
+        "Audit this YouTube draft for YPP 'Inauthentic Content' risk, factual accuracy, "
         "US viewer retention, and policy compliance.\n\n"
-        f"Source Summary:\n{topic.title}\n{topic.summary}\n\n"
+        f"Source Brief:\n{format_topic_brief(topic)}\n\n"
         f"Draft JSON:\n{json.dumps(blueprint.model_dump(), indent=2)}"
     )
     nim_dto = _nvidia_generate_structured(
@@ -820,6 +921,7 @@ def _apply_nvidia_cross_critic(
         user_prompt=prompt,
         schema=GeminiCriticDTO,
         temperature=0.05,
+        max_tokens=900,
     )
     if nim_dto is not None:
         nim_fact = max(1, min(10, nim_dto.factual_score))
@@ -981,6 +1083,7 @@ RULES FOR EVERY GENERATED TOPIC:
                 user_prompt=prompt,
                 schema=DynamicTopicBatchPayload,
                 temperature=0.5,
+                max_tokens=2400,
             )
     finally:
         _BACKUP_CLIENTS_CTX.reset(ctx_token)
@@ -1041,7 +1144,8 @@ def create_verified_blueprint(
         last_verdict: CriticVerdict | None = None
         last_error: Exception | None = None
 
-        for idx, topic in enumerate(topic_pool):
+        for idx, raw_topic in enumerate(topic_pool):
+            topic = enrich_topic_context(raw_topic)
             bp, verdict, err = _draft_and_review_topic(
                 client=client,
                 model=model,

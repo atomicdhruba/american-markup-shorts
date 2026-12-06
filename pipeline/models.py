@@ -31,6 +31,12 @@ class TopicCandidate(BaseModel):
     source_url: str
     summary: str = Field(..., min_length=10, max_length=2000)
     keywords: list[str] = Field(default_factory=list)
+    research_context: str = Field(default="", max_length=3000)
+
+    @field_validator("research_context", mode="before")
+    @classmethod
+    def clamp_research_context(cls, v: object) -> str:
+        return str(v or "").strip()[:3000]
 
 
 class HookSplitScene(BaseModel):

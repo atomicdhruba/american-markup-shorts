@@ -504,3 +504,79 @@ def fetch_candidate_topics(max_per_feed: int = 8) -> list[TopicCandidate]:
     candidates.extend(EVERGREEN_BANK)
     candidates.sort(key=score_us_money_appeal, reverse=True)
     return candidates
+
+
+_STRIP_BLOCKS_RE = re.compile(
+    r"<(?:script|style|noscript|svg|header|footer|nav|aside)[^>]*>.*?</(?:script|style|noscript|svg|header|footer|nav|aside)>",
+    flags=re.IGNORECASE | re.DOTALL,
+)
+_P_TAG_RE = re.compile(r"<p\b[^>]*>(.*?)</p>", flags=re.IGNORECASE | re.DOTALL)
+_BOILERPLATE_RE = re.compile(
+    r"\b(?:cookie|privacy policy|terms of use|subscribe now|sign up for our newsletter|all rights reserved|advertisement|skip to content)\b",
+    flags=re.IGNORECASE,
+)
+
+
+def _extract_clean_article_text(html_body: str, max_chars: int = 2400) -> str:
+    """Extract readable article paragraphs from HTML while discarding chrome/scripts."""
+    cleaned_html = _STRIP_BLOCKS_RE.sub(" ", html_body or "")
+    paragraphs: list[str] = []
+    for raw_p in _P_TAG_RE.findall(cleaned_html):
+        txt = unescape(re.sub(r"<[^>]+>", " ", raw_p))
+        txt = re.sub(r"\s+", " ", txt).strip()
+        if len(txt) < 45 or _BOILERPLATE_RE.search(txt):
+            continue
+        paragraphs.append(txt)
+        if sum(len(p) + 1 for p in paragraphs) >= max_chars:
+            break
+
+    if not paragraphs:
+        fallback = unescape(re.sub(r"<[^>]+>", " ", cleaned_html))
+        fallback = re.sub(r"\s+", " ", fallback).strip()
+        if len(fallback) >= 120 and not _BOILERPLATE_RE.search(fallback[:200]):
+            return fallback[:max_chars]
+        return ""
+    return "\n".join(paragraphs)[:max_chars]
+
+
+def enrich_topic_context(topic: TopicCandidate, *, timeout_s: float = 5.0) -> TopicCandidate:
+    """Best-effort fetch of source page prose to ground scripts with real figures and mechanisms."""
+    if topic.research_context.strip():
+        return topic
+    url = (topic.source_url or "").strip()
+    if not url.startswith("https://"):
+        return topic
+    low_url = url.lower()
+    if any(host in low_url for host in ("example.com", "example.org", "localhost", "127.0.0.1")):
+        return topic
+
+    headers = {
+        "User-Agent": "Mozilla/5.0 (compatible; AmericanMarkupResearch/1.0)",
+        "Accept": "text/html,application/xhtml+xml,text/plain",
+    }
+    try:
+        with httpx.Client(timeout=timeout_s, follow_redirects=True, headers=headers) as client:
+            resp = client.get(url)
+            if resp.status_code != 200:
+                return topic
+            ctype = (resp.headers.get("content-type") or "").lower()
+            if ctype and not any(t in ctype for t in ("text/html", "text/plain", "application/xhtml")):
+                return topic
+            excerpt = _extract_clean_article_text(resp.text)
+            if len(excerpt) < 120:
+                return topic
+            return topic.model_copy(update={"research_context": excerpt})
+    except Exception:
+        return topic
+
+
+def format_topic_brief(topic: TopicCandidate) -> str:
+    """Format topic summary plus optional enriched article facts for LLM prompts."""
+    lines = [
+        f"Title: {topic.title}",
+        f"Source: {topic.source_name} ({topic.source_url})",
+        f"Summary: {topic.summary}",
+    ]
+    if topic.research_context.strip():
+        lines.append(f"Verified Source Excerpt:\n{topic.research_context.strip()}")
+    return "\n".join(lines)
