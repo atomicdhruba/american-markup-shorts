@@ -1,5 +1,11 @@
 import React from "react";
-import { AbsoluteFill, Easing, interpolate, useCurrentFrame } from "remotion";
+import { AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import {
+  CONDENSED_FONT,
+  ObsidianCard,
+  SCENE_PADDING,
+  SceneTitleHeader,
+} from "../components/MotionPrimitives";
 
 type TimelineEvent = {
   year: string;
@@ -14,124 +20,137 @@ type Props = {
 
 export const TimelineStackScene: React.FC<Props> = ({ data, accentColor }) => {
   const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
 
   const title = String(data.timeline_title ?? "TIMELINE");
   const rawEvents = Array.isArray(data.events) ? (data.events as TimelineEvent[]) : [];
+  const spinePct = interpolate(frame, [2, 26], [0, 100], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+    easing: Easing.bezier(0.16, 1, 0.3, 1),
+  });
 
   return (
     <AbsoluteFill
       style={{
-        padding: "185px 135px 460px 64px",
+        padding: SCENE_PADDING,
         display: "flex",
         flexDirection: "column",
         justifyContent: "center",
-        gap: 26,
+        gap: 24,
       }}
     >
-      <h2
-        style={{
-          margin: 0,
-          fontSize: 52,
-          lineHeight: 1.08,
-          fontWeight: 800,
-          color: "#FFFFFF",
-          textShadow: "0 6px 24px rgba(0, 0, 0, 0.85)",
-        }}
-      >
-        {title}
-      </h2>
+      <SceneTitleHeader title={title} accentColor={accentColor} eyebrow="EVOLUTION" />
 
-      <div
+      <ObsidianCard
+        accentColor={accentColor}
+        sheenDelay={20}
         style={{
           display: "flex",
           flexDirection: "column",
-          gap: 0,
-          padding: "26px 26px 8px 64px",
-          borderRadius: 26,
-          backgroundColor: "rgba(8, 12, 22, 0.72)",
-          backdropFilter: "blur(14px)",
-          border: "1px solid rgba(255, 255, 255, 0.16)",
+          padding: "28px 28px 10px 64px",
         }}
       >
         <div
           style={{
+            position: "relative",
             display: "flex",
             flexDirection: "column",
-            gap: 0,
             paddingLeft: 32,
-            borderLeft: `4px solid ${accentColor}66`,
           }}
         >
-        {rawEvents.map((evt, idx) => {
-          const delay = idx * 5;
-          const reveal = interpolate(frame, [delay + 2, delay + 12], [0, 1], {
-            extrapolateLeft: "clamp",
-            extrapolateRight: "clamp",
-            easing: Easing.bezier(0.16, 1, 0.3, 1),
-          });
+          {/* Animated growing vertical timeline spine */}
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              top: 12,
+              width: 4,
+              height: `${spinePct * 0.9}%`,
+              background: `linear-gradient(180deg, ${accentColor} 0%, #FFE14D 100%)`,
+              boxShadow: `0 0 12px ${accentColor}88`,
+              borderRadius: 99,
+            }}
+          />
 
-          return (
-            <div
-              key={`${evt.year}-${idx}`}
-              style={{
-                display: "flex",
-                flexDirection: "column",
-                gap: 6,
-                paddingBottom: 32,
-                position: "relative",
-                opacity: reveal,
-                translate: `${(1 - reveal) * -24}px 0px`,
-              }}
-            >
-              {/* Timeline dot */}
+          {rawEvents.map((evt, idx) => {
+            const delay = idx * 5;
+            const reveal = interpolate(frame, [delay + 2, delay + 13], [0, 1], {
+              extrapolateLeft: "clamp",
+              extrapolateRight: "clamp",
+              easing: Easing.bezier(0.16, 1, 0.3, 1),
+            });
+            const nodePop = spring({
+              frame: Math.max(0, frame - delay),
+              fps,
+              config: { damping: 12, stiffness: 250 },
+            });
+            const isLast = idx === rawEvents.length - 1;
+
+            return (
               <div
+                key={`${evt.year}-${idx}`}
                 style={{
-                  position: "absolute",
-                  left: -46,
-                  top: 10,
-                  width: 24,
-                  height: 24,
-                  borderRadius: "50%",
-                  backgroundColor: accentColor,
-                  border: "4px solid #060913",
-                  boxShadow: `0 0 12px ${accentColor}66`,
-                }}
-              />
-              <span
-                style={{
-                  fontSize: 28,
-                  fontWeight: 700,
-                  color: accentColor,
-                  letterSpacing: "0.06em",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 5,
+                  paddingBottom: 28,
+                  position: "relative",
+                  opacity: reveal,
+                  translate: `${(1 - reveal) * -22}px 0px`,
                 }}
               >
-                {evt.year}
-              </span>
-              <span
-                style={{
-                  fontSize: 36,
-                  fontWeight: 700,
-                  color: "#F8FAFC",
-                  lineHeight: 1.15,
-                }}
-              >
-                {evt.event}
-              </span>
-              <span
-                style={{
-                  fontSize: 28,
-                  fontWeight: 500,
-                  color: "#CBD5E1",
-                  lineHeight: 1.3,
-                }}
-              >
-                {evt.detail}
-              </span>
-            </div>
-          );
-        })}
+                {/* Animated milestone node ring */}
+                <div
+                  style={{
+                    position: "absolute",
+                    left: -44,
+                    top: 8,
+                    width: 24,
+                    height: 24,
+                    borderRadius: "50%",
+                    backgroundColor: isLast ? "#FFE14D" : accentColor,
+                    border: "4px solid #040711",
+                    boxShadow: `0 0 16px ${isLast ? "#FFE14D" : accentColor}`,
+                    transform: `scale(${nodePop})`,
+                  }}
+                />
+                <span
+                  style={{
+                    fontFamily: CONDENSED_FONT,
+                    fontSize: 28,
+                    fontWeight: 800,
+                    color: isLast ? "#FFE14D" : accentColor,
+                    letterSpacing: "0.08em",
+                  }}
+                >
+                  {evt.year.toUpperCase()}
+                </span>
+                <span
+                  style={{
+                    fontSize: 34,
+                    fontWeight: 800,
+                    color: "#FFFFFF",
+                    lineHeight: 1.12,
+                  }}
+                >
+                  {evt.event}
+                </span>
+                <span
+                  style={{
+                    fontSize: 27,
+                    fontWeight: 500,
+                    color: "#CBD5E1",
+                    lineHeight: 1.28,
+                  }}
+                >
+                  {evt.detail}
+                </span>
+              </div>
+            );
+          })}
         </div>
-      </div>
+      </ObsidianCard>
     </AbsoluteFill>
   );
 };

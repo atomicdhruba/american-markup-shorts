@@ -50,7 +50,7 @@ const BackdropLayer: React.FC<{
   return (
     <AbsoluteFill
       style={{
-        filter: "brightness(0.68) contrast(1.10) saturate(1.04)",
+        filter: "brightness(0.76) contrast(1.18) saturate(1.16)",
         transform: `scale(${zoom}) translateX(${mediaType === "image" ? panX : 0}px)`,
       }}
     >
@@ -119,18 +119,18 @@ export const SceneBackdrop: React.FC<Props> = ({
         />
       )}
 
-      {/* Editorial contrast scrim so graphics & captions always pop over any footage */}
+      {/* Editorial contrast scrim + radial lens vignette */}
       <AbsoluteFill
         style={{
           background:
-            "linear-gradient(180deg, rgba(6,9,19,0.65) 0%, rgba(6,9,19,0.18) 28%, rgba(6,9,19,0.28) 58%, rgba(6,9,19,0.86) 100%)",
+            "radial-gradient(circle at 50% 44%, transparent 32%, rgba(4,7,17,0.68) 100%), linear-gradient(180deg, rgba(4,7,17,0.66) 0%, rgba(4,7,17,0.14) 30%, rgba(4,7,17,0.28) 58%, rgba(4,7,17,0.88) 100%)",
         }}
       />
 
-      {/* Subtle accent edge glow */}
+      {/* Accent atmospheric edge glow */}
       <AbsoluteFill
         style={{
-          background: `radial-gradient(circle at 50% 35%, ${accentColor}1C 0%, transparent 65%)`,
+          background: `radial-gradient(circle at 50% 34%, ${accentColor}26 0%, transparent 62%)`,
         }}
       />
     </AbsoluteFill>

@@ -153,11 +153,11 @@ export const SafeCaptions: React.FC<Props> = ({ captions, widescreen = false }) 
           const popFrame = Math.max(0, frame - Math.floor((token.fromMs / 1000) * fps));
           const wordScale = isSpoken
             ? 1 +
-              0.07 *
+              0.11 *
                 spring({
                   frame: popFrame,
                   fps,
-                  config: { damping: 14, stiffness: 320 },
+                  config: { damping: 13, stiffness: 340 },
                 })
             : 1;
 
@@ -169,10 +169,12 @@ export const SafeCaptions: React.FC<Props> = ({ captions, widescreen = false }) 
                 fontWeight: 900,
                 letterSpacing: "-0.02em",
                 lineHeight: 1.08,
-                color: isKeyword ? "#FFD43B" : "#FFFFFF",
-                WebkitTextStroke: "5px #020617",
+                color: isKeyword ? "#FFE14D" : "#FFFFFF",
+                WebkitTextStroke: "6px #02060E",
                 paintOrder: "stroke fill",
-                textShadow: "0 8px 24px rgba(0, 0, 0, 0.96)",
+                textShadow: isKeyword
+                  ? "0 8px 26px rgba(0, 0, 0, 0.98), 0 0 22px rgba(255, 225, 77, 0.45)"
+                  : "0 8px 24px rgba(0, 0, 0, 0.98)",
                 scale: String(wordScale),
                 display: "inline-block",
               }}

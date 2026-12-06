@@ -1,5 +1,11 @@
 import React from "react";
 import { AbsoluteFill, Easing, interpolate, useCurrentFrame } from "remotion";
+import {
+  CONDENSED_FONT,
+  ObsidianCard,
+  SCENE_PADDING,
+  SceneTitleHeader,
+} from "../components/MotionPrimitives";
 
 type BarItem = {
   label: string;
@@ -24,43 +30,51 @@ export const BarChartScene: React.FC<Props> = ({ data, accentColor }) => {
   return (
     <AbsoluteFill
       style={{
-        padding: "185px 135px 460px 64px",
+        padding: SCENE_PADDING,
         display: "flex",
         flexDirection: "column",
         justifyContent: "center",
-        gap: 28,
+        gap: 24,
       }}
     >
-      <h2
-        style={{
-          margin: 0,
-          fontSize: 54,
-          lineHeight: 1.1,
-          fontWeight: 800,
-          color: "#FFFFFF",
-          textShadow: "0 6px 24px rgba(0, 0, 0, 0.85)",
-        }}
-      >
-        {title}
-      </h2>
+      <SceneTitleHeader title={title} accentColor={accentColor} eyebrow="DATA BREAKDOWN" />
 
-      <div
+      <ObsidianCard
+        accentColor={accentColor}
+        sheenDelay={18}
         style={{
           width: "100%",
           padding: "32px 30px",
-          borderRadius: 28,
-          backgroundColor: "rgba(8, 12, 22, 0.74)",
-          backdropFilter: "blur(14px)",
-          border: "1px solid rgba(255, 255, 255, 0.18)",
-          boxShadow: "0 20px 44px rgba(0, 0, 0, 0.5)",
           display: "flex",
           flexDirection: "column",
           gap: 26,
         }}
       >
+        {/* Subtle vertical telemetry chart gridlines */}
+        <svg
+          width="100%"
+          height="100%"
+          viewBox="0 0 800 320"
+          preserveAspectRatio="none"
+          style={{ position: "absolute", inset: 0, opacity: 0.14, pointerEvents: "none" }}
+        >
+          {[200, 400, 600].map((x) => (
+            <line
+              key={x}
+              x1={x}
+              y1="0"
+              x2={x}
+              y2="320"
+              stroke="#E2E8F0"
+              strokeWidth="1.5"
+              strokeDasharray="6 6"
+            />
+          ))}
+        </svg>
+
         {rawBars.map((bar, idx) => {
           const delay = idx * 4;
-          const grow = interpolate(frame, [delay, delay + 14], [0, 1], {
+          const grow = interpolate(frame, [delay, delay + 16], [0, 1], {
             extrapolateLeft: "clamp",
             extrapolateRight: "clamp",
             easing: Easing.bezier(0.16, 1, 0.3, 1),
@@ -82,10 +96,12 @@ export const BarChartScene: React.FC<Props> = ({ data, accentColor }) => {
                 </span>
                 <span
                   style={{
-                    fontSize: 36,
-                    fontWeight: 700,
+                    fontFamily: CONDENSED_FONT,
+                    fontSize: 40,
+                    fontWeight: 800,
                     fontVariantNumeric: "tabular-nums",
-                    color: isWinner ? accentColor : "#94A3B8",
+                    color: isWinner ? "#FFE14D" : "#94A3B8",
+                    letterSpacing: "0.02em",
                   }}
                 >
                   {bar.display_value}
@@ -105,17 +121,30 @@ export const BarChartScene: React.FC<Props> = ({ data, accentColor }) => {
                     width: `${widthPct}%`,
                     height: "100%",
                     borderRadius: 12,
-                    backgroundColor: isWinner ? accentColor : "#475569",
+                    background: isWinner
+                      ? `linear-gradient(90deg, ${accentColor} 0%, #FFE14D 100%)`
+                      : "linear-gradient(90deg, #334155 0%, #64748B 100%)",
+                    boxShadow: isWinner ? `0 0 22px ${accentColor}77` : "none",
+                    borderRight: isWinner ? "4px solid #FFFFFF" : "none",
                   }}
                 />
               </div>
             </div>
           );
         })}
-      </div>
+      </ObsidianCard>
 
       {footnote ? (
-        <span style={{ fontSize: 30, fontWeight: 600, color: "#94A3B8" }}>{footnote}</span>
+        <div
+          style={{
+            padding: "12px 18px",
+            borderLeft: `4px solid ${accentColor}`,
+            backgroundColor: "rgba(6, 10, 22, 0.85)",
+            borderRadius: "0 12px 12px 0",
+          }}
+        >
+          <span style={{ fontSize: 28, fontWeight: 600, color: "#CBD5E1" }}>{footnote}</span>
+        </div>
       ) : null}
     </AbsoluteFill>
   );

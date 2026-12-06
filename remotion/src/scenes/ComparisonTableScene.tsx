@@ -1,5 +1,6 @@
 import React from "react";
 import { AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { CONDENSED_FONT, SCENE_PADDING } from "../components/MotionPrimitives";
 
 type RowItem = {
   feature: string;
@@ -13,6 +14,25 @@ type Props = {
   readonly accentColor: string;
 };
 
+const CheckBadge: React.FC<{ readonly color: string; readonly pop: number }> = ({ color, pop }) => (
+  <svg
+    width="22"
+    height="22"
+    viewBox="0 0 22 22"
+    style={{ transform: `scale(${pop})`, flexShrink: 0 }}
+  >
+    <circle cx="11" cy="11" r="10" fill={color} />
+    <path
+      d="M 6.5 11.2 L 9.6 14.3 L 15.8 7.8"
+      fill="none"
+      stroke="#FFFFFF"
+      strokeWidth="2.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
 export const ComparisonTableScene: React.FC<Props> = ({ data, accentColor }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -25,13 +45,13 @@ export const ComparisonTableScene: React.FC<Props> = ({ data, accentColor }) => 
   const cardReveal = spring({
     frame,
     fps,
-    config: { damping: 16, stiffness: 180 },
+    config: { damping: 16, stiffness: 185 },
   });
 
   return (
     <AbsoluteFill
       style={{
-        padding: "185px 135px 460px 64px",
+        padding: SCENE_PADDING,
         display: "flex",
         flexDirection: "column",
         justifyContent: "center",
@@ -41,20 +61,19 @@ export const ComparisonTableScene: React.FC<Props> = ({ data, accentColor }) => 
       <div
         style={{
           width: "100%",
-          borderRadius: 22,
+          borderRadius: 24,
           backgroundColor: "#FAF8F2",
           color: "#0F172A",
           border: `3px solid ${accentColor}`,
-          boxShadow: "0 28px 70px rgba(0, 0, 0, 0.72)",
+          boxShadow: `0 30px 75px rgba(0, 0, 0, 0.78), 0 0 32px ${accentColor}2A`,
           overflow: "hidden",
           transform: `scale(${interpolate(cardReveal, [0, 1], [0.94, 1])})`,
         }}
       >
-        {/* Editorial audit table title bar */}
         <div
           style={{
-            padding: "22px 28px 16px 28px",
-            backgroundColor: "#0F172A",
+            padding: "22px 28px 18px 28px",
+            background: "linear-gradient(135deg, #070C1B 0%, #111B33 100%)",
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
@@ -63,8 +82,9 @@ export const ComparisonTableScene: React.FC<Props> = ({ data, accentColor }) => 
           <h2
             style={{
               margin: 0,
-              fontSize: 38,
-              lineHeight: 1.08,
+              fontFamily: CONDENSED_FONT,
+              fontSize: 44,
+              lineHeight: 1.05,
               fontWeight: 800,
               letterSpacing: "0.04em",
               color: "#FFFFFF",
@@ -74,33 +94,36 @@ export const ComparisonTableScene: React.FC<Props> = ({ data, accentColor }) => 
           </h2>
           <span
             style={{
-              width: 12,
-              height: 12,
-              borderRadius: "50%",
+              padding: "5px 12px",
+              borderRadius: 999,
               backgroundColor: accentColor,
-              flexShrink: 0,
+              color: "#040711",
+              fontSize: 16,
+              fontWeight: 800,
+              letterSpacing: "0.08em",
             }}
-          />
+          >
+            AUDIT
+          </span>
         </div>
 
-        {/* Column headers */}
         <div
           style={{
             display: "grid",
             gridTemplateColumns: "1.1fr 0.9fr 0.9fr",
-            padding: "18px 26px",
+            padding: "16px 26px",
             borderBottom: "2px dashed #CBD5E1",
-            backgroundColor: "#F1F5F9",
+            backgroundColor: "#E2E8F0",
           }}
         >
-          <span style={{ fontSize: 24, fontWeight: 700, color: "#64748B", letterSpacing: "0.05em" }}>
-            ITEM
+          <span style={{ fontSize: 22, fontWeight: 800, color: "#475569", letterSpacing: "0.08em" }}>
+            METRIC
           </span>
           <span
             style={{
               fontSize: 26,
               fontWeight: 800,
-              color: "#475569",
+              color: "#334155",
               textAlign: "center",
             }}
           >
@@ -118,13 +141,17 @@ export const ComparisonTableScene: React.FC<Props> = ({ data, accentColor }) => 
           </span>
         </div>
 
-        {/* Data rows */}
         {rawRows.map((row, idx) => {
-          const delay = idx * 4;
-          const reveal = interpolate(frame, [delay + 2, delay + 11], [0, 1], {
+          const delay = 3 + idx * 5;
+          const reveal = interpolate(frame, [delay, delay + 10], [0, 1], {
             extrapolateLeft: "clamp",
             extrapolateRight: "clamp",
             easing: Easing.bezier(0.16, 1, 0.3, 1),
+          });
+          const checkPop = spring({
+            frame: Math.max(0, frame - (delay + 6)),
+            fps,
+            config: { damping: 12, stiffness: 280 },
           });
 
           return (
@@ -135,35 +162,53 @@ export const ComparisonTableScene: React.FC<Props> = ({ data, accentColor }) => 
                 gridTemplateColumns: "1.1fr 0.9fr 0.9fr",
                 alignItems: "center",
                 padding: "18px 26px",
-                backgroundColor: idx % 2 === 1 ? "#F8FAFC" : "#FAF8F2",
-                borderBottom: idx < rawRows.length - 1 ? "1px solid #E2E8F0" : "none",
+                backgroundColor: idx % 2 === 1 ? "#F1F5F9" : "#FAF8F2",
+                borderBottom: idx < rawRows.length - 1 ? "1px solid #CBD5E1" : "none",
                 opacity: reveal,
-                translate: `0px ${(1 - reveal) * 12}px`,
+                translate: `0px ${(1 - reveal) * 14}px`,
               }}
             >
-              <span style={{ fontSize: 28, fontWeight: 700, color: "#1E293B" }}>
+              <span style={{ fontSize: 28, fontWeight: 700, color: "#0F172A" }}>
                 {row.feature}
               </span>
-              <span
+              <div
                 style={{
-                  fontSize: 29,
-                  fontWeight: row.winner === "left" ? 800 : 600,
-                  color: row.winner === "left" ? "#047857" : "#64748B",
-                  textAlign: "center",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 8,
                 }}
               >
-                {row.left_value}
-              </span>
-              <span
+                {row.winner === "left" ? <CheckBadge color="#059669" pop={checkPop} /> : null}
+                <span
+                  style={{
+                    fontSize: 28,
+                    fontWeight: row.winner === "left" ? 800 : 600,
+                    color: row.winner === "left" ? "#047857" : "#64748B",
+                  }}
+                >
+                  {row.left_value}
+                </span>
+              </div>
+              <div
                 style={{
-                  fontSize: 29,
-                  fontWeight: row.winner === "right" ? 800 : 600,
-                  color: row.winner === "right" ? "#BE123C" : "#475569",
-                  textAlign: "center",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: 8,
                 }}
               >
-                {row.right_value}
-              </span>
+                {row.winner === "right" ? <CheckBadge color="#E11D48" pop={checkPop} /> : null}
+                <span
+                  style={{
+                    fontSize: 28,
+                    fontWeight: row.winner === "right" ? 800 : 600,
+                    color: row.winner === "right" ? "#BE123C" : "#475569",
+                  }}
+                >
+                  {row.right_value}
+                </span>
+              </div>
             </div>
           );
         })}

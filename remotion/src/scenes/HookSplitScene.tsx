@@ -1,5 +1,14 @@
 import React from "react";
 import { AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import {
+  CONDENSED_FONT,
+  CornerReticles,
+  DISPLAY_FONT,
+  KineticRule,
+  ObsidianCard,
+  SCENE_PADDING,
+  StampBadge,
+} from "../components/MotionPrimitives";
 
 type Props = {
   readonly data: Record<string, unknown>;
@@ -17,8 +26,8 @@ export const HookSplitScene: React.FC<Props> = ({ data, accentColor }) => {
   const rightLabel = String(data.right_label ?? "After");
   const rightValue = String(data.right_value ?? "Fast");
 
-  // Frame 0 starts visually crisp (0.94 -> 1.0) so scroll-stoppers never see a blank frame
-  const headlineScale = interpolate(frame, [0, 12], [0.94, 1], {
+  // Keep Frame 0 tack-sharp as scroll-stopper thumbnail
+  const headlineScale = interpolate(frame, [0, 12], [0.95, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
     easing: Easing.bezier(0.16, 1, 0.3, 1),
@@ -27,63 +36,51 @@ export const HookSplitScene: React.FC<Props> = ({ data, accentColor }) => {
   const leftSlide = spring({
     frame,
     fps,
-    config: { damping: 16, stiffness: 180 },
+    config: { damping: 16, stiffness: 185 },
   });
   const rightSlide = spring({
-    frame: Math.max(0, frame - 6),
+    frame: Math.max(0, frame - 5),
     fps,
-    config: { damping: 16, stiffness: 180 },
+    config: { damping: 15, stiffness: 195 },
   });
   const vsPop = spring({
-    frame: Math.max(0, frame - 10),
+    frame: Math.max(0, frame - 9),
     fps,
-    config: { damping: 12, stiffness: 260 },
+    config: { damping: 11, stiffness: 280 },
   });
   const winnerPulse =
-    frame >= 26
-      ? 1 + 0.025 * Math.sin(((frame - 26) / fps) * Math.PI * 1.4)
-      : 1;
+    frame >= 24 ? 1 + 0.024 * Math.sin(((frame - 24) / fps) * Math.PI * 1.5) : 1;
+  const ringDeg = frame * 1.6;
 
   return (
     <AbsoluteFill
       style={{
-        padding: "185px 135px 460px 64px",
+        padding: SCENE_PADDING,
         display: "flex",
         flexDirection: "column",
         justifyContent: "center",
-        gap: 32,
+        gap: 28,
       }}
     >
-      <div
-        style={{
-          alignSelf: "flex-start",
-          padding: "10px 22px",
-          borderRadius: 10,
-          backgroundColor: accentColor,
-          color: "#060913",
-          fontSize: 26,
-          fontWeight: 800,
-          letterSpacing: "0.08em",
-          boxShadow: "0 10px 26px rgba(0, 0, 0, 0.45)",
-        }}
-      >
-        {kicker.toUpperCase()}
-      </div>
+      <StampBadge text={kicker} accentColor={accentColor} />
 
-      <h1
-        style={{
-          margin: 0,
-          fontSize: 82,
-          lineHeight: 1.04,
-          fontWeight: 800,
-          color: "#FFFFFF",
-          textShadow: "0 8px 28px rgba(0, 0, 0, 0.85)",
-          scale: String(headlineScale),
-          transformOrigin: "left center",
-        }}
-      >
-        {headline}
-      </h1>
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+        <h1
+          style={{
+            margin: 0,
+            fontSize: 80,
+            lineHeight: 1.02,
+            fontWeight: 800,
+            color: "#FFFFFF",
+            textShadow: "0 10px 32px rgba(0, 0, 0, 0.92)",
+            scale: String(headlineScale),
+            transformOrigin: "left center",
+          }}
+        >
+          {headline}
+        </h1>
+        <KineticRule accentColor={accentColor} maxWidth={260} />
+      </div>
 
       <div
         style={{
@@ -91,81 +88,136 @@ export const HookSplitScene: React.FC<Props> = ({ data, accentColor }) => {
           display: "grid",
           gridTemplateColumns: "1fr 1fr",
           gap: 22,
-          marginTop: 8,
+          marginTop: 6,
         }}
       >
-        {/* Left contrasting frosted card */}
-        <div
+        <ObsidianCard
+          accentColor={accentColor}
+          sheenDelay={45}
           style={{
-            padding: "30px 24px",
-            borderRadius: 24,
-            backgroundColor: "rgba(8, 12, 22, 0.74)",
-            backdropFilter: "blur(14px)",
-            border: "2px solid rgba(255, 255, 255, 0.16)",
-            boxShadow: "0 18px 40px rgba(0, 0, 0, 0.45)",
+            padding: "28px 24px",
             display: "flex",
             flexDirection: "column",
-            gap: 12,
-            translate: `${(1 - leftSlide) * -50}px 0px`,
-            opacity: interpolate(leftSlide, [0, 1], [0.5, 1]),
+            gap: 10,
+            translate: `${(1 - leftSlide) * -44}px 0px`,
+            opacity: interpolate(leftSlide, [0, 1], [0.55, 1]),
           }}
         >
-          <span style={{ fontSize: 26, fontWeight: 700, color: "#CBD5E1" }}>
-            {leftLabel}
+          <span
+            style={{
+              fontFamily: CONDENSED_FONT,
+              fontSize: 24,
+              fontWeight: 700,
+              letterSpacing: "0.08em",
+              color: "#94A3B8",
+            }}
+          >
+            {leftLabel.toUpperCase()}
           </span>
-          <span style={{ fontSize: 54, fontWeight: 800, color: "#F8FAFC" }}>
+          <span
+            style={{
+              fontFamily: DISPLAY_FONT,
+              fontSize: 64,
+              lineHeight: 1.04,
+              letterSpacing: "0.02em",
+              color: "#F1F5F9",
+            }}
+          >
             {leftValue}
           </span>
-        </div>
+        </ObsidianCard>
 
-        {/* Right highlighted winner card */}
-        <div
+        <ObsidianCard
+          accentColor={accentColor}
+          highlight
+          sheenDelay={14}
           style={{
-            padding: "30px 24px",
-            borderRadius: 24,
-            backgroundColor: "rgba(8, 12, 22, 0.80)",
-            backdropFilter: "blur(14px)",
-            border: `3px solid ${accentColor}`,
-            boxShadow: `0 18px 44px rgba(0, 0, 0, 0.55), 0 0 32px ${accentColor}30`,
+            padding: "28px 24px",
             display: "flex",
             flexDirection: "column",
-            gap: 12,
-            translate: `${(1 - rightSlide) * 50}px 0px`,
-            opacity: interpolate(rightSlide, [0, 1], [0.4, 1]),
+            gap: 10,
+            translate: `${(1 - rightSlide) * 44}px 0px`,
+            opacity: interpolate(rightSlide, [0, 1], [0.45, 1]),
             scale: String(winnerPulse),
           }}
         >
-          <span style={{ fontSize: 26, fontWeight: 800, color: accentColor }}>
-            {rightLabel}
+          <CornerReticles accentColor={accentColor} inset={10} />
+          <span
+            style={{
+              fontFamily: CONDENSED_FONT,
+              fontSize: 24,
+              fontWeight: 800,
+              letterSpacing: "0.08em",
+              color: accentColor,
+            }}
+          >
+            {rightLabel.toUpperCase()}
           </span>
-          <span style={{ fontSize: 54, fontWeight: 800, color: "#FFFFFF" }}>
+          <span
+            style={{
+              fontFamily: DISPLAY_FONT,
+              fontSize: 64,
+              lineHeight: 1.04,
+              letterSpacing: "0.02em",
+              color: "#FFE14D",
+              textShadow: `0 6px 24px ${accentColor}44`,
+            }}
+          >
             {rightValue}
           </span>
-        </div>
+        </ObsidianCard>
 
-        {/* Center VS tension badge */}
+        {/* Center rotating orbital ring + VS tension core */}
         <div
           style={{
             position: "absolute",
             left: "50%",
             top: "50%",
-            transform: `translate(-50%, -50%) scale(${interpolate(vsPop, [0, 1], [0.4, 1])})`,
-            width: 56,
-            height: 56,
-            borderRadius: "50%",
-            backgroundColor: "#060913",
-            border: `2px solid ${accentColor}`,
+            width: 72,
+            height: 72,
+            transform: `translate(-50%, -50%) scale(${interpolate(vsPop, [0, 1], [0.45, 1])})`,
+            opacity: frame >= 9 ? 1 : 0,
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            fontSize: 22,
-            fontWeight: 800,
-            color: accentColor,
-            opacity: frame >= 10 ? 1 : 0,
-            boxShadow: "0 8px 20px rgba(0, 0, 0, 0.65)",
           }}
         >
-          VS
+          <svg
+            width="72"
+            height="72"
+            viewBox="0 0 72 72"
+            style={{ position: "absolute", transform: `rotate(${ringDeg}deg)` }}
+          >
+            <circle
+              cx="36"
+              cy="36"
+              r="32"
+              fill="none"
+              stroke={accentColor}
+              strokeWidth="2.5"
+              strokeDasharray="10 7"
+            />
+          </svg>
+          <div
+            style={{
+              width: 52,
+              height: 52,
+              borderRadius: "50%",
+              background: "linear-gradient(135deg, #FF2A4B 0%, #BE123C 100%)",
+              border: "2.5px solid #FFE14D",
+              boxShadow: "0 10px 26px rgba(255, 42, 75, 0.6)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontFamily: CONDENSED_FONT,
+              fontSize: 24,
+              fontWeight: 800,
+              color: "#FFFFFF",
+              letterSpacing: "0.05em",
+            }}
+          >
+            VS
+          </div>
         </div>
       </div>
     </AbsoluteFill>

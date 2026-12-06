@@ -1,5 +1,6 @@
 import React from "react";
 import { AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { ObsidianCard, SCENE_PADDING } from "../components/MotionPrimitives";
 
 type Props = {
   readonly data: Record<string, unknown>;
@@ -17,9 +18,13 @@ export const QuoteHighlightScene: React.FC<Props> = ({ data, accentColor }) => {
   const cardSpring = spring({
     frame,
     fps,
-    config: { damping: 18, stiffness: 160 },
+    config: { damping: 17, stiffness: 165 },
   });
-
+  const spinePct = interpolate(frame, [4, 24], [0, 100], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+    easing: Easing.bezier(0.22, 1, 0.36, 1),
+  });
   const quoteMarkReveal = interpolate(frame, [0, 14], [0, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
@@ -29,31 +34,44 @@ export const QuoteHighlightScene: React.FC<Props> = ({ data, accentColor }) => {
   return (
     <AbsoluteFill
       style={{
-        padding: "185px 135px 460px 64px",
+        padding: SCENE_PADDING,
         display: "flex",
         flexDirection: "column",
         justifyContent: "center",
-        gap: 28,
+        gap: 24,
       }}
     >
       <div
         style={{
-          padding: "44px 36px",
+          position: "relative",
+          padding: "44px 36px 44px 42px",
           borderRadius: 22,
           backgroundColor: "#FAF8F2",
           border: `3px solid ${accentColor}`,
-          boxShadow: "0 28px 70px rgba(0, 0, 0, 0.72)",
+          boxShadow: `0 30px 75px rgba(0, 0, 0, 0.78), 0 0 32px ${accentColor}2A`,
           display: "flex",
           flexDirection: "column",
-          gap: 24,
-          transform: `rotate(0.7deg) scale(${interpolate(cardSpring, [0, 1], [0.92, 1])})`,
+          gap: 22,
+          overflow: "hidden",
+          transform: `rotate(0.6deg) scale(${interpolate(cardSpring, [0, 1], [0.92, 1])})`,
         }}
       >
-        {/* Giant quote mark */}
+        {/* Growing crimson documentary evidence bar */}
+        <div
+          style={{
+            position: "absolute",
+            left: 0,
+            top: 0,
+            width: 10,
+            height: `${spinePct}%`,
+            backgroundColor: "#FF2A4B",
+          }}
+        />
+
         <span
           style={{
             fontSize: 150,
-            lineHeight: 0.6,
+            lineHeight: 0.55,
             fontWeight: 900,
             color: "#0F172A",
             opacity: quoteMarkReveal * 0.22,
@@ -63,11 +81,10 @@ export const QuoteHighlightScene: React.FC<Props> = ({ data, accentColor }) => {
           "
         </span>
 
-        {/* Quote text */}
         <p
           style={{
-            margin: "-36px 0 0 0",
-            fontSize: 50,
+            margin: "-34px 0 0 0",
+            fontSize: 48,
             lineHeight: 1.2,
             fontWeight: 800,
             color: "#0F172A",
@@ -77,15 +94,15 @@ export const QuoteHighlightScene: React.FC<Props> = ({ data, accentColor }) => {
           {quote}
         </p>
 
-        {/* Attribution */}
         {attribution ? (
           <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
             <div
               style={{
-                width: 44,
+                width: `${spinePct * 0.55}%`,
+                maxWidth: 52,
                 height: 5,
                 borderRadius: 2,
-                backgroundColor: "#E11D48",
+                backgroundColor: "#FF2A4B",
               }}
             />
             <span
@@ -101,20 +118,20 @@ export const QuoteHighlightScene: React.FC<Props> = ({ data, accentColor }) => {
         ) : null}
       </div>
 
-      {/* Context line below card */}
       {context ? (
-        <div
+        <ObsidianCard
+          accentColor={accentColor}
+          sheenDelay={18}
           style={{
-            padding: "14px 20px",
-            borderRadius: 14,
-            backgroundColor: "rgba(8, 12, 22, 0.76)",
-            backdropFilter: "blur(12px)",
+            padding: "16px 22px",
+            borderRadius: 16,
+            borderLeft: `5px solid ${accentColor}`,
           }}
         >
           <p
             style={{
               margin: 0,
-              fontSize: 32,
+              fontSize: 30,
               fontWeight: 600,
               color: "#E2E8F0",
               lineHeight: 1.3,
@@ -122,7 +139,7 @@ export const QuoteHighlightScene: React.FC<Props> = ({ data, accentColor }) => {
           >
             {context}
           </p>
-        </div>
+        </ObsidianCard>
       ) : null}
     </AbsoluteFill>
   );

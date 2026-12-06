@@ -92,14 +92,38 @@ const WidescreenTopBar: React.FC<{
 
       <div
         style={{
+          position: "relative",
           width: "100%",
-          height: 4,
+          height: 5,
           borderRadius: 999,
           backgroundColor: "rgba(148, 163, 184, 0.2)",
-          overflow: "hidden",
         }}
       >
-        <div style={{ width: `${pct}%`, height: "100%", backgroundColor: accentColor }} />
+        <div
+          style={{
+            width: `${pct}%`,
+            height: "100%",
+            background: `linear-gradient(90deg, ${accentColor} 0%, #FFE14D 100%)`,
+            boxShadow: `0 0 12px ${accentColor}88`,
+            borderRadius: 999,
+          }}
+        />
+        {pct > 1 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: `${pct}%`,
+              top: "50%",
+              width: 12,
+              height: 12,
+              borderRadius: "50%",
+              backgroundColor: "#FFFFFF",
+              border: `2.5px solid ${accentColor}`,
+              boxShadow: `0 0 14px ${accentColor}`,
+              transform: "translate(-50%, -50%)",
+            }}
+          />
+        ) : null}
       </div>
     </div>
   );
@@ -126,11 +150,12 @@ export const DeepDiveComposition: React.FC<ShortProps> = (props) => {
 
       {props.scenes.map((scene, idx) => {
         const beatSfx = getBeatSfxFrames(scene);
-        const enter = idx === 0 ? 1 : interpolate(frame - scene.startFrame, [0, 8], [0, 1], {
+        const enter = idx === 0 ? 1 : interpolate(frame - scene.startFrame, [0, 9], [0, 1], {
           extrapolateLeft: "clamp",
           extrapolateRight: "clamp",
           easing: Easing.bezier(0.16, 1, 0.3, 1),
         });
+        const cardSlide = idx === 0 ? 0 : (1 - enter) * 22;
 
         return (
           <Sequence
@@ -168,6 +193,7 @@ export const DeepDiveComposition: React.FC<ShortProps> = (props) => {
                 flexDirection: "column",
                 gap: 18,
                 opacity: enter,
+                transform: `translateX(${-cardSlide}px)`,
               }}
             >
               <div
@@ -266,7 +292,7 @@ export const DeepDiveComposition: React.FC<ShortProps> = (props) => {
                 top: -78,
                 width: 1080,
                 height: 1920,
-                transform: "scale(0.71)",
+                transform: `translateX(${cardSlide}px) scale(0.71)`,
                 transformOrigin: "top left",
                 opacity: enter,
               }}

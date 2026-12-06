@@ -1,5 +1,11 @@
 import React from "react";
 import { AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import {
+  DISPLAY_FONT,
+  ObsidianCard,
+  SCENE_PADDING,
+  SceneTitleHeader,
+} from "../components/MotionPrimitives";
 
 type Props = {
   readonly data: Record<string, unknown>;
@@ -17,7 +23,7 @@ export const DotGridScene: React.FC<Props> = ({ data, accentColor }) => {
   const statLabel = String(data.stat_label ?? "");
   const subtext = String(data.subtext ?? "");
 
-  const fillProgress = interpolate(frame, [2, 22], [0, 1], {
+  const fillProgress = interpolate(frame, [2, 24], [0, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
     easing: Easing.bezier(0.22, 1, 0.36, 1),
@@ -32,7 +38,7 @@ export const DotGridScene: React.FC<Props> = ({ data, accentColor }) => {
   const subReveal = spring({
     frame: Math.max(0, frame - 20),
     fps,
-    config: { damping: 16, stiffness: 180 },
+    config: { damping: 16, stiffness: 185 },
   });
 
   const cells = Array.from({ length: 100 }, (_, i) => i);
@@ -41,34 +47,21 @@ export const DotGridScene: React.FC<Props> = ({ data, accentColor }) => {
   return (
     <AbsoluteFill
       style={{
-        padding: "185px 135px 460px 64px",
+        padding: SCENE_PADDING,
         display: "flex",
         flexDirection: "column",
         justifyContent: "center",
         gap: 18,
       }}
     >
-      <h2
-        style={{
-          margin: 0,
-          fontSize: 46,
-          lineHeight: 1.08,
-          fontWeight: 800,
-          color: "#FFFFFF",
-          textShadow: "0 6px 24px rgba(0, 0, 0, 0.85)",
-        }}
-      >
-        {title}
-      </h2>
+      <SceneTitleHeader title={title} accentColor={accentColor} eyebrow="SCALE MATRIX" />
 
-      <div
+      <ObsidianCard
+        accentColor={accentColor}
+        highlight
+        sheenDelay={16}
         style={{
           padding: "24px 26px",
-          borderRadius: 26,
-          backgroundColor: "rgba(8, 12, 22, 0.72)",
-          backdropFilter: "blur(14px)",
-          border: `2px solid ${accentColor}66`,
-          boxShadow: "0 20px 44px rgba(0, 0, 0, 0.5)",
           display: "flex",
           flexDirection: "column",
           gap: 18,
@@ -77,11 +70,13 @@ export const DotGridScene: React.FC<Props> = ({ data, accentColor }) => {
         <div style={{ display: "flex", alignItems: "baseline", gap: 18 }}>
           <span
             style={{
-              fontSize: 80,
-              lineHeight: 1,
-              fontWeight: 800,
+              fontFamily: DISPLAY_FONT,
+              fontSize: 94,
+              lineHeight: 0.94,
+              letterSpacing: "0.02em",
               fontVariantNumeric: "tabular-nums",
-              color: accentColor,
+              color: "#FFE14D",
+              textShadow: `0 6px 24px ${accentColor}55`,
             }}
           >
             {statHeadline}
@@ -91,7 +86,7 @@ export const DotGridScene: React.FC<Props> = ({ data, accentColor }) => {
           </span>
         </div>
 
-        {/* 10x10 visual dot matrix */}
+        {/* Staggered wave-pop 10x10 matrix */}
         <div
           style={{
             width: "100%",
@@ -104,6 +99,16 @@ export const DotGridScene: React.FC<Props> = ({ data, accentColor }) => {
         >
           {cells.map((idx) => {
             const isLit = idx < litLimit;
+            const activationFrame = 2 + (idx / Math.max(1, highlighted)) * 22;
+            const waveDiff = frame - activationFrame;
+            const popScale =
+              isLit && waveDiff >= 0 && waveDiff <= 8
+                ? interpolate(waveDiff, [0, 3, 8], [0.75, 1.26, 1], {
+                    extrapolateLeft: "clamp",
+                    extrapolateRight: "clamp",
+                  })
+                : 1;
+
             return (
               <div
                 key={idx}
@@ -111,18 +116,18 @@ export const DotGridScene: React.FC<Props> = ({ data, accentColor }) => {
                   width: "100%",
                   aspectRatio: "1",
                   borderRadius: "50%",
-                  backgroundColor: isLit ? accentColor : "rgba(148, 163, 184, 0.22)",
-                  boxShadow: isLit ? `0 0 12px ${accentColor}55` : "none",
+                  backgroundColor: isLit ? accentColor : "rgba(148, 163, 184, 0.2)",
+                  boxShadow: isLit ? `0 0 14px ${accentColor}77` : "none",
+                  transform: `scale(${popScale})`,
                 }}
               />
             );
           })}
         </div>
 
-        {/* Optional overflow row (e.g., 104 tickets sold for 100 seats) */}
         {extra > 0 ? (
           <div style={{ display: "flex", alignItems: "center", gap: 10, paddingTop: 4 }}>
-            <span style={{ fontSize: 22, fontWeight: 700, color: "#F43F5E", marginRight: 6 }}>
+            <span style={{ fontSize: 22, fontWeight: 800, color: "#FF2A4B", marginRight: 6 }}>
               +{extra} EXTRA
             </span>
             {overflowCells.map((idx) => {
@@ -134,28 +139,28 @@ export const DotGridScene: React.FC<Props> = ({ data, accentColor }) => {
                     width: 24,
                     height: 24,
                     borderRadius: "50%",
-                    backgroundColor: isOverflowLit ? "#F43F5E" : "rgba(244, 63, 94, 0.2)",
-                    boxShadow: isOverflowLit ? "0 0 12px rgba(244, 63, 94, 0.7)" : "none",
+                    backgroundColor: isOverflowLit ? "#FF2A4B" : "rgba(255, 42, 75, 0.2)",
+                    boxShadow: isOverflowLit ? "0 0 14px rgba(255, 42, 75, 0.8)" : "none",
                   }}
                 />
               );
             })}
           </div>
         ) : null}
-      </div>
+      </ObsidianCard>
 
       {subtext ? (
         <div
           style={{
             padding: "16px 22px",
             borderRadius: 16,
-            backgroundColor: "rgba(15, 23, 42, 0.85)",
+            backgroundColor: "rgba(7, 11, 24, 0.92)",
             borderLeft: `5px solid ${accentColor}`,
             opacity: frame >= 20 ? subReveal : 0,
             translate: `0px ${(1 - subReveal) * 14}px`,
           }}
         >
-          <span style={{ fontSize: 30, fontWeight: 600, color: "#CBD5E1" }}>{subtext}</span>
+          <span style={{ fontSize: 29, fontWeight: 600, color: "#CBD5E1" }}>{subtext}</span>
         </div>
       ) : null}
     </AbsoluteFill>

@@ -1,5 +1,11 @@
 import React from "react";
 import { AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import {
+  DISPLAY_FONT,
+  ObsidianCard,
+  SCENE_PADDING,
+  StampBadge,
+} from "../components/MotionPrimitives";
 
 type Props = {
   readonly data: Record<string, unknown>;
@@ -27,102 +33,136 @@ export const StatCounterScene: React.FC<Props> = ({ data, accentColor }) => {
   const cardSpring = spring({
     frame,
     fps,
-    config: { damping: 18, stiffness: 160 },
+    config: { damping: 16, stiffness: 175 },
   });
   const captionReveal = spring({
-    frame: Math.max(0, frame - 26),
+    frame: Math.max(0, frame - 22),
     fps,
-    config: { damping: 16, stiffness: 170 },
+    config: { damping: 15, stiffness: 185 },
   });
-  const settleGlow = frame >= 28 ? 1 + 0.015 * Math.sin(((frame - 28) / fps) * Math.PI * 1.6) : 1;
+  const peakPop = spring({
+    frame: Math.max(0, frame - 24),
+    fps,
+    config: { damping: 12, stiffness: 260 },
+  });
+  const settleGlow =
+    frame >= 28 ? 1 + 0.018 * Math.sin(((frame - 28) / fps) * Math.PI * 1.8) : 1;
+
+  const sparkLength = 760;
+  const dashOffset = sparkLength * (1 - progress);
 
   return (
     <AbsoluteFill
       style={{
-        padding: "185px 135px 460px 64px",
+        padding: SCENE_PADDING,
         display: "flex",
         flexDirection: "column",
         justifyContent: "center",
         alignItems: "flex-start",
-        gap: 26,
+        gap: 24,
       }}
     >
-      <span
-        style={{
-          padding: "8px 18px",
-          borderRadius: 10,
-          backgroundColor: accentColor,
-          color: "#060913",
-          fontSize: 26,
-          fontWeight: 800,
-          letterSpacing: "0.08em",
-          boxShadow: "0 8px 24px rgba(0, 0, 0, 0.45)",
-        }}
-      >
-        {eyebrow.toUpperCase()}
-      </span>
+      <StampBadge text={eyebrow} accentColor={accentColor} />
 
       <div
         style={{
+          position: "relative",
           width: "100%",
           display: "flex",
           flexDirection: "column",
           gap: 22,
-          scale: String(interpolate(cardSpring, [0, 1], [0.92, 1]) * settleGlow),
         }}
       >
+        {/* Self-drawing animated SVG trend curve behind giant metric */}
+        <svg
+          width="820"
+          height="240"
+          viewBox="0 0 820 240"
+          style={{
+            position: "absolute",
+            right: -30,
+            top: -28,
+            opacity: 0.48,
+            pointerEvents: "none",
+          }}
+        >
+          <path
+            d="M 20 210 C 160 205, 250 170, 380 140 C 510 110, 620 65, 765 18"
+            fill="none"
+            stroke={accentColor}
+            strokeWidth="7"
+            strokeLinecap="round"
+            strokeDasharray={sparkLength}
+            strokeDashoffset={dashOffset}
+          />
+          {frame >= 22 ? (
+            <circle
+              cx="765"
+              cy="18"
+              r={12 * peakPop}
+              fill="#FFE14D"
+              stroke="#040711"
+              strokeWidth="4"
+            />
+          ) : null}
+        </svg>
+
         <div
           style={{
-            fontSize: 164,
-            fontWeight: 800,
-            lineHeight: 0.95,
+            fontFamily: DISPLAY_FONT,
+            fontSize: 184,
+            lineHeight: 0.92,
+            letterSpacing: "0.02em",
             fontVariantNumeric: "tabular-nums",
             color: "#FFFFFF",
-            textShadow: "0 10px 34px rgba(0, 0, 0, 0.92)",
+            textShadow: `0 14px 40px rgba(0, 0, 0, 0.95), 0 0 42px ${accentColor}44`,
+            scale: String(interpolate(cardSpring, [0, 1], [0.92, 1]) * settleGlow),
+            transformOrigin: "left center",
           }}
         >
           <span style={{ color: accentColor }}>{prefix}</span>
           {currentVal}
-          <span style={{ color: accentColor }}>{suffix}</span>
+          <span style={{ color: "#FFE14D" }}>{suffix}</span>
         </div>
 
-        {/* Animated meter fill */}
+        {/* High-contrast telemetry fill gauge with glowing comet edge */}
         <div
           style={{
+            position: "relative",
             width: "100%",
             height: 16,
             borderRadius: 999,
-            backgroundColor: "rgba(255, 255, 255, 0.22)",
-            overflow: "hidden",
-            boxShadow: "0 6px 20px rgba(0, 0, 0, 0.55)",
+            backgroundColor: "rgba(148, 163, 184, 0.22)",
+            boxShadow: "0 8px 24px rgba(0, 0, 0, 0.65)",
           }}
         >
           <div
             style={{
-              width: `${progress * 100}%`,
+              width: `${Math.max(4, progress * 100)}%`,
               height: "100%",
-              backgroundColor: accentColor,
+              background: `linear-gradient(90deg, ${accentColor} 0%, #FFE14D 100%)`,
+              boxShadow: `0 0 20px ${accentColor}88`,
               borderRadius: 999,
             }}
           />
         </div>
 
-        <div
+        <ObsidianCard
+          accentColor={accentColor}
+          highlight
+          sheenDelay={20}
           style={{
             alignSelf: "flex-start",
-            padding: "18px 24px",
-            borderRadius: 18,
-            backgroundColor: "rgba(8, 12, 22, 0.74)",
-            backdropFilter: "blur(14px)",
-            border: "1px solid rgba(255, 255, 255, 0.16)",
-            opacity: frame >= 20 ? captionReveal : 0.35,
-            translate: `0px ${(1 - captionReveal) * 12}px`,
+            padding: "20px 26px",
+            borderRadius: 20,
+            opacity: frame >= 18 ? captionReveal : 0.4,
+            translate: `0px ${(1 - captionReveal) * 16}px`,
           }}
         >
           <p
             style={{
               margin: 0,
-              fontSize: 40,
+              fontSize: 38,
               lineHeight: 1.24,
               fontWeight: 700,
               color: "#F8FAFC",
@@ -130,7 +170,7 @@ export const StatCounterScene: React.FC<Props> = ({ data, accentColor }) => {
           >
             {caption}
           </p>
-        </div>
+        </ObsidianCard>
       </div>
     </AbsoluteFill>
   );

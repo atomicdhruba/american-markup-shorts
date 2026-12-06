@@ -25,15 +25,16 @@ const SceneStage: React.FC<{
   readonly sceneIndex: number;
   readonly isLast: boolean;
   readonly durationInFrames: number;
+  readonly accentColor: string;
   readonly children: React.ReactNode;
-}> = ({ sceneIndex, isLast, durationInFrames, children }) => {
+}> = ({ sceneIndex, isLast, durationInFrames, accentColor, children }) => {
   const frame = useCurrentFrame();
 
   // Keep Frame 0 of Scene 0 100% sharp as a scroll-stopper thumbnail
   const enterProgress =
     sceneIndex === 0
       ? 1
-      : interpolate(frame, [0, 8], [0, 1], {
+      : interpolate(frame, [0, 9], [0, 1], {
           extrapolateLeft: "clamp",
           extrapolateRight: "clamp",
           easing: Easing.bezier(0.16, 1, 0.3, 1),
@@ -41,48 +42,77 @@ const SceneStage: React.FC<{
 
   const exitProgress =
     !isLast && durationInFrames > 14
-      ? interpolate(frame, [durationInFrames - 4, durationInFrames], [1, 0.9], {
+      ? interpolate(frame, [durationInFrames - 4, durationInFrames], [1, 0.92], {
           extrapolateLeft: "clamp",
           extrapolateRight: "clamp",
         })
       : 1;
 
-  // Snappy cut punch-in (1.11 -> 1.0) plus continuous slow forward camera push
+  // Varied kinetic entry choreography cycling per beat
+  const variant = sceneIndex % 4;
   const punchScale =
-    sceneIndex === 0 ? 1 : interpolate(enterProgress, [0, 1], [1.11, 1]);
+    sceneIndex === 0
+      ? 1
+      : variant === 1
+        ? interpolate(enterProgress, [0, 1], [1.14, 1])
+        : interpolate(enterProgress, [0, 1], [1.08, 1]);
   const driftScale = interpolate(
     frame,
     [0, Math.max(1, durationInFrames - 1)],
-    [1, 1.032],
+    [1, 1.036],
     {
       extrapolateLeft: "clamp",
       extrapolateRight: "clamp",
     }
   );
-  const cutFlashOpacity =
-    sceneIndex > 0 && frame < 4
-      ? interpolate(frame, [0, 4], [0.22, 0], {
+  const whipSweepX =
+    sceneIndex > 0 && frame < 7
+      ? interpolate(frame, [0, 7], [-10, 110], {
           extrapolateLeft: "clamp",
           extrapolateRight: "clamp",
+          easing: Easing.bezier(0.22, 1, 0.36, 1),
         })
-      : 0;
+      : -100;
 
-  const enterTranslateY = sceneIndex % 2 === 1 ? (1 - enterProgress) * 14 : 0;
-  const enterTranslateX = sceneIndex > 0 && sceneIndex % 2 === 0 ? (1 - enterProgress) * 16 : 0;
+  const enterX =
+    sceneIndex === 0
+      ? 0
+      : variant === 0
+        ? (1 - enterProgress) * 32
+        : variant === 2
+          ? (1 - enterProgress) * -28
+          : 0;
+  const enterY =
+    sceneIndex === 0
+      ? 0
+      : variant === 1
+        ? (1 - enterProgress) * 24
+        : variant === 3
+          ? (1 - enterProgress) * -18
+          : 0;
+  const enterTilt =
+    sceneIndex > 0 && variant === 2 ? (1 - enterProgress) * -1.1 : 0;
 
   return (
     <AbsoluteFill
       style={{
         opacity: enterProgress * exitProgress,
-        transform: `translate(${enterTranslateX}px, ${enterTranslateY}px) scale(${punchScale * driftScale})`,
+        transform: `translate(${enterX}px, ${enterY}px) scale(${punchScale * driftScale}) rotate(${enterTilt}deg)`,
       }}
     >
       {children}
-      {cutFlashOpacity > 0 ? (
-        <AbsoluteFill
+      {whipSweepX > -50 ? (
+        <div
           style={{
-            backgroundColor: "#FFFFFF",
-            opacity: cutFlashOpacity,
+            position: "absolute",
+            top: 0,
+            bottom: 0,
+            left: `${whipSweepX}%`,
+            width: 14,
+            background: `linear-gradient(180deg, ${accentColor} 0%, #FFE14D 50%, ${accentColor} 100%)`,
+            boxShadow: `0 0 36px 8px ${accentColor}`,
+            opacity: interpolate(frame, [0, 7], [0.85, 0], { extrapolateRight: "clamp" }),
+            transform: "skewX(-12deg)",
             pointerEvents: "none",
           }}
         />
@@ -131,6 +161,7 @@ export const ShortComposition: React.FC<ShortProps> = (props) => {
               sceneIndex={idx}
               isLast={isLast}
               durationInFrames={scene.durationInFrames}
+              accentColor={props.accentColor}
             >
               <SceneBackdrop
                 mediaFile={scene.mediaFile}

@@ -1,5 +1,12 @@
 import React from "react";
 import { AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import {
+  CONDENSED_FONT,
+  DISPLAY_FONT,
+  KineticRule,
+  ObsidianCard,
+  SCENE_PADDING,
+} from "../components/MotionPrimitives";
 
 type SplitSegment = {
   label: string;
@@ -27,68 +34,111 @@ export const DollarSplitScene: React.FC<Props> = ({ data, accentColor }) => {
     1,
     rawSegments.reduce((acc, s) => acc + (Number(s.share_pct) || 0), 0)
   );
+  const heroSegment =
+    rawSegments.find((s) => s.highlight) ?? rawSegments[0] ?? { share_pct: 50 };
+  const heroPct = Math.round(((Number(heroSegment.share_pct) || 0) / totalPct) * 100);
 
-  const barGrow = interpolate(frame, [4, 28], [0, 1], {
+  const barGrow = interpolate(frame, [4, 26], [0, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
     easing: Easing.bezier(0.16, 1, 0.3, 1),
   });
-
   const emphasisPulse = spring({
-    frame: Math.max(0, frame - 38),
+    frame: Math.max(0, frame - 36),
     fps,
-    config: { damping: 14, stiffness: 180 },
+    config: { damping: 14, stiffness: 190 },
   });
+
+  const ringRadius = 34;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringDash = ringCircumference * (heroPct / 100) * barGrow;
 
   return (
     <AbsoluteFill
       style={{
-        padding: "185px 135px 460px 64px",
+        padding: SCENE_PADDING,
         display: "flex",
         flexDirection: "column",
         justifyContent: "center",
-        gap: 26,
+        gap: 22,
       }}
     >
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 16 }}>
-        <h2
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 18 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 10, flex: 1 }}>
+          <h2
+            style={{
+              margin: 0,
+              fontSize: 48,
+              lineHeight: 1.06,
+              fontWeight: 800,
+              color: "#FFFFFF",
+              textShadow: "0 8px 28px rgba(0, 0, 0, 0.9)",
+            }}
+          >
+            {title}
+          </h2>
+          <KineticRule accentColor={accentColor} maxWidth={180} />
+        </div>
+
+        {/* Animated donut ring summary + total bill chip */}
+        <div
           style={{
-            margin: 0,
-            fontSize: 50,
-            lineHeight: 1.08,
-            fontWeight: 800,
-            color: "#FFFFFF",
-            textShadow: "0 6px 24px rgba(0, 0, 0, 0.85)",
-          }}
-        >
-          {title}
-        </h2>
-        <span
-          style={{
-            padding: "10px 20px",
-            borderRadius: 14,
-            backgroundColor: "rgba(8, 12, 22, 0.78)",
-            backdropFilter: "blur(12px)",
+            display: "flex",
+            alignItems: "center",
+            gap: 14,
+            padding: "10px 18px",
+            borderRadius: 18,
+            backgroundColor: "rgba(7, 11, 24, 0.92)",
             border: `2px solid ${accentColor}`,
-            color: accentColor,
-            fontSize: 32,
-            fontWeight: 800,
-            fontVariantNumeric: "tabular-nums",
+            boxShadow: `0 12px 30px rgba(0, 0, 0, 0.55)`,
             flexShrink: 0,
           }}
         >
-          {totalBill}
-        </span>
+          <svg width="84" height="84" viewBox="0 0 84 84">
+            <circle cx="42" cy="42" r={ringRadius} fill="none" stroke="rgba(148,163,184,0.22)" strokeWidth="8" />
+            <circle
+              cx="42"
+              cy="42"
+              r={ringRadius}
+              fill="none"
+              stroke={accentColor}
+              strokeWidth="8"
+              strokeLinecap="round"
+              strokeDasharray={`${ringDash} ${ringCircumference}`}
+              transform="rotate(-90 42 42)"
+            />
+            <text
+              x="42"
+              y="48"
+              textAnchor="middle"
+              fill="#FFFFFF"
+              fontSize="20"
+              fontWeight="800"
+            >
+              {Math.round(heroPct * barGrow)}%
+            </text>
+          </svg>
+          <span
+            style={{
+              fontFamily: DISPLAY_FONT,
+              fontSize: 40,
+              color: "#FFE14D",
+              letterSpacing: "0.02em",
+            }}
+          >
+            {totalBill}
+          </span>
+        </div>
       </div>
 
-      {/* Stacked bill proportion bar */}
+      {/* Stacked proportion bar with quarter calibration ticks */}
       <div
         style={{
+          position: "relative",
           width: "100%",
-          height: 68,
+          height: 66,
           borderRadius: 20,
-          backgroundColor: "rgba(8, 12, 22, 0.74)",
-          backdropFilter: "blur(14px)",
+          backgroundColor: "rgba(6, 10, 22, 0.9)",
           border: "2px solid rgba(255, 255, 255, 0.18)",
           padding: 6,
           display: "flex",
@@ -106,7 +156,9 @@ export const DollarSplitScene: React.FC<Props> = ({ data, accentColor }) => {
                 width: `${pct}%`,
                 height: "100%",
                 borderRadius: 14,
-                backgroundColor: isWinner ? accentColor : PALETTE[idx % PALETTE.length],
+                background: isWinner
+                  ? `linear-gradient(90deg, ${accentColor} 0%, #FFE14D 100%)`
+                  : PALETTE[idx % PALETTE.length],
                 boxShadow: isWinner ? `0 0 24px ${accentColor}66` : "none",
               }}
             />
@@ -115,27 +167,27 @@ export const DollarSplitScene: React.FC<Props> = ({ data, accentColor }) => {
       </div>
 
       {/* Segment breakdown rows */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         {rawSegments.map((seg, idx) => {
-          const delay = 10 + idx * 7;
+          const delay = 10 + idx * 6;
           const reveal = interpolate(frame, [delay, delay + 12], [0, 1], {
             extrapolateLeft: "clamp",
             extrapolateRight: "clamp",
             easing: Easing.bezier(0.16, 1, 0.3, 1),
           });
           const isWinner = Boolean(seg.highlight);
-          const winnerScale = isWinner && frame >= 38 ? interpolate(emphasisPulse, [0, 1], [1, 1.025]) : 1;
+          const winnerScale =
+            isWinner && frame >= 36 ? interpolate(emphasisPulse, [0, 1], [1, 1.028]) : 1;
 
           return (
-            <div
+            <ObsidianCard
               key={`${seg.label}-card-${idx}`}
+              accentColor={accentColor}
+              highlight={isWinner}
+              sheenDelay={18 + idx * 10}
               style={{
-                padding: "20px 24px",
+                padding: "18px 24px",
                 borderRadius: 20,
-                backgroundColor: isWinner ? "rgba(8, 12, 22, 0.80)" : "rgba(8, 12, 22, 0.68)",
-                backdropFilter: "blur(14px)",
-                border: `2px solid ${isWinner ? accentColor : "rgba(255, 255, 255, 0.16)"}`,
-                boxShadow: "0 14px 32px rgba(0, 0, 0, 0.42)",
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "center",
@@ -144,19 +196,19 @@ export const DollarSplitScene: React.FC<Props> = ({ data, accentColor }) => {
                 scale: String(winnerScale),
               }}
             >
-              <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
                 <span
                   style={{
-                    width: 18,
-                    height: 18,
-                    borderRadius: 6,
-                    backgroundColor: isWinner ? accentColor : PALETTE[idx % PALETTE.length],
+                    width: 16,
+                    height: 16,
+                    borderRadius: 5,
+                    backgroundColor: isWinner ? "#FFE14D" : PALETTE[idx % PALETTE.length],
                     flexShrink: 0,
                   }}
                 />
                 <span
                   style={{
-                    fontSize: 34,
+                    fontSize: 32,
                     fontWeight: isWinner ? 800 : 600,
                     color: isWinner ? "#FFFFFF" : "#CBD5E1",
                   }}
@@ -168,17 +220,18 @@ export const DollarSplitScene: React.FC<Props> = ({ data, accentColor }) => {
               <div style={{ display: "flex", alignItems: "baseline", gap: 14 }}>
                 <span
                   style={{
-                    fontSize: 40,
+                    fontFamily: CONDENSED_FONT,
+                    fontSize: 44,
                     fontWeight: 800,
                     fontVariantNumeric: "tabular-nums",
-                    color: isWinner ? accentColor : "#E2E8F0",
+                    color: isWinner ? "#FFE14D" : "#E2E8F0",
                   }}
                 >
                   {seg.display_amount}
                 </span>
                 <span
                   style={{
-                    fontSize: 26,
+                    fontSize: 24,
                     fontWeight: 700,
                     fontVariantNumeric: "tabular-nums",
                     color: "#94A3B8",
@@ -187,7 +240,7 @@ export const DollarSplitScene: React.FC<Props> = ({ data, accentColor }) => {
                   {Math.round(Number(seg.share_pct) || 0)}%
                 </span>
               </div>
-            </div>
+            </ObsidianCard>
           );
         })}
       </div>

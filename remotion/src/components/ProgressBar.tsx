@@ -66,24 +66,41 @@ export const ProgressBar: React.FC<Props> = ({ accentColor, seriesBadge }) => {
         </div>
       </div>
 
-      {/* Continuous retention progress rail */}
+      {/* Continuous retention progress rail with glowing leading head */}
       <div
         style={{
+          position: "relative",
           width: "100%",
           height: 6,
           borderRadius: 999,
-          backgroundColor: "rgba(148, 163, 184, 0.2)",
-          overflow: "hidden",
+          backgroundColor: "rgba(148, 163, 184, 0.22)",
         }}
       >
         <div
           style={{
             width: `${pct}%`,
             height: "100%",
-            backgroundColor: accentColor,
+            background: `linear-gradient(90deg, ${accentColor} 0%, #FFE14D 100%)`,
+            boxShadow: `0 0 14px ${accentColor}88`,
             borderRadius: 999,
           }}
         />
+        {pct > 1 ? (
+          <div
+            style={{
+              position: "absolute",
+              left: `${pct}%`,
+              top: "50%",
+              width: 14,
+              height: 14,
+              borderRadius: "50%",
+              backgroundColor: "#FFFFFF",
+              border: `3px solid ${accentColor}`,
+              boxShadow: `0 0 16px ${accentColor}`,
+              transform: "translate(-50%, -50%)",
+            }}
+          />
+        ) : null}
       </div>
     </div>
   );

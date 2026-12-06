@@ -1,5 +1,11 @@
 import React from "react";
 import { AbsoluteFill, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import {
+  CONDENSED_FONT,
+  ObsidianCard,
+  SCENE_PADDING,
+  SceneTitleHeader,
+} from "../components/MotionPrimitives";
 
 type Step = {
   title: string;
@@ -17,79 +23,102 @@ export const FlowDiagramScene: React.FC<Props> = ({ data, accentColor }) => {
 
   const title = String(data.diagram_title ?? "HOW IT WORKS");
   const steps = Array.isArray(data.steps) ? (data.steps as Step[]) : [];
+  const marchOffset = -(frame * 2.2);
 
   return (
     <AbsoluteFill
       style={{
-        padding: "185px 135px 460px 64px",
+        padding: SCENE_PADDING,
         display: "flex",
         flexDirection: "column",
         justifyContent: "center",
-        gap: 24,
+        gap: 22,
       }}
     >
-      <h2
-        style={{
-          margin: 0,
-          fontSize: 52,
-          lineHeight: 1.08,
-          fontWeight: 800,
-          color: "#FFFFFF",
-          textShadow: "0 6px 24px rgba(0, 0, 0, 0.85)",
-        }}
-      >
-        {title}
-      </h2>
+      <SceneTitleHeader title={title} accentColor={accentColor} eyebrow="MECHANISM FLOW" />
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
         {steps.map((step, idx) => {
           const stepStart = idx * 8;
           const anim = spring({
             frame: Math.max(0, frame - stepStart),
             fps,
-            config: { damping: 16, stiffness: 200 },
+            config: { damping: 15, stiffness: 210 },
           });
-          const opacity = interpolate(frame, [stepStart, stepStart + 7], [0.2, 1], {
+          const opacity = interpolate(frame, [stepStart, stepStart + 7], [0.25, 1], {
             extrapolateLeft: "clamp",
             extrapolateRight: "clamp",
           });
+          const isFinal = idx === steps.length - 1;
 
           return (
             <React.Fragment key={`${step.title}-${idx}`}>
-              <div
+              <ObsidianCard
+                accentColor={accentColor}
+                highlight={isFinal}
+                sheenDelay={14 + idx * 12}
                 style={{
-                  padding: "22px 26px",
-                  borderRadius: 22,
-                  backgroundColor: "rgba(8, 12, 22, 0.74)",
-                  backdropFilter: "blur(14px)",
-                  border: `2px solid ${idx === steps.length - 1 ? accentColor : "rgba(255, 255, 255, 0.16)"}`,
-                  boxShadow: "0 16px 36px rgba(0, 0, 0, 0.45)",
+                  padding: "20px 24px",
                   display: "flex",
-                  flexDirection: "column",
-                  gap: 6,
+                  alignItems: "center",
+                  gap: 20,
                   opacity,
-                  translate: `0px ${(1 - anim) * 28}px`,
+                  translate: `0px ${(1 - anim) * 26}px`,
                 }}
               >
-                <span style={{ fontSize: 38, fontWeight: 800, color: accentColor }}>
-                  {step.title}
-                </span>
-                <span style={{ fontSize: 34, fontWeight: 500, color: "#E2E8F0" }}>
-                  {step.detail}
-                </span>
-              </div>
-
-              {idx < steps.length - 1 ? (
                 <div
                   style={{
-                    alignSelf: "center",
-                    width: 4,
-                    height: 24,
-                    backgroundColor: accentColor,
-                    opacity,
-                    borderRadius: 99,
+                    width: 52,
+                    height: 52,
+                    borderRadius: 14,
+                    backgroundColor: isFinal ? accentColor : "rgba(148, 163, 184, 0.16)",
+                    border: `2px solid ${isFinal ? "#FFE14D" : `${accentColor}88`}`,
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontFamily: CONDENSED_FONT,
+                    fontSize: 28,
+                    fontWeight: 800,
+                    color: isFinal ? "#040711" : accentColor,
+                    flexShrink: 0,
                   }}
-                />
+                >
+                  {String(idx + 1).padStart(2, "0")}
+                </div>
+
+                <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                  <span
+                    style={{
+                      fontSize: 36,
+                      fontWeight: 800,
+                      color: isFinal ? "#FFE14D" : accentColor,
+                      lineHeight: 1.1,
+                    }}
+                  >
+                    {step.title}
+                  </span>
+                  <span style={{ fontSize: 32, fontWeight: 500, color: "#E2E8F0", lineHeight: 1.22 }}>
+                    {step.detail}
+                  </span>
+                </div>
+              </ObsidianCard>
+
+              {!isFinal ? (
+                <div style={{ alignSelf: "center", height: 34, display: "flex", alignItems: "center", opacity }}>
+                  <svg width="28" height="34" viewBox="0 0 28 34">
+                    <line
+                      x1="14"
+                      y1="0"
+                      x2="14"
+                      y2="24"
+                      stroke={accentColor}
+                      strokeWidth="4"
+                      strokeDasharray="6 4"
+                      strokeDashoffset={marchOffset}
+                    />
+                    <polygon points="7,20 21,20 14,32" fill={accentColor} />
+                  </svg>
+                </div>
               ) : null}
             </React.Fragment>
           );
