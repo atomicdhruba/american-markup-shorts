@@ -109,7 +109,7 @@ def load_settings() -> Settings:
         youtube_client_secret=os.getenv("YOUTUBE_CLIENT_SECRET", "").strip(),
         youtube_refresh_token=os.getenv("YOUTUBE_REFRESH_TOKEN", "").strip(),
         youtube_privacy_status=privacy,
-        youtube_publish_time_utc=os.getenv("YOUTUBE_PUBLISH_TIME_UTC", "17:30").strip(),
+        youtube_publish_time_utc=os.getenv("YOUTUBE_PUBLISH_TIME_UTC", "20:00").strip(),
         youtube_daily_quota_limit=max(1600, int(os.getenv("YOUTUBE_DAILY_QUOTA_LIMIT", "4800"))),
         youtube_synthetic_media=os.getenv("YOUTUBE_SYNTHETIC_MEDIA", "false").strip().lower() in {"1", "true", "yes"},
         youtube_public_stats_viewable=os.getenv("YOUTUBE_PUBLIC_STATS_VIEWABLE", "false").strip().lower() in {"1", "true", "yes"},

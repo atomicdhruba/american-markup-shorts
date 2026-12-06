@@ -36,7 +36,7 @@ def build_credentials(client_id: str, client_secret: str, refresh_token: str) ->
 
 
 def compute_next_publish_at_utc(
-    publish_time_utc: str = "17:30",
+    publish_time_utc: str = "20:00",
     now: datetime | None = None,
     occupied_dates: Iterable[date] | None = None,
 ) -> str:
@@ -88,7 +88,7 @@ def upload_short(
     mp4_path: Path,
     blueprint: ShortBlueprint,
     privacy_status: str = "scheduled",
-    publish_time_utc: str = "17:30",
+    publish_time_utc: str = "20:00",
     public_stats_viewable: bool = False,
     occupied_dates: Iterable[date] | None = None,
 ) -> tuple[str, str | None]:
