@@ -27,6 +27,7 @@ export const ThumbnailPropsSchema = z.object({
   rightLabel: z.string(),
   rightValue: z.string(),
   bgImageFile: z.string().optional(),
+  fullBleedBg: z.boolean().optional(),
   seriesTag: z.string(),
   hookStyle: z.string().optional(),
   subNiche: z.string().optional(),
@@ -369,28 +370,41 @@ export const ThumbnailComposition: React.FC<ThumbnailProps> = (props) => {
       {bgSrc ? (
         <Img
           src={bgSrc}
-          style={{
-            position: "absolute",
-            left: "16%",
-            top: 0,
-            width: "84%",
-            height: "100%",
-            objectFit: "cover",
-            objectPosition: "64% center",
-            filter: "contrast(1.26) saturate(1.24) brightness(1.12)",
-            maskImage:
-              "linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.35) 24%, rgba(0,0,0,0.92) 48%, rgba(0,0,0,1) 70%)",
-            WebkitMaskImage:
-              "linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.35) 24%, rgba(0,0,0,0.92) 48%, rgba(0,0,0,1) 70%)",
-          }}
+          style={
+            props.fullBleedBg
+              ? {
+                  position: "absolute",
+                  inset: 0,
+                  width: "100%",
+                  height: "100%",
+                  objectFit: "cover",
+                  objectPosition: "center center",
+                  filter: "contrast(1.16) saturate(1.18) brightness(1.06)",
+                }
+              : {
+                  position: "absolute",
+                  left: "16%",
+                  top: 0,
+                  width: "84%",
+                  height: "100%",
+                  objectFit: "cover",
+                  objectPosition: "64% center",
+                  filter: "contrast(1.26) saturate(1.24) brightness(1.12)",
+                  maskImage:
+                    "linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.35) 24%, rgba(0,0,0,0.92) 48%, rgba(0,0,0,1) 70%)",
+                  WebkitMaskImage:
+                    "linear-gradient(90deg, transparent 0%, rgba(0,0,0,0.35) 24%, rgba(0,0,0,0.92) 48%, rgba(0,0,0,1) 70%)",
+                }
+          }
         />
       ) : null}
 
       {/* Focused left dark legibility scrim (leaves right photo crystal bright) */}
       <AbsoluteFill
         style={{
-          background:
-            "linear-gradient(94deg, rgba(4,7,17,0.99) 0%, rgba(4,7,17,0.94) 34%, rgba(4,7,17,0.62) 52%, rgba(4,7,17,0.14) 76%, rgba(4,7,17,0.28) 100%)",
+          background: props.fullBleedBg
+            ? "linear-gradient(92deg, rgba(4,7,17,0.98) 0%, rgba(4,7,17,0.90) 32%, rgba(4,7,17,0.38) 50%, rgba(4,7,17,0) 68%)"
+            : "linear-gradient(94deg, rgba(4,7,17,0.99) 0%, rgba(4,7,17,0.94) 34%, rgba(4,7,17,0.62) 52%, rgba(4,7,17,0.14) 76%, rgba(4,7,17,0.28) 100%)",
         }}
       />
 
@@ -401,32 +415,34 @@ export const ThumbnailComposition: React.FC<ThumbnailProps> = (props) => {
         }}
       />
 
-      {/* Crisp financial surge telemetry line rising cleanly into the right */}
-      <svg
-        width="740"
-        height="520"
-        viewBox="0 0 740 520"
-        style={{ position: "absolute", right: 0, top: 64, opacity: 0.42 }}
-      >
-        <defs>
-          <linearGradient id="surgeAreaV2" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={props.accentColor} stopOpacity="0.4" />
-            <stop offset="100%" stopColor={props.accentColor} stopOpacity="0" />
-          </linearGradient>
-        </defs>
-        <path
-          d="M 110 450 C 230 430, 320 350, 430 280 C 520 225, 595 160, 645 92 L 710 490 L 110 490 Z"
-          fill="url(#surgeAreaV2)"
-        />
-        <path
-          d="M 110 450 C 230 430, 320 350, 430 280 C 520 225, 595 160, 645 92"
-          fill="none"
-          stroke={props.accentColor}
-          strokeWidth="6"
-          strokeLinecap="round"
-        />
-        <circle cx="645" cy="92" r="10" fill={props.accentColor} stroke="#040711" strokeWidth="3" />
-      </svg>
+      {/* Crisp financial surge telemetry line (omitted on full-bleed composed posters to avoid cutting subjects) */}
+      {!props.fullBleedBg ? (
+        <svg
+          width="740"
+          height="520"
+          viewBox="0 0 740 520"
+          style={{ position: "absolute", right: 0, top: 64, opacity: 0.42 }}
+        >
+          <defs>
+            <linearGradient id="surgeAreaV2" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor={props.accentColor} stopOpacity="0.4" />
+              <stop offset="100%" stopColor={props.accentColor} stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <path
+            d="M 110 450 C 230 430, 320 350, 430 280 C 520 225, 595 160, 645 92 L 710 490 L 110 490 Z"
+            fill="url(#surgeAreaV2)"
+          />
+          <path
+            d="M 110 450 C 230 430, 320 350, 430 280 C 520 225, 595 160, 645 92"
+            fill="none"
+            stroke={props.accentColor}
+            strokeWidth="6"
+            strokeLinecap="round"
+          />
+          <circle cx="645" cy="92" r="10" fill={props.accentColor} stroke="#040711" strokeWidth="3" />
+        </svg>
+      ) : null}
 
       {/* Clean vector card/chart graphic when no photographic backdrop exists */}
       {!bgSrc ? (
@@ -565,28 +581,28 @@ export const ThumbnailComposition: React.FC<ThumbnailProps> = (props) => {
       {hasShockCallout ? (
         <>
           <svg
-            width="250"
+            width="240"
             height="120"
-            viewBox="0 0 250 120"
+            viewBox="0 0 240 120"
             style={{
               position: "absolute",
-              right: 335,
-              top: 146,
+              right: props.fullBleedBg ? 295 : 335,
+              top: props.fullBleedBg ? 88 : 146,
               filter: "drop-shadow(0 10px 22px rgba(0,0,0,0.92))",
             }}
           >
             <path
-              d="M 14 96 C 68 38, 146 28, 224 44"
+              d="M 18 104 C 66 36, 138 24, 218 44"
               fill="none"
               stroke="#FF2A4B"
-              strokeWidth="11"
+              strokeWidth="12"
               strokeLinecap="round"
             />
             <path
-              d="M 196 22 L 232 45 L 202 68"
+              d="M 190 22 L 226 45 L 196 68"
               fill="none"
               stroke="#FF2A4B"
-              strokeWidth="11"
+              strokeWidth="12"
               strokeLinecap="round"
               strokeLinejoin="round"
             />
@@ -596,8 +612,8 @@ export const ThumbnailComposition: React.FC<ThumbnailProps> = (props) => {
           <div
             style={{
               position: "absolute",
-              right: 54,
-              top: 116,
+              right: props.fullBleedBg ? 44 : 54,
+              top: props.fullBleedBg ? 74 : 116,
               transform: "rotate(2.2deg)",
               padding: "16px 28px",
               borderRadius: 16,
@@ -612,7 +628,7 @@ export const ThumbnailComposition: React.FC<ThumbnailProps> = (props) => {
             {shockLbl ? (
               <span
                 style={{
-                  fontSize: 15,
+                  fontSize: props.fullBleedBg ? 18 : 15,
                   fontWeight: 800,
                   letterSpacing: "0.12em",
                   color: "#FFE14D",
