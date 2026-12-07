@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Callable
+from typing import Any, Callable, Optional
 
 from google import genai
 from pydantic import BaseModel, ValidationError
@@ -18,6 +18,7 @@ from .script_generator import (
     GeminiCriticDTO,
     GeminiSceneDTO,
     HookCandidatePayload,
+    StoryLoopPlanDTO,
     _apply_nvidia_cross_critic,
     _build_rotating_gemini_clients,
     _dto_scene_to_dict,
@@ -37,6 +38,7 @@ class LongFormChapterDTO(BaseModel):
 
 
 class LongFormBlueprintDTO(BaseModel):
+    story_loop: Optional[StoryLoopPlanDTO] = None
     hook_style: str
     sub_niche: str
     accent_color: str
@@ -171,17 +173,24 @@ STRATEGY WEIGHTS:
 {_pick_weighted_guidance(weights)}
 Preferred hook style: {preferred_hook_style or "shock_metric"}
 
-SPOKEN DOCUMENTARY VOICE & RETENTION PLAYBOOK (CRITICAL):
-1. SOUND HUMAN, NEVER LIKE AN ESSAY: Write for the ear using spoken American English, natural contractions ("you're", "doesn't", "won't", "here's"), short active sentences (8-18 words), and second-person wallet stakes ("Next time you spend $100 at Target...").
-   STRICTLY FORBIDDEN PHRASES: "Examining a simple...", "demonstrates how", "command astonishing", "negligible additional cost", "scales seamlessly", "frequently observe", "in today's economy", "furthermore", "delve into".
-2. CO-DESIGNED PACKAGING (NO 3X PARAPHRASE): Title sets the intrigue, `thumbnail_hook` poses the visual mystery, and Scene 0 immediately drops viewers into the conflict in <=20 words WITHOUT repeating `title` verbatim.
-3. STORY ESCALATION & CHAPTER CLIFFHANGERS (organize into 4 chapters, `chapter_title` 4-36 chars each):
-   - Chapter 1 ("The Hook & Wallet Stake"): 3 scenes opening with `hook_split` (<=200 chars), moving from macro scale straight to an everyday American shopper's bill. End with an open question bridging into Chapter 2.
-   - Chapter 2 ("How The Pricing Trap Works"): 3-4 scenes tracing exact dollar splits (`receipt_breakdown`, `dollar_split`, `flow_diagram`). End with a curiosity re-hook (e.g., "If stores hate losing that cut, why don't they just refuse it?").
-   - Chapter 3 ("Who Keeps Your Money"): 3-4 scenes revealing margins, moats, and historical evolution (`bar_chart`, `comparison_table`, `timeline_stack`). End with a bridge into the takeaway.
-   - Chapter 4 ("The System Takeaway"): 3 scenes ending with `loop_closer` (<=200 chars) delivering a memorable, non-repetitive consumer insight + natural closing payoff (do NOT repeat Scene 0 verbatim!).
-4. EXHIBIT WALKTHROUGH & REAL QUOTES: On data visuals (`receipt_breakdown`, `dollar_split`, `bar_chart`, `stat_counter`), explicitly walk viewers through at least 1-2 numbers visible on screen rather than summarizing vaguely. Only use `quote_highlight` for a real named person, company filing, or agency from the brief—NEVER write `"Leading financial analysts"` or `"Experts say"`.
-5. SCENES & TIMING: Total 12 to 15 scenes (`24-36` spoken words per middle scene; STRICTLY <= 200 chars on hook_split/loop_closer and <= 240 chars on middle scenes), totaling 360 to 540 words. NEVER repeat adjacent `scene_type`. Use >=5 distinct visual templates.
+SPOKEN DOCUMENTARY VOICE & CASCADING STORY LOOP PLAYBOOK (CRITICAL):
+1. INTERNAL `story_loop` PLAN (fill `story_loop` FIRST in JSON; NEVER output bracket tags like `[HEAD FAKE]` or `[STAKES]` in spoken `narration`):
+   - `consumer_stakes`: Real American household/buyer cost, timing, and risk (NO invented melodrama).
+   - `big_question`: The macro unresolved paradox holding attention across Chapters 1-3 (DO NOT answer it prematurely in Chapter 1!).
+   - `expected_path_a`: What consumers naturally assume happens.
+   - `actual_twist_b`: The earned, source-backed reversal revealed via data (`A -> B` Head Fake).
+   - `callback_detail`: Concrete dollar figure, fee, or timeline detail planted in Chapter 1 and paid off in Chapter 4.
+2. SOUND HUMAN, NEVER LIKE AN ESSAY: Write for the ear using spoken American English, natural contractions ("you're", "doesn't", "won't", "here's"), short active sentences (8-18 words), and second-person wallet stakes ("Next time you spend $100 at Target...").
+   STRICTLY FORBIDDEN PHRASES & LEAKY TRANSITIONS: "Examining a simple...", "demonstrates how", "command astonishing", "negligible additional cost", "scales seamlessly", "frequently observe", "in today's economy", "furthermore", "delve into", "Moving on to...", "Another factor is...", "So anyway, the next...".
+3. CO-DESIGNED PACKAGING (NO 3X PARAPHRASE): Title sets the intrigue, `thumbnail_hook` poses the visual mystery, and Scene 0 immediately drops viewers into the conflict in <=20 words WITHOUT repeating `title` verbatim.
+4. CASCADING CHAPTER LOOPS & ZERO-DEAD-AIR RE-HOOKS (4 chapters, `chapter_title` 4-36 chars each):
+   - Chapter 1 ("Stakes & Macro Big Question"): 3 scenes opening with `hook_split` (<=200 chars) landing real consumer stakes + planting `callback_detail` WITHOUT giving away the answer yet. End with an urgent unresolved question jumping directly into Chapter 2.
+   - Chapter 2 ("Assumption A vs. Twist B"): 3-4 scenes contrasting what buyers assume (`expected_path_a`) before snapping into the earned dollar split/receipt breakdown (`actual_twist_b` via `receipt_breakdown`, `dollar_split`, `flow_diagram`). End immediately with a sharp escalation Re-Hook (e.g., "If stores hate losing that cut, why don't they just refuse it?").
+   - Chapter 3 ("Escalated Micro-Loop & Moat"): 3-4 scenes revealing margins, moats, and leverage (`bar_chart`, `comparison_table`, `timeline_stack`). End on a curiosity bridge straight into Chapter 4.
+   - Chapter 4 ("Callback Payoff & Takeaway"): 3 scenes ending with `loop_closer` (<=200 chars) resolving `callback_detail` cleanly and delivering a fresh consumer insight (never repeating Scene 0 verbatim).
+5. EXHIBIT WALKTHROUGH & REAL QUOTES: On data visuals (`receipt_breakdown`, `dollar_split`, `bar_chart`, `stat_counter`), explicitly walk viewers through at least 1-2 numbers visible on screen rather than summarizing vaguely. Only use `quote_highlight` for a real named person, company filing, or agency from the brief—NEVER write `"Leading financial analysts"` or `"Experts say"`.
+6. SCENES & TIMING: Total 12 to 15 scenes (`24-36` spoken words per middle scene; STRICTLY <= 200 chars on hook_split/loop_closer and <= 240 chars on middle scenes), totaling 360 to 540 words. NEVER repeat adjacent `scene_type`. Use >=5 distinct visual templates.
+- `story_loop`: object with `consumer_stakes`, `big_question`, `expected_path_a`, `actual_twist_b`, `callback_detail` (internal plan only)
 - `hook_style`: one of "shock_metric", "contrarian_myth", "hidden_mechanism", "costly_mistake".
 - `sub_niche`: one of "us_business_money", "consumer_economics", "fintech_and_cards", "ai_business_models", "big_tech_money".
 - `accent_color`: hex like "#38BDF8", "#22C55E", "#F59E0B", "#A855F7", or "#F43F5E".
@@ -222,7 +231,8 @@ def _review_longform_draft(
         f"Draft JSON:\n{json.dumps(bp.model_dump(), indent=2)[:12000]}\n\n"
         "Reject (`approved=false`) if:\n"
         "- Narration sounds like stiff academic essay prose instead of engaging conversational documentary storytelling.\n"
-        "- Chapters lack tension/re-hook bridges, Scene 0 paraphrases `title` verbatim, or Scene N repeats Scene 0.\n"
+        "- Chapter 1 gives away the final payoff prematurely, or middle chapters feel like linear facts with no `expected_path_a -> actual_twist_b` Head Fake contrast.\n"
+        "- Chapters use leaky dead-air transitions ('Moving on to', 'Another point is'), Scene 0 paraphrases `title` verbatim, or Scene N repeats Scene 0.\n"
         "- `quote_highlight` invents vague attributions like 'Financial Analysts' or numbers mismatch between visuals and speech."
     )
     dto = _generate_structured(client, model, prompt, GeminiCriticDTO, temperature=0.1)

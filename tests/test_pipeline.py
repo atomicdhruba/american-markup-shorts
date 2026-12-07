@@ -2329,4 +2329,270 @@ def test_community_poll_generator_and_telegram_formatter(monkeypatch) -> None:
     assert "https://www.youtube.com/@americanmarkup/community" in msg_text
 
 
+def test_story_loop_plan_and_leaky_transition_guards() -> None:
+    from pipeline.longform import LongFormBlueprintDTO, _deterministic_longform_check
+    from pipeline.main import _demo_blueprint
+    from pipeline.models import LongFormBlueprint
+    from pipeline.script_generator import (
+        CalloutCardPayload,
+        DollarSplitPayload,
+        DollarSplitSegmentPayload,
+        GeminiBlueprintDTO,
+        GeminiSceneDTO,
+        HookSplitPayload,
+        LoopCloserPayload,
+        StatCounterPayload,
+        StoryLoopPlanDTO,
+        _deterministic_policy_check,
+        _dto_to_blueprint,
+    )
+
+    loop_plan = StoryLoopPlanDTO(
+        consumer_stakes="US diners pay an invisible 3% surcharge on every $50 tab.",
+        big_question="Where does that extra card markup actually go?",
+        expected_path_a="Most diners assume Visa keeps all 3%.",
+        actual_twist_b="Your bank takes over two-thirds while Visa keeps $0.15.",
+        callback_detail="$0.15 network assessment fee",
+    )
+    bp = _demo_blueprint()
+    assert "story_loop" in GeminiBlueprintDTO.model_fields
+    assert "story_loop" in LongFormBlueprintDTO.model_fields
+    assert loop_plan.actual_twist_b.startswith("Your bank")
+    assert bp.scenes
+
+    # Bracketed script-structure markers must never leak into spoken TTS narration
+    bp_tagged = _demo_blueprint()
+    bp_tagged.scenes[2] = bp_tagged.scenes[2].model_copy(
+        update={"narration": "[HEAD FAKE] Your bank keeps the lion's share."}
+    )
+    assert any("bracket labels" in r for r in _deterministic_policy_check(bp_tagged))
+
+    # Leaky transitions must be flagged cleanly in Shorts and Long-Form checks
+    bp_leaky = _demo_blueprint()
+    bp_leaky.scenes[3] = bp_leaky.scenes[3].model_copy(
+        update={"narration": "Moving on to why your receipt still climbs higher."}
+    )
+    assert any("leaky transition" in r for r in _deterministic_policy_check(bp_leaky))
+
+    # Construct a valid 5-scene (55+ words) Short DTO with StoryLoopPlanDTO and convert cleanly
+    dto = GeminiBlueprintDTO(
+        story_loop=loop_plan,
+        hook_style="hidden_mechanism",
+        sub_niche="fintech_and_cards",
+        accent_color="#38BDF8",
+        title="Why Cash Buyers Subsidize Card Points",
+        description="A source-backed breakdown of US card swipe fees on everyday retail bills.",
+        tags=["card fees", "visa", "consumer math", "business breakdown", "us prices"],
+        pinned_comment="Cash discount or rewards points?",
+        scenes=[
+            GeminiSceneDTO(
+                scene_type="hook_split",
+                narration="Every $100 swipe quietly splits into unseen bank cuts.",
+                sfx="whoosh",
+                hook_split=HookSplitPayload(
+                    kicker="SWIPE MATH",
+                    headline="Hidden Card Split",
+                    left_label="Retailer Net",
+                    left_value="$97.00",
+                    right_label="Card Cut",
+                    right_value="$3.00",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="callout_card",
+                narration="You'd think Visa pockets all $3 every time your plastic taps at the grocery counter across town.",
+                sfx="pop",
+                callout_card=CalloutCardPayload(
+                    badge="ASSUMPTION",
+                    headline="Not The Card Network",
+                    highlight_phrase="$2.10 bank share",
+                    subtext="Most of the swipe cut goes straight to banks.",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="dollar_split",
+                narration="Instead, the bank that issued your card collects $2.10 while merchant processors and network rails share the rest.",
+                sfx="tick",
+                dollar_split=DollarSplitPayload(
+                    split_title="Per $100 Card Sale",
+                    total_bill="$3.00 total fee",
+                    segments=[
+                        DollarSplitSegmentPayload(label="Issuing Bank", share_pct=70.0, display_amount="$2.10", highlight=True),
+                        DollarSplitSegmentPayload(label="Acquirer", share_pct=20.0, display_amount="$0.60", highlight=False),
+                        DollarSplitSegmentPayload(label="Visa Toll", share_pct=10.0, display_amount="$0.30", highlight=False),
+                    ],
+                    footnote="Typical retail rewards card split",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="stat_counter",
+                narration="Shops bake roughly 2.5% higher menu pricing into every shelf tag to absorb those payouts, which means",
+                sfx="stamp",
+                stat_counter=StatCounterPayload(
+                    eyebrow="PASS-THROUGH",
+                    number_prefix="",
+                    target_number=2.5,
+                    number_suffix="%",
+                    decimals=1,
+                    caption="Average menu price bump",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="loop_closer",
+                narration="cash shoppers pay extra too whenever",
+                sfx="whoosh",
+                loop_closer=LoopCloserPayload(
+                    takeaway_label="CASH TAX",
+                    payoff_headline="Card Points Add Up",
+                    loop_prompt="CHECK YOUR RECEIPT ->",
+                ),
+            ),
+        ],
+    )
+    converted = _dto_to_blueprint(dto)
+    assert not _deterministic_policy_check(converted)
+
+    pad = "because American shoppers quietly cover extra card fees on coffee, groceries, fuel, dining, and retail bills across local stores every week"
+    lf = LongFormBlueprint.model_validate(
+        {
+            "hook_style": "hidden_mechanism",
+            "sub_niche": "fintech_and_cards",
+            "accent_color": "#38BDF8",
+            "title": "Why Cash Buyers Still Fund Credit Card Rewards",
+            "description": "Inside US card network toll pricing and why checkout fees spread across store menus.",
+            "tags": ["visa", "credit cards", "consumer math", "business breakdown", "us prices"],
+            "pinned_comment": "Worth carrying cash at checkout?",
+            "chapters": [
+                {
+                    "chapter_title": "1. Stakes",
+                    "scenes": [
+                        {
+                            "scene_type": "hook_split",
+                            "narration": f"Your $100 grocery bill hides an unseen three percent card split {pad}.",
+                            "sfx": "whoosh",
+                            "kicker": "SWIPE MATH",
+                            "headline": "Hidden Fee",
+                            "left_label": "Store",
+                            "left_value": "$97",
+                            "right_label": "Banks",
+                            "right_value": "$3",
+                        },
+                        {
+                            "scene_type": "callout_card",
+                            "narration": f"So anyway, the next fee arrives {pad}.",
+                            "sfx": "pop",
+                            "badge": "CHECKOUT",
+                            "headline": "Hidden Fee Shift",
+                            "highlight_phrase": "3% drag",
+                            "subtext": "Costs roll into menu prices",
+                        },
+                        {
+                            "scene_type": "stat_counter",
+                            "narration": f"Card networks bill tiny assessment cents {pad}.",
+                            "sfx": "tick",
+                            "eyebrow": "RAIL TOLL",
+                            "number_prefix": "$0.",
+                            "target_number": 15.0,
+                            "number_suffix": "",
+                            "decimals": 0,
+                            "caption": "Assessment toll",
+                        },
+                    ],
+                },
+                {
+                    "chapter_title": "2. Twist",
+                    "scenes": [
+                        {
+                            "scene_type": "bar_chart",
+                            "narration": f"Issuing banks collect most fees {pad}.",
+                            "sfx": "stamp",
+                            "chart_title": "Fee Split",
+                            "bars": [
+                                {"label": "Banks", "value": 70.0, "display_value": "70%", "highlight": True},
+                                {"label": "Network", "value": 10.0, "display_value": "10%", "highlight": False},
+                            ],
+                            "footnote": "Per $100 retail swipe",
+                        },
+                        {
+                            "scene_type": "callout_card",
+                            "narration": f"Rewards cards widen that gap {pad}.",
+                            "sfx": "pop",
+                            "badge": "REWARDS TIER",
+                            "headline": "Premium Cards Charge More",
+                            "highlight_phrase": "Up to 2.9%",
+                            "subtext": "Rewards cost stores extra",
+                        },
+                        {
+                            "scene_type": "stat_counter",
+                            "narration": f"Small diners pay nearly three percent {pad}.",
+                            "sfx": "tick",
+                            "eyebrow": "SMALL SHOPS",
+                            "number_prefix": "",
+                            "target_number": 2.9,
+                            "number_suffix": "%",
+                            "decimals": 1,
+                            "caption": "Blended swipe cost",
+                        },
+                        {
+                            "scene_type": "bar_chart",
+                            "narration": f"Debit caps sit much lower {pad}.",
+                            "sfx": "stamp",
+                            "chart_title": "Debit vs Credit",
+                            "bars": [
+                                {"label": "Credit", "value": 2.4, "display_value": "2.4%", "highlight": True},
+                                {"label": "Debit", "value": 0.5, "display_value": "0.5%", "highlight": False},
+                            ],
+                            "footnote": "Regulated vs rewards",
+                        },
+                    ],
+                },
+                {
+                    "chapter_title": "3. Takeaway",
+                    "scenes": [
+                        {
+                            "scene_type": "callout_card",
+                            "narration": f"Menus adjust upward nationwide {pad}.",
+                            "sfx": "pop",
+                            "badge": "MENU DRIFT",
+                            "headline": "Retail Prices Reflect Costs",
+                            "highlight_phrase": "Baked Into Prices",
+                            "subtext": "Shoppers split the bill",
+                        },
+                        {
+                            "scene_type": "stat_counter",
+                            "narration": f"Billions of yearly swipes multiply pennies {pad}.",
+                            "sfx": "tick",
+                            "eyebrow": "NETWORK SCALE",
+                            "number_prefix": "$",
+                            "target_number": 14.0,
+                            "number_suffix": "T",
+                            "decimals": 0,
+                            "caption": "Annual volume",
+                        },
+                        {
+                            "scene_type": "callout_card",
+                            "narration": f"Merchants cannot simply opt out {pad}.",
+                            "sfx": "pop",
+                            "badge": "FLYWHEEL",
+                            "headline": "Card Habits Force Acceptance",
+                            "highlight_phrase": "Mandatory Rail",
+                            "subtext": "Buyers expect plastic taps",
+                        },
+                        {
+                            "scene_type": "loop_closer",
+                            "narration": f"Cash buyers quietly subsidize perks whenever stores average prices {pad}.",
+                            "sfx": "whoosh",
+                            "takeaway_label": "THE CATCH",
+                            "payoff_headline": "Card Fees Touch Everyone",
+                            "loop_prompt": "FOLLOW THE MATH ->",
+                        },
+                    ],
+                },
+            ],
+        }
+    )
+    assert any("leaky transition" in r for r in _deterministic_longform_check(lf))
+
+
+
 

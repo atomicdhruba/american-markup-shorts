@@ -267,7 +267,18 @@ class GeminiSceneDTO(BaseModel):
     dot_grid: Optional[DotGridPayload] = None
 
 
+class StoryLoopPlanDTO(BaseModel):
+    """Internal pre-script uncertainty blueprint (never spoken verbatim in narration)."""
+
+    consumer_stakes: str
+    big_question: str
+    expected_path_a: str
+    actual_twist_b: str
+    callback_detail: str = ""
+
+
 class GeminiBlueprintDTO(BaseModel):
+    story_loop: Optional[StoryLoopPlanDTO] = None
     hook_style: str
     sub_niche: str
     accent_color: str
@@ -328,6 +339,19 @@ AI_SLOP_PATTERNS = [
     r"\btapestry\s+of\b",
 ]
 
+LEAKY_TRANSITION_PATTERNS = [
+    r"^\s*(?:so\s+)?anyway,\s+the\s+next\b",
+    r"^\s*moving\s+on\s+to\b",
+    r"^\s*(?:another|the\s+next)\s+(?:thing|point|factor)\s+(?:is|to\s+consider)\b",
+    r"^\s*let'?s\s+(?:also\s+)?look\s+at\b",
+    r"^\s*in\s+summary\b",
+]
+
+STORY_LOOP_TAG_RE = re.compile(
+    r"\[(?:STAKES|BIG QUESTION|HEAD FAKE|RE-?HOOK|CALLBACK(?: PLANT)?|PAYOFF)\]",
+    flags=re.IGNORECASE,
+)
+
 VAGUE_ATTRIBUTION_RE = re.compile(
     r"^(?:leading\s+)?(?:financial\s+analysts|industry\s+(?:experts|observers)|market\s+analysts|many\s+experts|analysts|experts)\b",
     flags=re.IGNORECASE,
@@ -348,12 +372,24 @@ def shared_scene_quality_issues(scenes: list[Any], *, full_text: str) -> list[st
             issues.append(f"Matched restricted YMYL/spam phrase: {pattern}")
 
     all_narrations = " ".join(str(getattr(s, "narration", "")) for s in scenes)
+    if STORY_LOOP_TAG_RE.search(all_narrations):
+        issues.append(
+            "Spoken narration contains raw bracket labels like [STAKES] or [HEAD FAKE]; strip script annotations from voiceover text."
+        )
     for pattern in AI_SLOP_PATTERNS:
         if re.search(pattern, all_narrations, flags=re.IGNORECASE):
             issues.append(
                 f"Narration uses textbook AI filler ({pattern}); rewrite in crisp spoken American English."
             )
             break
+    for idx, sc in enumerate(scenes):
+        sc_nar = str(getattr(sc, "narration", ""))
+        for pattern in LEAKY_TRANSITION_PATTERNS:
+            if re.search(pattern, sc_nar, flags=re.IGNORECASE):
+                issues.append(
+                    f"Scene {idx} uses a leaky transition opener ('{sc_nar[:38]}...'); transition straight into a tension re-hook instead."
+                )
+                break
 
     for prev, curr in zip(scenes, scenes[1:]):
         if prev.scene_type == curr.scene_type:
@@ -534,9 +570,9 @@ def _generate_winning_hook(
         return None
     is_longform = mode == "longform"
     opener_rule = (
-        "3. `narration`: Scene 0 spoken cold open MUST be 10-19 words creating immediate curiosity that ESCALATES the click (NEVER repeat or paraphrase `title` verbatim!)."
+        "3. `narration`: Scene 0 spoken cold open MUST be 10-19 words establishing consumer wallet stakes + an open Big Question WITHOUT spoiling the answer (NEVER repeat `title` verbatim!)."
         if is_longform
-        else "3. `narration`: Scene 0 spoken opener MUST be 6-11 words (~2.2s) creating instant tension that ESCALATES the click (NEVER paraphrase `title` verbatim!). Zero filler."
+        else "3. `narration`: Scene 0 spoken opener MUST be 6-11 words (~2.2s) landing immediate consumer stakes + curiosity WITHOUT spoiling the twist (NEVER paraphrase `title` verbatim!). Zero filler."
     )
     format_label = "YouTube 16:9 Deep Dive documentary" if is_longform else "YouTube Shorts"
     title_bounds = "20-76 chars" if is_longform else "15-58 chars"
@@ -792,21 +828,29 @@ HOOK STYLE PLAYBOOK (Scene 0 MUST create immediate tension in its first 7 words 
 - "costly_mistake": Show how a normal habit quietly costs regular shoppers extra money (e.g. "Paying cash at checkout quietly charges you...").
 - "contrarian_myth": Frame a common belief as a trap, NEVER as a flat true-sounding statement (e.g. "Think your bank pays for two percent cash back? Think again.").
 
-STORYTELLING & RETENTION ARCHITECTURE (CRITICAL):
-1. PERSONAL WALLET STAKES: Frame the story around an everyday US shopper's receipt, bill, or habit—NOT dry corporate MBA jargon. Pull concrete figures, dates, and company names from the Verified Source Excerpt when present.
-2. VOICE vs. VISUAL SYNCHRONIZATION:
-   - Spoken `narration` tells the story in punchy, natural spoken American English (use contractions like "you're", "doesn't", "that's", short active sentences). Never use stiff academic filler ("Examining...", "demonstrates how", "command astonishing", "scales seamlessly").
+STORYTELLING & RETENTION ARCHITECTURE (CRITICAL — 4-BEAT STORY LOOP):
+1. INTERNAL `story_loop` BLUEPRINT (fill `story_loop` FIRST in JSON, NEVER speak bracket tags like `[HEAD FAKE]` aloud):
+   - `consumer_stakes`: Name the exact everyday US shopper/worker, dollar/wallet downside, and present-day urgency (NO fake personal melodrama).
+   - `big_question`: Formulate the burning unresolved question held open past Scene 1 (NO premature answer in Scene 0-1!).
+   - `expected_path_a`: What Americans naturally assume happens.
+   - `actual_twist_b`: The earned, source-grounded reversal snapping away from Path A around Scene 3-5 (40-65% mark).
+   - `callback_detail`: Optional concrete receipt/price figure planted early and paid off near the end.
+2. PERSONAL WALLET STAKES & VOICE vs. VISUAL SYNC:
+   - Frame the opening around an everyday US shopper's receipt, bill, or habit—NOT dry corporate MBA jargon. Pull concrete figures, dates, and company names from the Verified Source Excerpt when present.
+   - Spoken `narration` tells the story in punchy, natural spoken American English (use contractions like "you're", "doesn't", "that's", short active sentences). Never use stiff academic filler ("Examining...", "demonstrates how", "command astonishing", "scales seamlessly") or leaky dead-air transitions ("Moving on to...", "Another factor is...", "So anyway, the next...").
    - On-screen visuals show PROOF ONLY (receipt line items, dollar splits, numbers, 2-5 word labels). Walk listeners directly through at least 1-2 numbers visible on-screen on `receipt_breakdown`, `dollar_split`, `bar_chart`, and `stat_counter` rather than speaking abstractly!
 3. EXACT NUMBER PARITY & VERIFIABLE QUOTES:
    - Every spoken number MUST match the on-screen visual number (if screen shows "$1.6B", narration MUST say "$1.6 billion", NEVER "over one billion").
    - Use `quote_highlight` ONLY when attributing a real named person, agency, or filing from the brief—NEVER fake `"Leading financial analysts"` attributions.
    - Never insert unnatural hyphens (write "unregulated", not "un-regulated").
-4. FAST VISUAL PACING (7 to 9 scenes, 75 to 115 words total, ~23-32 seconds):
-   - Scene 0 (`hook_split`) narration MUST be 6 to 11 spoken words (~1.8-2.5 seconds) so the opening shock cuts straight into visual proof before viewers swipe.
-   - Keep each middle scene ultra-crisp (8 to 15 spoken words, ~1.8-3.0 seconds) so the visual switches constantly.
+4. FAST VISUAL PACING & HEAD FAKE BEAT (7 to 9 scenes, 75 to 115 words total, ~23-32 seconds):
+   - Scene 0 (`hook_split`): 6 to 11 spoken words (~1.8-2.5s) landing Stakes + Big Question immediately.
+   - Scenes 1-2: Build expected path (`A`) + plant concrete receipt context WITHOUT giving away the full twist yet.
+   - Scenes 3-5: Snap into the **Earned Head Fake (`A -> B`)** using stark data contrast (`dollar_split`, `receipt_breakdown`, `bar_chart`, `callout_card`).
+   - Keep each middle scene ultra-crisp (8 to 15 spoken words, ~1.8-3.0s).
    - ONE SENTENCE CAN SPAN TWO SCENES: Split flowing sentences at natural pauses (e.g., end one scene's narration with a comma "," and continue in the next scene) so the voice keeps flowing while the visual cuts!
    - NEVER use the same `scene_type` twice in a row.
-5. SEAMLESS SPOKEN LOOP:
+5. SEAMLESS SPOKEN LOOP (RE-HOOK):
    - Scene N (`loop_closer`) narration MUST end mid-clause ("...which is why", "...so every time you", "...until you realize") with NO trailing period or ellipsis, connecting grammatically straight into Scene 0's first word!
    - `loop_prompt` must be a sharp 2-4 word editorial cue (e.g. "FOLLOW THE MONEY ->" or "CHECK THE RECEIPT ->"), NEVER "Watch again".
 6. DEBATE-DRIVEN PINNED COMMENT:
@@ -814,6 +858,7 @@ STORYTELLING & RETENTION ARCHITECTURE (CRITICAL):
 7. POLICY SAFE: Zero personal financial, investing, card-application, medical, or legal advice. Zero filler ("Hey guys", "Did you know", "In today's video").
 
 FIELD ENUM & LENGTH CONTRACT:
+- `story_loop`: object with `consumer_stakes`, `big_question`, `expected_path_a`, `actual_twist_b`, `callback_detail` (internal plan only)
 - `hook_style`: one of "contrarian_myth", "shock_metric", "hidden_mechanism", "costly_mistake"
 - `sub_niche`: one of "us_business_money", "consumer_economics", "fintech_and_cards", "ai_business_models", "big_tech_money"
 - `accent_color`: hex string like "#38BDF8", "#22C55E", "#F59E0B", "#A855F7", or "#F43F5E"
@@ -887,7 +932,8 @@ def review_blueprint(
         "Score factual_score and retention_score from 1 to 10.\n"
         "Reject (`approved=false`) if:\n"
         "- It invents unsupported numbers/claims contradicting the source, OR spoken narration numbers mismatch on-screen scene numbers.\n"
-        "- Scene 0 sounds like a slow Wikipedia definition, paraphrases `title` verbatim instead of escalating tension, or lacks stark dollar/number contrast on hook_split cards.\n"
+        "- Scene 0 sounds like a slow Wikipedia definition, paraphrases `title` verbatim, OR resolves the central twist prematurely in Scenes 0-1 leaving middle scenes with zero uncertainty.\n"
+        "- The script reads as a flat linear list with no earned assumption-vs-twist contrast (`A -> B`) or uses leaky transition filler ('Moving on to', 'Another factor is').\n"
         "- Visual cards parrot the full spoken narration sentence, OR `quote_highlight` uses generic unverified attributions like 'Financial Analysts'.\n"
         "- Narration uses stiff academic AI clichés instead of crisp spoken American English.\n"
         "- The final loop_closer narration does not connect grammatically into Scene 0's first word.\n"
