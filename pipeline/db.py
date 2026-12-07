@@ -346,7 +346,7 @@ class NeonDB:
             with conn.cursor() as cur:
                 cur.execute(
                     """
-                    SELECT id::text, youtube_video_id, hook_style, sub_niche
+                    SELECT id::text, run_id, title, description, youtube_video_id, hook_style, sub_niche
                     FROM videos
                     WHERE youtube_video_id IS NOT NULL
                       AND created_at >= NOW() - (%s || ' days')::interval

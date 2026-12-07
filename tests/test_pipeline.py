@@ -2270,3 +2270,63 @@ def test_packaging_upgrades_clean_seo_tags_titles_and_comments() -> None:
     assert lf_desc.splitlines()[-1].startswith("#DeepDive ")
 
 
+def test_community_poll_generator_and_telegram_formatter(monkeypatch) -> None:
+    from pipeline.community_polls import CommunityPollPayload, generate_community_pack
+    from pipeline.main import _demo_blueprint
+    from pipeline import telegram_notifier as tn
+
+    bp = _demo_blueprint()
+    topic = TopicCandidate(
+        slug="cash-fee-test",
+        title="The 2% Card Swipe Markup",
+        source_name="Federal Reserve",
+        source_url="https://example.com/fed",
+        summary="Merchants pass swipe fees into retail shelf prices.",
+    )
+    pack = generate_community_pack(
+        api_key="dummy",
+        model="gemini-3.6-flash",
+        blueprint=bp,
+        topic=topic,
+        youtube_video_id="abc123xyz",
+        is_longform=False,
+    )
+    assert isinstance(pack, CommunityPollPayload)
+    assert 2 <= len(pack.poll_options) <= 4
+    assert "https://www.youtube.com/shorts/abc123xyz" in pack.image_post_caption
+    assert "https://www.youtube.com/shorts/abc123xyz" in pack.poll_follow_up_reply
+
+    sent_payloads: list[dict] = []
+
+    class FakeResp:
+        def raise_for_status(self) -> None:
+            return None
+
+    class FakeClient:
+        def __init__(self, *a, **kw) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def post(self, url, **kwargs):
+            sent_payloads.append({"url": url, **kwargs})
+            return FakeResp()
+
+    monkeypatch.setattr(tn.httpx, "Client", FakeClient)
+    tn.send_community_pack(
+        bot_token="bot-token",
+        chat_id="chat-1",
+        pack=pack,
+        video_title=bp.title,
+    )
+    assert len(sent_payloads) == 1
+    msg_text = sent_payloads[0]["json"]["text"]
+    assert pack.poll_question in msg_text
+    assert "https://www.youtube.com/@americanmarkup/community" in msg_text
+
+
+

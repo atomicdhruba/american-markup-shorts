@@ -11,6 +11,7 @@ from pathlib import Path
 from scripts.download_kokoro_models import ensure_kokoro_models
 from scripts.generate_audio_assets import ensure_audio_assets
 
+from .community_polls import generate_community_pack
 from .config import load_settings
 from .db import NeonDB
 from .discovery import fetch_candidate_topics, is_similar_to_recent
@@ -21,7 +22,7 @@ from .music_fetcher import fetch_commercial_music_bed
 from .renderer import prepare_remotion_public, render_short_mp4
 from .script_generator import create_verified_blueprint, synthesize_dynamic_topics
 from .site_publisher import publish_news_dispatch, sync_site_feeds
-from .telegram_notifier import send_short_preview, send_weekly_summary
+from .telegram_notifier import send_community_pack, send_short_preview, send_weekly_summary
 from .thumbnail import generate_thumbnail
 from .tts_kokoro import select_voice, synthesize_short_audio
 from .youtube_client import (
@@ -420,6 +421,30 @@ def run_daily(args: argparse.Namespace) -> int:
         publish_at=publish_at,
         voice_id=selected_voice,
     )
+    if is_longform or datetime.now(timezone.utc).weekday() in {0, 2, 4}:
+        try:
+            pack = generate_community_pack(
+                api_key=settings.gemini_api_key,
+                model=settings.gemini_model,
+                blueprint=blueprint,
+                topic=topic,
+                youtube_video_id=youtube_video_id,
+                is_longform=is_longform,
+                seed_key=run_id,
+                api_keys=getattr(settings, "gemini_api_keys", None),
+                nvidia_api_keys=getattr(settings, "nvidia_api_keys", None),
+                nvidia_model=getattr(settings, "nvidia_model", "minimaxai/minimax-m3.1-flash"),
+            )
+            send_community_pack(
+                bot_token=settings.telegram_bot_token,
+                chat_id=settings.telegram_chat_id,
+                pack=pack,
+                thumb_path=out_thumb,
+                video_title=blueprint.title,
+            )
+            print(f"[community] Sent Telegram poll & post draft for run_id={run_id}")
+        except Exception as exc:
+            print(f"[community] Warning: community poll pack skipped ({type(exc).__name__}: {exc})")
     print(f"[main] Completed run_id={run_id} status={publish_status}")
     return 0
 
@@ -553,6 +578,34 @@ def run_sync_video_settings(video_ids: list[str] | None = None) -> int:
     return 0
 
 
+def run_community_posts() -> int:
+    """Generate and deliver ready-to-post YouTube Community Poll & Post copy to Telegram."""
+    settings = load_settings()
+    db = NeonDB(settings.database_url)
+    db.ensure_schema(settings.root_dir / "sql" / "001_init.sql")
+    recent_videos = db.get_uploaded_videos_for_analytics(days=14)
+    latest_title = str(recent_videos[0].get("title", "American Markup")) if recent_videos else "American Markup"
+    is_lf = bool(recent_videos and str(recent_videos[0].get("run_id", "")).startswith("deep-"))
+    pack = generate_community_pack(
+        api_key=settings.gemini_api_key,
+        model=settings.gemini_model,
+        recent_videos=recent_videos,
+        is_longform=is_lf,
+        seed_key=datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+        api_keys=getattr(settings, "gemini_api_keys", None),
+        nvidia_api_keys=getattr(settings, "nvidia_api_keys", None),
+        nvidia_model=getattr(settings, "nvidia_model", "minimaxai/minimax-m3.1-flash"),
+    )
+    send_community_pack(
+        bot_token=settings.telegram_bot_token,
+        chat_id=settings.telegram_chat_id,
+        pack=pack,
+        video_title=latest_title,
+    )
+    print(f"[community] Dispatched poll pack to Telegram: {pack.poll_question}")
+    return 0
+
+
 def run_check_db() -> int:
     """Verify Neon Postgres connection, apply schema, and test read/write round-trip."""
     settings = load_settings()
@@ -593,6 +646,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help="Optional YouTube video ID(s) for --sync-video-settings",
     )
     parser.add_argument("--sync-site", action="store_true", help="Rebuild site/rss.xml and site/sitemap.xml")
+    parser.add_argument("--community-posts", action="store_true", help="Generate Community Poll/Post drafts to Telegram")
     parser.add_argument("--check-db", action="store_true", help="Apply schema and verify Neon connection")
     return parser.parse_args(argv)
 
@@ -603,6 +657,8 @@ if __name__ == "__main__":
         raise SystemExit(run_check_db())
     if cli_args.sync_site:
         raise SystemExit(run_sync_site())
+    if cli_args.community_posts:
+        raise SystemExit(run_community_posts())
     if cli_args.post_comments:
         raise SystemExit(run_post_comments())
     if cli_args.sync_video_settings:

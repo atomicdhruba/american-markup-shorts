@@ -6,7 +6,67 @@ from pathlib import Path
 
 import httpx
 
+from .community_polls import COMMUNITY_POSTS_URL, CommunityPollPayload
 from .models import ShortBlueprint
+
+
+def _send_telegram_text(base_url: str, chat_id: str, text: str) -> None:
+    with httpx.Client(timeout=30.0) as client:
+        resp = client.post(
+            f"{base_url}/sendMessage",
+            json={"chat_id": chat_id, "text": text[:4000], "disable_web_page_preview": True},
+        )
+        resp.raise_for_status()
+
+
+def send_community_pack(
+    *,
+    bot_token: str,
+    chat_id: str,
+    pack: CommunityPollPayload,
+    thumb_path: Path | None = None,
+    video_title: str = "",
+) -> None:
+    """Deliver copy-ready YouTube Community Poll + Companion Post (+ optional thumbnail) to Telegram."""
+    if not bot_token or not chat_id:
+        print("[telegram] Skipping community pack (TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID missing)")
+        return
+
+    base_url = f"https://api.telegram.org/bot{bot_token}"
+    options_block = "\n".join(f"• {opt}" for opt in pack.poll_options)
+    video_line = f"Video: {video_title}\n" if video_title else ""
+    header = f"YOUTUBE COMMUNITY POLL & POST DRAFT\n{video_line}"
+    body = (
+        f"{header}"
+        f"Best Slot: {pack.best_post_window}\n"
+        f"Open Posts Tab: {COMMUNITY_POSTS_URL}\n\n"
+        f"--- 1) POLL QUESTION ---\n{pack.poll_question}\n\n"
+        f"--- OPTIONS ---\n{options_block}\n\n"
+        f"--- POLL COMMENT REPLY (post right after) ---\n{pack.poll_follow_up_reply}\n\n"
+        f"--- 2) IMAGE/TEASER POST ---\n{pack.image_post_caption}"
+    )
+
+    for attempt in range(2):
+        try:
+            with httpx.Client(timeout=60.0) as client:
+                if thumb_path is not None and thumb_path.exists():
+                    with thumb_path.open("rb") as fh:
+                        photo_resp = client.post(
+                            f"{base_url}/sendPhoto",
+                            data={
+                                "chat_id": chat_id,
+                                "caption": f"Community Post Poster — {video_title}"[:950],
+                            },
+                            files={"photo": (thumb_path.name, fh, "image/jpeg")},
+                        )
+                        photo_resp.raise_for_status()
+            _send_telegram_text(base_url, chat_id, body)
+            return
+        except httpx.HTTPError as exc:
+            if attempt == 0:
+                print(f"[telegram] Community pack retrying after {type(exc).__name__}...")
+                continue
+            print(f"[telegram] Warning: community pack failed ({type(exc).__name__}: {exc})")
 
 
 def send_short_preview(
