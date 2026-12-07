@@ -1,7 +1,23 @@
 {
   "brand": "The American Markup",
-  "updated_at": "2026-12-06T15:14:01Z",
+  "updated_at": "2026-12-07T06:33:10Z",
   "items": [
+    {
+      "slug": "shein-to-pay-100-million-over-allegations-of-deceptive-and-unfair-practices-6c6430",
+      "published_at": "2026-12-07",
+      "format": "short",
+      "category": "US Business",
+      "category_slug": "us-business",
+      "headline": "Why SHEIN Secretly Paid $100M to the FTC",
+      "dek": "The Federal Trade Commission hit fast fashion giant SHEIN with a $100 million settlement over deceptive reviews, shipping delays, and false supply chain claims. \ud83d\udd14 New US money & tech math daily at 3 PM ET \u2014 Subscribe: https://www.youtube.com/@americanmarkup?su",
+      "key_stat": "Millions",
+      "takeaway": "Fast Fashion Gets Held Accountable",
+      "source_name": "FTC Press Releases",
+      "source_url": "https://www.ftc.gov/news-events/news/press-releases/2026/11/shein-pay-100-million-over-allegations-deceptive-unfair-practices",
+      "youtube_video_id": "oC5v3Xc--gk",
+      "hook_style": "hidden_mechanism",
+      "issue_no": "EX-13"
+    },
     {
       "slug": "microsoft-s-surface-laptop-ultra-is-a-luxurious-pc-with-a-clumsy-ai-story-e7b433",
       "published_at": "2026-12-06",
