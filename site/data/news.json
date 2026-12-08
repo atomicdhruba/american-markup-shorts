@@ -1,7 +1,23 @@
 {
   "brand": "The American Markup",
-  "updated_at": "2026-12-07T06:33:10Z",
+  "updated_at": "2026-12-08T03:44:44Z",
   "items": [
+    {
+      "slug": "evergreen-walmart-everyday-low-price",
+      "published_at": "2026-12-08",
+      "format": "short",
+      "category": "Consumer Econ",
+      "category_slug": "consumer-econ",
+      "headline": "How Walmart Uses 4,700 Stores To Squeeze Suppliers",
+      "dek": "Discover how Walmart leverages 4,700 US stores and 25% grocery market share to reduce supplier wholesale costs and keep retail prices down. \ud83d\udd14 New US money & tech math daily at 3 PM ET \u2014 Subscribe: https://www.youtube.com/@americanmarkup?sub_confirmation=1 \ud83d\udcca Fu",
+      "key_stat": "25% Volume",
+      "takeaway": "Volume Scale Drives Low Shelf Prices",
+      "source_name": "US Business Case Bank",
+      "source_url": "https://corporate.walmart.com/",
+      "youtube_video_id": "ltNfvGovNH0",
+      "hook_style": "hidden_mechanism",
+      "issue_no": "EX-14"
+    },
     {
       "slug": "shein-to-pay-100-million-over-allegations-of-deceptive-and-unfair-practices-6c6430",
       "published_at": "2026-12-07",
