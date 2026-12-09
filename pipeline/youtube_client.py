@@ -18,6 +18,19 @@ from .models import ShortBlueprint
 
 TOKEN_URI = "https://oauth2.googleapis.com/token"
 RETRIABLE_STATUS_CODES = {500, 502, 503, 504}
+TECH_CATEGORY_SUB_NICHES = {
+    "big_tech_money",
+    "ai_business_models",
+    "ai_architecture",
+    "chip_hardware",
+    "internet_infrastructure",
+}
+
+
+def resolve_youtube_category_id(sub_niche: str | None) -> str:
+    """Route consumer/business explainers to Education (27) and pure tech/AI to Science & Tech (28)."""
+    clean = (sub_niche or "").strip().lower()
+    return "28" if clean in TECH_CATEGORY_SUB_NICHES else "27"
 
 
 def build_credentials(client_id: str, client_secret: str, refresh_token: str) -> Credentials:
@@ -91,6 +104,7 @@ def upload_short(
     publish_time_utc: str = "20:00",
     public_stats_viewable: bool = False,
     occupied_dates: Iterable[date] | None = None,
+    category_id: str | None = None,
 ) -> tuple[str, str | None]:
     """Upload MP4 via resumable videos.insert (1,600 quota units) with optional publishAt."""
     youtube = build("youtube", "v3", credentials=creds, cache_discovery=False)
@@ -100,6 +114,8 @@ def upload_short(
     if privacy_status == "scheduled":
         api_privacy = "private"
         publish_at = compute_next_publish_at_utc(publish_time_utc, occupied_dates=occupied_dates)
+
+    resolved_category = category_id or resolve_youtube_category_id(getattr(blueprint, "sub_niche", None))
 
     status_payload: dict[str, Any] = {
         "privacyStatus": api_privacy,
@@ -115,7 +131,7 @@ def upload_short(
             "title": blueprint.title[:100],
             "description": blueprint.description[:5000],
             "tags": blueprint.tags[:15],
-            "categoryId": "28",  # Science & Technology
+            "categoryId": resolved_category,
             "defaultLanguage": "en",
             "defaultAudioLanguage": "en-US",
         },

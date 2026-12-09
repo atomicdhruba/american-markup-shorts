@@ -74,8 +74,8 @@ export const HookSplitScene: React.FC<Props> = ({ data, accentColor, theme }) =>
         <h1
           style={{
             margin: 0,
-            fontSize: 80,
-            lineHeight: 1.02,
+            fontSize: 88,
+            lineHeight: 0.99,
             fontWeight: 800,
             color: theme?.textPrimary ?? "#FFFFFF",
             textShadow: theme?.textShadow ?? "0 10px 32px rgba(0, 0, 0, 0.92)",
@@ -102,7 +102,7 @@ export const HookSplitScene: React.FC<Props> = ({ data, accentColor, theme }) =>
           theme={theme}
           sheenDelay={45}
           style={{
-            padding: "28px 24px",
+            padding: "26px 22px",
             display: "flex",
             flexDirection: "column",
             gap: 10,
@@ -124,8 +124,8 @@ export const HookSplitScene: React.FC<Props> = ({ data, accentColor, theme }) =>
           <span
             style={{
               fontFamily: DISPLAY_FONT,
-              fontSize: 64,
-              lineHeight: 1.04,
+              fontSize: 72,
+              lineHeight: 1.02,
               letterSpacing: "0.02em",
               color: theme?.cardText ?? "#F1F5F9",
             }}
@@ -140,7 +140,7 @@ export const HookSplitScene: React.FC<Props> = ({ data, accentColor, theme }) =>
           highlight
           sheenDelay={14}
           style={{
-            padding: "28px 24px",
+            padding: "26px 22px",
             display: "flex",
             flexDirection: "column",
             gap: 10,
@@ -169,8 +169,8 @@ export const HookSplitScene: React.FC<Props> = ({ data, accentColor, theme }) =>
           <span
             style={{
               fontFamily: DISPLAY_FONT,
-              fontSize: 64,
-              lineHeight: 1.04,
+              fontSize: 72,
+              lineHeight: 1.02,
               letterSpacing: "0.02em",
               color: theme?.name === "editorial_paper" ? "#FFE14D" : rightValColor,
             }}

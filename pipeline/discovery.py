@@ -67,15 +67,15 @@ EVERGREEN_BANK: list[TopicCandidate] = [
         keywords=["credit", "card", "rewards", "interchange", "fees"],
     ),
     TopicCandidate(
-        slug="evergreen-stripe-fraud-40ms",
-        title="How Stripe Blocks Credit Card Fraud in Under 40 Milliseconds",
+        slug="evergreen-mcdonalds-app-pricing",
+        title="Why Fast-Food Drive-Thrus Charge Up to 30% More Than Their App",
         source_name="US Business Case Bank",
-        source_url="https://stripe.com/guides/payment-fraud-radar",
+        source_url="https://corporate.mcdonalds.com/",
         summary=(
-            "Stripe Radar evaluates hundreds of signals across billions of US and global card "
-            "transactions using gradient-boosted trees and embeddings before checkout lags."
+            "Fast-food chains use app-only $1 deals and digital coupons to lure repeat buyers into "
+            "first-party tracking while non-app drive-thru customers pay inflated menu board prices."
         ),
-        keywords=["stripe", "fraud", "payments", "cards", "fintech"],
+        keywords=["fast food", "app", "pricing", "markup", "checkout"],
     ),
     TopicCandidate(
         slug="evergreen-airline-overbooking-math",
@@ -199,15 +199,15 @@ EVERGREEN_BANK: list[TopicCandidate] = [
         keywords=["chase", "sapphire", "credit", "card", "acquisition"],
     ),
     TopicCandidate(
-        slug="evergreen-google-search-ad-auction",
-        title="How Google Makes $175B Selling Answers to Your Questions",
+        slug="evergreen-self-checkout-tip-screens",
+        title="Why Counter Screens Ask for a 20% Tip Before You Get Your Coffee",
         source_name="US Business Case Bank",
-        source_url="https://abc.xyz/investor/",
+        source_url="https://www.consumerfinance.gov/",
         summary=(
-            "Google's second-price ad auction system makes advertisers bid on keywords while only "
-            "paying $0.01 above the next bidder, maximizing both revenue and advertiser participation."
+            "Modern checkout tablets default to 18%-25% pre-selected tip prompts even at self-serve "
+            "counters, turning social friction into a quiet wage subsidy paid straight by shoppers."
         ),
-        keywords=["google", "ads", "search", "auction", "revenue"],
+        keywords=["tipping", "coffee", "checkout", "fees", "consumer"],
     ),
     TopicCandidate(
         slug="evergreen-airbnb-trust-system",
@@ -396,7 +396,8 @@ US_HIGH_RPM_TERMS = {
     "ai", "fintech", "retail", "consumer", "mortgage", "insurance", "rent",
     "receipt", "markup", "hidden", "junk", "resort", "ticket", "tipping",
     "shrinkflation", "grocery", "warranty", "hotel", "gym", "loyalty", "checkout",
-    "bnpl", "cashback", "airport", "wallet",
+    "bnpl", "cashback", "airport", "wallet", "mcdonalds", "baggage", "coffee",
+    "water", "concert", "tip", "airline", "surcharge",
 }
 
 LOW_US_FIT_TERMS = {
@@ -406,7 +407,9 @@ LOW_US_FIT_TERMS = {
 
 DRY_CORPORATE_TERMS = {
     "treasury", "yield", "appoints", "board", "ebitda", "dividend", "guidance",
-    "parliament", "senate", "macroeconomic", "basis",
+    "parliament", "senate", "macroeconomic", "basis", "auction", "bidding",
+    "advertisers", "supplier", "suppliers", "procurement", "logistics",
+    "acquirer", "compliance", "regulatory", "arbitrage",
 }
 
 STOPWORDS = {

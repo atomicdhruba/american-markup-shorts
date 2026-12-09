@@ -57,12 +57,19 @@ const BackdropLayer: React.FC<{
   });
   const resolvedSrc = staticFile(mediaFile);
 
+  const filterCss =
+    sceneIndex === 0
+      ? isLight
+        ? "brightness(1.07) contrast(1.1) saturate(0.96)"
+        : "brightness(1.1) contrast(1.18) saturate(1.26)"
+      : isLight
+        ? "brightness(1.04) contrast(1.06) saturate(0.92)"
+        : "brightness(0.98) contrast(1.12) saturate(1.18)";
+
   return (
     <AbsoluteFill
       style={{
-        filter: isLight
-          ? "brightness(1.04) contrast(1.06) saturate(0.92)"
-          : "brightness(0.98) contrast(1.12) saturate(1.18)",
+        filter: filterCss,
         transform: `scale(${zoom}) translateX(${mediaType === "image" ? panX : 0}px)`,
       }}
     >
@@ -135,9 +142,10 @@ export const SceneBackdrop: React.FC<Props> = ({
         />
       )}
 
-      {/* Editorial contrast scrim + radial lens vignette */}
+      {/* Editorial contrast scrim + radial lens vignette (lighter on Scene 0 for instant scroll-stop pop) */}
       <AbsoluteFill
         style={{
+          opacity: sceneIndex === 0 ? 0.58 : 1,
           background:
             theme?.scrimGradient ??
             "linear-gradient(180deg, rgba(4,7,17,0.22) 0%, transparent 25%, transparent 72%, rgba(4,7,17,0.42) 100%)",

@@ -1139,6 +1139,10 @@ def test_youtube_upload_and_update_status_disable_synthetic_media_and_public_sta
     assert vid == "vid123"
     assert captured_insert["body"]["status"]["containsSyntheticMedia"] is False
     assert captured_insert["body"]["status"]["publicStatsViewable"] is False
+    assert captured_insert["body"]["snippet"]["categoryId"] == "27"
+    assert yc.resolve_youtube_category_id("big_tech_money") == "28"
+    assert yc.resolve_youtube_category_id("ai_business_models") == "28"
+    assert yc.resolve_youtube_category_id("consumer_economics") == "27"
 
     res = yc.update_video_status(
         creds=object(),  # type: ignore[arg-type]
@@ -2259,15 +2263,35 @@ def test_packaging_upgrades_clean_seo_tags_titles_and_comments() -> None:
     lines = upgraded.description.splitlines()
     assert "#shorts" not in lines[0].lower()
     assert "source:" not in lines[0].lower()
-    assert "https://www.youtube.com/@americanmarkup?sub_confirmation=1" in upgraded.description
-    assert "https://american-markup-site.pages.dev" in upgraded.description
+    assert "https://" not in upgraded.description
+    assert "@americanmarkup" in upgraded.description
     assert upgraded.description.count("Source: US Business Case Bank") == 1
     assert lines[-1].startswith("#Shorts ")
     assert "#AmericanMarkup" in lines[-1]
 
     lf_desc = apply_packaging_upgrades(bp, topic, is_longform=True).description
     assert "#shorts" not in lf_desc.lower()
+    assert "https://www.youtube.com/@americanmarkup?sub_confirmation=1" in lf_desc
+    assert "https://american-markup-site.pages.dev" in lf_desc
     assert lf_desc.splitlines()[-1].startswith("#DeepDive ")
+
+    b2b_topic = TopicCandidate(
+        slug="b2b-auction",
+        title="How Second-Price Ad Bidding Auctions Squeeze Advertisers",
+        source_name="US Business Case Bank",
+        source_url="https://example.com/ad",
+        summary="Procurement and bidding logistics drive ad auction arbitrage compliance.",
+        keywords=["auction", "bidding", "suppliers"],
+    )
+    consumer_topic = TopicCandidate(
+        slug="consumer-tip",
+        title="Why Counter Screens Ask for a 20% Tip Before You Get Coffee",
+        source_name="US Business Case Bank",
+        source_url="https://example.com/tip",
+        summary="Checkout tablet prompt markups add $4 extra on everyday coffee orders.",
+        keywords=["coffee", "tipping", "checkout"],
+    )
+    assert score_us_money_appeal(consumer_topic) > score_us_money_appeal(b2b_topic)
 
 
 def test_community_poll_generator_and_telegram_formatter(monkeypatch) -> None:

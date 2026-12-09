@@ -758,9 +758,9 @@ def select_best_topic(
     prompt = (
         "You are an elite US YouTube Shorts producer for 'American Markup' (everyday US consumer economics & hidden business mechanics).\n"
         "Pick the single topic index below that gives everyday US adults the strongest 'Wait, I pay for THAT?!' moment AND high advertiser RPM.\n"
-        "PREFER: US household brands (Costco, Starbucks, Target, Amazon, Chase, Uber, Netflix, airlines, Ticketmaster), "
-        "receipt markups, junk/service fees, loyalty lock-in, credit/fintech mechanics, and pricing psychology.\n"
-        "AVOID: dry Fed rate/bond chatter, executive reshuffles, obscure B2B SaaS/coding news, partisan politics, or personal stock-picking advice.\n\n"
+        "PREFER: relatable US household brands (Costco, Starbucks, McDonald's, Walmart checkout, Amazon, Uber, Netflix, Apple, airlines, Ticketmaster), "
+        "receipt markups, junk/service fees, shrinkflation, loyalty lock-in, and everyday consumer pricing psychology.\n"
+        "AVOID: dry Fed rate/bond chatter, executive reshuffles, B2B ad-auction mechanics, payment API infrastructure, supplier/procurement logistics, partisan politics, or personal stock-picking advice.\n\n"
         f"Candidates:\n{listing}"
     )
     parsed = _generate_structured(
@@ -1126,13 +1126,22 @@ def format_seo_description(
     if "#americanmarkup" not in seen_ht:
         hashtags.append("#AmericanMarkup")
 
-    formatted = (
-        f"{body}\n\n"
-        f"🔔 New US money & tech math daily at 3 PM ET — Subscribe: {CHANNEL_SUBSCRIBE_URL}\n"
-        f"📊 Full dispatches & wire: {NEWSROOM_SITE_URL}\n"
-        f"Source: {topic.source_name} ({topic.source_url})\n\n"
-        f"{' '.join(hashtags)}"
-    )
+    if is_longform:
+        formatted = (
+            f"{body}\n\n"
+            f"🔔 New US money & tech math daily at 3 PM ET — Subscribe: {CHANNEL_SUBSCRIBE_URL}\n"
+            f"📊 Full dispatches & wire: {NEWSROOM_SITE_URL}\n"
+            f"Source: {topic.source_name} ({topic.source_url})\n\n"
+            f"{' '.join(hashtags)}"
+        )
+    else:
+        # Keep clickable external URLs off Shorts descriptions so new-channel anti-spam filters allow Shorts Shelf seeds
+        formatted = (
+            f"{body}\n\n"
+            f"🔔 New US money breakdowns daily at 3 PM ET — Subscribe on @americanmarkup\n"
+            f"Source: {topic.source_name}\n\n"
+            f"{' '.join(hashtags)}"
+        )
     limit = 4200 if is_longform else 1450
     return formatted[:limit]
 
