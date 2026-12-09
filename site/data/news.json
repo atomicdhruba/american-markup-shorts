@@ -1,7 +1,23 @@
 {
   "brand": "The American Markup",
-  "updated_at": "2026-12-08T03:44:44Z",
+  "updated_at": "2026-12-09T00:54:31Z",
   "items": [
+    {
+      "slug": "evergreen-google-search-ad-auction",
+      "published_at": "2026-12-09",
+      "format": "short",
+      "category": "Big Tech",
+      "category_slug": "big-tech",
+      "headline": "Why Winning Google Ad Bids Costs Less",
+      "dek": "Discover how Google's second-price ad auction system incentivizes sky-high keyword bids while charging winners just one cent above the runner-up. \ud83d\udd14 New US money & tech math daily at 3 PM ET \u2014 Subscribe: https://www.youtube.com/@americanmarkup?sub_confirmation=",
+      "key_stat": "Next Bid + $0.01",
+      "takeaway": "Discounted bids print billions",
+      "source_name": "US Business Case Bank",
+      "source_url": "https://abc.xyz/investor/",
+      "youtube_video_id": "IslIhS2JpU8",
+      "hook_style": "contrarian_myth",
+      "issue_no": "EX-15"
+    },
     {
       "slug": "evergreen-walmart-everyday-low-price",
       "published_at": "2026-12-08",
