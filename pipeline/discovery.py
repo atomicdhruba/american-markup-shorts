@@ -21,9 +21,6 @@ CURATED_US_FEEDS: list[tuple[str, str]] = [
     ("NPR Planet Money", "https://feeds.npr.org/510289/podcast.xml"),
     ("Fast Company", "https://www.fastcompany.com/latest/rss"),
     ("MarketWatch Top", "https://feeds.content.dowjones.io/public/rss/mw_topstories"),
-    ("FTC Press Releases", "https://www.ftc.gov/feeds/press-release.xml"),
-    ("CFPB Newsroom", "https://www.consumerfinance.gov/about-us/newsroom/feed/"),
-    ("SEC Press Releases", "https://www.sec.gov/news/pressreleases.rss"),
     ("AP Business", "https://feedx.net/rss/ap.xml"),
     ("TechCrunch", "https://techcrunch.com/feed/"),
     ("Ars Technica TechPolicy", "https://feeds.arstechnica.com/arstechnica/tech-policy"),
@@ -412,6 +409,18 @@ DRY_CORPORATE_TERMS = {
     "acquirer", "compliance", "regulatory", "arbitrage",
 }
 
+FAMOUS_CONSUMER_BRANDS = {
+    "costco", "mcdonald", "mcdonalds", "starbucks", "walmart", "target", "amazon",
+    "apple", "iphone", "netflix", "uber", "doordash", "airbnb", "visa",
+    "mastercard", "chase", "tesla", "nvidia", "disney", "spotify", "delta",
+    "united", "ticketmaster", "chipotle", "nike", "google", "microsoft",
+}
+
+OBSCURE_ENFORCEMENT_TERMS = {
+    "restitution", "enforcement", "allegations", "defendant", "defendants",
+    "injunction", "consent", "redress", "ftc", "cfpb", "sec",
+}
+
 STOPWORDS = {
     "the", "and", "for", "with", "that", "this", "from", "into", "how", "why",
     "what", "when", "your", "about", "over", "under", "after", "before", "new",
@@ -443,8 +452,13 @@ def score_us_money_appeal(candidate: TopicCandidate) -> float:
     score = 0.0
 
     score += 2.0 * len(tokens & US_HIGH_RPM_TERMS)
+    has_famous_brand = bool(tokens & FAMOUS_CONSUMER_BRANDS)
+    if has_famous_brand:
+        score += 4.0 * len(tokens & FAMOUS_CONSUMER_BRANDS)
     score -= 4.0 * len(tokens & LOW_US_FIT_TERMS)
     score -= 2.5 * len(tokens & DRY_CORPORATE_TERMS)
+    if (tokens & OBSCURE_ENFORCEMENT_TERMS) and not has_famous_brand:
+        score -= 5.0 * len(tokens & OBSCURE_ENFORCEMENT_TERMS)
 
     if re.search(r"\$\s?\d+", blob):
         score += 3.5

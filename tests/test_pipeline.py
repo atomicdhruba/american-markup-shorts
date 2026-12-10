@@ -2293,6 +2293,29 @@ def test_packaging_upgrades_clean_seo_tags_titles_and_comments() -> None:
     )
     assert score_us_money_appeal(consumer_topic) > score_us_money_appeal(b2b_topic)
 
+    from pipeline.discovery import CURATED_US_FEEDS
+
+    feed_names = {name for name, _ in CURATED_US_FEEDS}
+    assert "FTC Press Releases" not in feed_names
+    assert "SEC Press Releases" not in feed_names
+    obscure_ftc = TopicCandidate(
+        slug="ftc-leader-auto",
+        title="FTC Sends Payments to Consumers Harmed by Leader Automotive Restitution Order",
+        source_name="FTC Press Releases",
+        source_url="https://example.com/ftc",
+        summary="Enforcement defendant restitution redress order of $19.6M for buyers.",
+        keywords=["ftc", "restitution", "dealer"],
+    )
+    famous_brand = TopicCandidate(
+        slug="costco-hotdog",
+        title="Why Costco Refuses to Raise Its $1.50 Hot Dog Price",
+        source_name="US Business Case Bank",
+        source_url="https://investor.costco.com/",
+        summary="Costco keeps membership markups tight while everyday food stays cheap.",
+        keywords=["costco", "hotdog", "membership"],
+    )
+    assert score_us_money_appeal(famous_brand) > score_us_money_appeal(obscure_ftc)
+
 
 def test_community_poll_generator_and_telegram_formatter(monkeypatch) -> None:
     from pipeline.community_polls import CommunityPollPayload, generate_community_pack
@@ -2616,6 +2639,120 @@ def test_story_loop_plan_and_leaky_transition_guards() -> None:
         }
     )
     assert any("leaky transition" in r for r in _deterministic_longform_check(lf))
+
+
+def test_meta_platform_captions_and_telegram_reels_pack(tmp_path, monkeypatch) -> None:
+    import re
+    from pipeline.main import _demo_blueprint
+    from pipeline import telegram_notifier as tn
+    from pipeline.script_generator import (
+        apply_packaging_upgrades,
+        format_facebook_caption,
+        format_instagram_caption,
+    )
+
+    topic = TopicCandidate(
+        slug="card-fee-meta-pack",
+        title="The 2% Card Swipe Markup",
+        source_name="Federal Reserve",
+        source_url="https://example.com/fed",
+        summary="Merchants bake 3% swipe fees into retail shelf prices.",
+        keywords=["credit card", "swipe fees", "retail"],
+    )
+    dirty_bp = _demo_blueprint().model_copy(
+        update={
+            "instagram_caption": "Cash still pays for card perks #shorts https://youtube.com/@americanmarkup",
+            "facebook_caption": "Do cash buyers pay for points? Every swipe adds 3% to shelf prices #shorts",
+            "pinned_comment": "Fair rewards model or hidden cash tax? Drop your take below.",
+        }
+    )
+
+    upgraded = apply_packaging_upgrades(dirty_bp, topic, is_longform=False)
+    for caption in (upgraded.instagram_caption, upgraded.facebook_caption):
+        assert "#shorts" not in caption.lower()
+        assert "https://" not in caption.lower()
+        assert "youtube.com" not in caption.lower()
+        assert "Source: Federal Reserve" in caption
+
+    ig_tags = re.findall(r"#[A-Za-z0-9_]+", upgraded.instagram_caption)
+    fb_tags = re.findall(r"#[A-Za-z0-9_]+", upgraded.facebook_caption)
+    assert 3 <= len(ig_tags) <= 5
+    assert 2 <= len(fb_tags) <= 3
+    assert "#AmericanMarkup" in ig_tags
+    assert "#AmericanMarkup" in fb_tags
+    assert upgraded.facebook_caption.count("?") == 1
+
+    # Fallback synthesis works even when blueprint starts with empty Meta captions
+    empty_bp = _demo_blueprint()
+    assert "#AmericanMarkup" in format_instagram_caption(empty_bp, topic)
+    assert "#AmericanMarkup" in format_facebook_caption(empty_bp, topic)
+
+    mp4 = tmp_path / "short.mp4"
+    mp4.write_bytes(b"mp4-bytes")
+    thumb = tmp_path / "short_thumb.jpg"
+    thumb.write_bytes(b"jpg-bytes")
+
+    calls: list[dict] = []
+
+    class FakeResp:
+        def raise_for_status(self) -> None:
+            return None
+
+    class FakeClient:
+        def __init__(self, *a, **kw) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def post(self, url, **kwargs):
+            calls.append({"url": url, **kwargs})
+            return FakeResp()
+
+    monkeypatch.setattr(tn.httpx, "Client", FakeClient)
+    tn.send_short_preview(
+        bot_token="bot-token",
+        chat_id="chat-1",
+        mp4_path=mp4,
+        blueprint=upgraded,
+        youtube_video_id="yt123",
+        duration_seconds=31.4,
+        source_url=topic.source_url,
+        thumb_path=thumb,
+        is_longform=False,
+    )
+
+    urls = [c["url"] for c in calls]
+    assert any(u.endswith("/sendVideo") for u in urls)
+    assert any(u.endswith("/sendPhoto") for u in urls)
+    texts = [c["json"]["text"] for c in calls if "json" in c]
+    assert any("PUBLISH CHECKLIST" in t for t in texts)
+    meta_msgs = [t for t in texts if "META REELS PACK" in t]
+    assert len(meta_msgs) == 1
+    assert "Reels-eligible (31.4s <= 90s)" in meta_msgs[0]
+    assert upgraded.instagram_caption in meta_msgs[0]
+    assert upgraded.facebook_caption in meta_msgs[0]
+
+    # Longform skips the 9:16 Reels cover & Meta Reels pack
+    calls.clear()
+    tn.send_short_preview(
+        bot_token="bot-token",
+        chat_id="chat-1",
+        mp4_path=mp4,
+        blueprint=upgraded,
+        youtube_video_id="yt-deep",
+        duration_seconds=210.0,
+        source_url=topic.source_url,
+        thumb_path=thumb,
+        is_longform=True,
+    )
+    lf_texts = [c["json"]["text"] for c in calls if "json" in c]
+    assert not any(c["url"].endswith("/sendPhoto") for c in calls)
+    assert not any("META REELS PACK" in t for t in lf_texts)
+
 
 
 
