@@ -1,7 +1,23 @@
 {
   "brand": "The American Markup",
-  "updated_at": "2026-12-09T00:54:31Z",
+  "updated_at": "2026-12-10T01:09:28Z",
   "items": [
+    {
+      "slug": "ftc-sends-payments-to-consumers-harmed-by-leader-automotive-group-s-deceptive-pr-c3baeb",
+      "published_at": "2026-12-10",
+      "format": "short",
+      "category": "Consumer Econ",
+      "category_slug": "consumer-econ",
+      "headline": "Leader Auto Got Caught Overcharging Buyers",
+      "dek": "The FTC is sending $19.6 million in direct refund checks to consumers overcharged by Leader Automotive Group and AutoCanada. \ud83d\udd14 New US money breakdowns daily at 3 PM ET \u2014 Subscribe on @americanmarkup",
+      "key_stat": "$19.6M+",
+      "takeaway": "$19.6M Direct FTC Payout",
+      "source_name": "FTC Press Releases",
+      "source_url": "https://www.ftc.gov/news-events/news/press-releases/2026/12/ftc-sends-payments-consumers-harmed-leader-automotive-groups-deceptive-pricing-practices",
+      "youtube_video_id": "ri-V8kfOZ30",
+      "hook_style": "costly_mistake",
+      "issue_no": "EX-16"
+    },
     {
       "slug": "evergreen-google-search-ad-auction",
       "published_at": "2026-12-09",
