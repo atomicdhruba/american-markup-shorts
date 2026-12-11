@@ -1,7 +1,23 @@
 {
   "brand": "The American Markup",
-  "updated_at": "2026-12-10T01:09:28Z",
+  "updated_at": "2026-12-11T03:51:50Z",
   "items": [
+    {
+      "slug": "evergreen-uber-surge-pricing-algorithm",
+      "published_at": "2026-12-11",
+      "format": "short",
+      "category": "US Business",
+      "category_slug": "us-business",
+      "headline": "Uber Surge Pricing Updates Faster Than You Think",
+      "dek": "Discover how Uber's real-time algorithm recalibrates ride fares every 30 seconds using demand and supply elasticity models. \ud83d\udd14 New US money breakdowns daily at 3 PM ET \u2014 Subscribe on @americanmarkup",
+      "key_stat": "Real Time",
+      "takeaway": "Dynamic Pricing Adjusts Every 30 Seconds",
+      "source_name": "US Business Case Bank",
+      "source_url": "https://investor.uber.com/",
+      "youtube_video_id": "tC4Hmy7UB2Y",
+      "hook_style": "hidden_mechanism",
+      "issue_no": "EX-17"
+    },
     {
       "slug": "ftc-sends-payments-to-consumers-harmed-by-leader-automotive-group-s-deceptive-pr-c3baeb",
       "published_at": "2026-12-10",
