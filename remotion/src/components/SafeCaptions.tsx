@@ -122,13 +122,13 @@ export const SafeCaptions: React.FC<Props> = ({ captions, widescreen = false, th
         : 76;
 
   return (
-    // Locked inside Shorts UI Safe Zone or widescreen broadcast lower-third
+    // Locked inside unified YT Shorts + IG/FB Reels safe zone (or widescreen lower-third)
     <div
       style={{
         position: "absolute",
-        bottom: widescreen ? 38 : 345,
+        bottom: widescreen ? 38 : 445,
         left: widescreen ? 140 : 60,
-        right: widescreen ? 140 : 150,
+        right: widescreen ? 140 : 168,
         display: "flex",
         justifyContent: "center",
         pointerEvents: "none",

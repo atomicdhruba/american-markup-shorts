@@ -32,6 +32,17 @@ SUBNICHE_CLUSTER_TAGS: dict[str, tuple[str, ...]] = {
     "chip_hardware": ("semiconductor economics", "chip supply chain", "hardware costs"),
 }
 
+META_NICHE_HASHTAGS: dict[str, tuple[str, ...]] = {
+    "us_business_money": ("#USBusiness", "#MoneyMath", "#CorporateProfits", "#Economics"),
+    "consumer_economics": ("#ConsumerEconomics", "#HiddenFees", "#MoneyMath", "#PersonalFinance"),
+    "fintech_and_cards": ("#Fintech", "#CreditCardFees", "#PersonalFinance", "#MoneyMath"),
+    "ai_business_models": ("#AIBusiness", "#TechEconomics", "#AI", "#BusinessStrategy"),
+    "big_tech_money": ("#BigTech", "#TechBusiness", "#MoneyMath", "#Economics"),
+    "ai_architecture": ("#TechExplained", "#AI", "#TechEconomics", "#Engineering"),
+    "internet_infrastructure": ("#CloudEconomics", "#TechInfrastructure", "#BigTech", "#TechBusiness"),
+    "chip_hardware": ("#Semiconductors", "#TechSupplyChain", "#Hardware", "#TechBusiness"),
+}
+
 TModel = TypeVar("TModel", bound=BaseModel)
 _BACKUP_CLIENTS_CTX: contextvars.ContextVar[list[genai.Client]] = contextvars.ContextVar(
     "_backup_gemini_clients", default=[]
@@ -39,9 +50,8 @@ _BACKUP_CLIENTS_CTX: contextvars.ContextVar[list[genai.Client]] = contextvars.Co
 
 FALLBACK_FLASH_MODELS: tuple[str, ...] = (
     "gemini-3.6-flash",
-    "gemini-3.8-flash",
-    "gemini-3.7-flash",
     "gemini-3.5-flash",
+    "gemini-2.5-flash",
     "gemini-3.5-flash-lite",
 )
 
@@ -54,7 +64,7 @@ NVIDIA_FALLBACK_MODELS: tuple[str, ...] = (
 RETRIABLE_HTTP_CODES = {403, 404, 429, 500, 503, 504}
 
 SCENE_FIELD_SPECS = """SCENE FIELD ENUM & STRICT LENGTH CONTRACT (every scene sets `scene_type`, `narration`, `sfx`="whoosh"|"pop"|"tick"|"stamp"|"cash", `broll_query`<=60, and ONLY its matching payload):
-- `hook_split` (`kicker`<=28, `headline`<=54, `left_label`/`right_label`<=22, `left_value`/`right_value`<=18 showing numeric contrast like "$1.00" vs "$6.00")
+- `hook_split` (`kicker`<=28, `headline`<=46 crisp 3-6 punchy words, `left_label`/`right_label`<=22, `left_value`/`right_value`<=18 MUST show concrete numeric/price contrast like "$139" vs "$600B", NEVER abstract words; `broll_query` MUST be a tangible physical object/retail scene like "cardboard delivery box" or "retail checkout scanner", NEVER "phone", "app", "screen", or "analytics")
 - `receipt_breakdown` (`receipt_title`<=34, 2-4 `items` with `label`<=26, `amount`<=14, `highlight` bool, `tag`<=14; `total_label`<=20, `total_value`<=14, `stamp_text`<=20)
 - `dollar_split` (`split_title`<=40, `total_bill`<=18, 2-4 `segments` with `label`<=20, `share_pct` 1-100 summing ~100, `display_amount`<=14, `highlight` bool; `footnote`<=48)
 - `dot_grid` (`grid_title`<=42, `highlighted_count` INTEGER 1-100, `extra_count` INTEGER 0-20, `stat_headline`<=16, `stat_label`<=34, `subtext`<=72)
@@ -286,6 +296,8 @@ class GeminiBlueprintDTO(BaseModel):
     description: str
     tags: list[str]
     pinned_comment: str
+    instagram_caption: Optional[str] = None
+    facebook_caption: Optional[str] = None
     thumbnail_stat: Optional[str] = None
     thumbnail_hook: Optional[str] = None
     scenes: list[GeminiSceneDTO]
@@ -462,11 +474,16 @@ def _generate_structured(
                     break
                 print(f"[gemini] Key#{k_idx + 1} model {model_name} hit HTTP {code}; rotating...")
             except Exception as exc:
-                # Catch httpx/ReadTimeout or transport errors and fail over across keys/models
-                if "Timeout" not in type(exc).__name__ and not isinstance(exc, TimeoutError):
+                # Catch httpx/httpcore/SSL transport drops and fail over cleanly across keys/models
+                err_name = type(exc).__name__
+                is_transient = (
+                    isinstance(exc, (TimeoutError, OSError))
+                    or any(tok in err_name for tok in ("Timeout", "Connect", "Protocol", "Network", "ReadError", "SSL"))
+                )
+                if not is_transient:
                     raise
                 last_exc = exc
-                print(f"[gemini] Key#{k_idx + 1} model {model_name} timed out ({type(exc).__name__}); rotating...")
+                print(f"[gemini] Key#{k_idx + 1} model {model_name} transport error ({err_name}); rotating...")
     assert last_exc is not None
     raise last_exc
 
@@ -572,7 +589,7 @@ def _generate_winning_hook(
     opener_rule = (
         "3. `narration`: Scene 0 spoken cold open MUST be 10-19 words establishing consumer wallet stakes + an open Big Question WITHOUT spoiling the answer (NEVER repeat `title` verbatim!)."
         if is_longform
-        else "3. `narration`: Scene 0 spoken opener MUST be 6-11 words (~2.2s) landing immediate consumer stakes + curiosity WITHOUT spoiling the twist (NEVER paraphrase `title` verbatim!). Zero filler."
+        else "3. `narration`: Scene 0 spoken opener MUST be 5-10 words (~1.8-2.3s) in direct 2nd-person shock/warning ('Never trust...', 'Stop paying...', 'Your $139 Prime fee...') landing immediate wallet stakes WITHOUT calm corporate statements or repeating `title`."
     )
     format_label = "YouTube 16:9 Deep Dive documentary" if is_longform else "YouTube Shorts"
     title_bounds = "20-76 chars" if is_longform else "15-58 chars"
@@ -589,7 +606,7 @@ REQUIREMENTS FOR EACH OF THE 3 CANDIDATES:
    - Use sharp open curiosity gaps (e.g., *"Why Paying Cash Still Costs You 2%"*, *"The $12,000 Feature Tesla Can't Count Yet"*, *"Why Microsoft Charges $5,900 For One Laptop"*). NEVER output flat press-ticker statements like *"Company X Launches Y at $Z"*.
    - `thumbnail_stat` (<=8 chars like "$14T", "72%", "$0.00") and `thumbnail_hook` (2-4 uppercase words <=24 chars creating visual mystery WITHOUT repeating `title`).
 {opener_rule}
-4. `kicker` <= 24 chars, `headline` <= 52 chars, `left_label`/`right_label` <= 20 chars, `left_value`/`right_value` <= 16 chars showing stark numeric/price contrast."""
+4. `kicker` <= 24 chars, `headline` <= 44 chars (3-6 punchy words, ZERO corporate fluff), `left_label`/`right_label` <= 20 chars, `left_value`/`right_value` <= 16 chars MUST contain concrete numeric/dollar/percent contrast (e.g. "$139" vs "$600B" — NEVER vague non-numeric words like "Hesitation" vs "Habitual Buy")."""
     try:
         shootout = _generate_structured(
             client,
@@ -607,6 +624,11 @@ REQUIREMENTS FOR EACH OF THE 3 CANDIDATES:
     valid = [c for c in shootout.candidates if _is_valid_hook_candidate(c, max_words=max_w)]
     if not valid:
         return None
+    numeric_valid = [
+        c for c in valid if any(ch.isdigit() for ch in f"{c.left_value}{c.right_value}")
+    ]
+    if numeric_valid:
+        valid = numeric_valid
     if len(valid) == 1:
         return valid[0]
 
@@ -673,6 +695,39 @@ def _soften_stiff_phrases(text: str) -> str:
     return out
 
 
+_SCENE_TOP_LIMITS: dict[str, dict[str, int]] = {
+    "hook_split": {"kicker": 28, "headline": 56, "left_label": 22, "left_value": 18, "right_label": 22, "right_value": 18},
+    "stat_counter": {"eyebrow": 30, "number_prefix": 4, "number_suffix": 8, "caption": 70},
+    "bar_chart": {"chart_title": 44, "footnote": 48},
+    "flow_diagram": {"diagram_title": 44},
+    "callout_card": {"badge": 26, "headline": 54, "highlight_phrase": 42, "subtext": 80},
+    "loop_closer": {"takeaway_label": 28, "payoff_headline": 58, "loop_prompt": 48},
+    "comparison_table": {"table_title": 44, "left_header": 18, "right_header": 18},
+    "timeline_stack": {"timeline_title": 44},
+    "quote_highlight": {"quote": 120, "attribution": 36, "context": 80},
+    "receipt_breakdown": {"receipt_title": 34, "total_label": 20, "total_value": 14, "stamp_text": 20},
+    "dollar_split": {"split_title": 40, "total_bill": 18, "footnote": 48},
+    "dot_grid": {"grid_title": 42, "stat_headline": 16, "stat_label": 34, "subtext": 72},
+}
+
+_SCENE_NESTED_LIMITS: dict[str, tuple[str, dict[str, int]]] = {
+    "bar_chart": ("bars", {"label": 18, "display_value": 14}),
+    "flow_diagram": ("steps", {"title": 22, "detail": 42}),
+    "comparison_table": ("rows", {"feature": 22, "left_value": 14, "right_value": 14}),
+    "timeline_stack": ("events", {"year": 12, "event": 36, "detail": 48}),
+    "receipt_breakdown": ("items", {"label": 26, "amount": 14, "tag": 14}),
+    "dollar_split": ("segments", {"label": 20, "display_amount": 14}),
+}
+
+
+def _clip_ui_text(value: Any, max_len: int) -> str:
+    txt = re.sub(r"\s+", " ", str(value or "")).strip()
+    if len(txt) <= max_len:
+        return txt
+    cut = txt[:max_len].rsplit(" ", 1)[0].rstrip(" ,;:-")
+    return cut if len(cut) >= max(4, max_len // 3) else txt[:max_len].rstrip()
+
+
 def _dto_scene_to_dict(sc: GeminiSceneDTO) -> dict[str, Any]:
     """Convert a single LLM scene DTO into a strict SceneInput dict payload."""
     st = sc.scene_type.strip()
@@ -680,6 +735,16 @@ def _dto_scene_to_dict(sc: GeminiSceneDTO) -> dict[str, Any]:
     if payload_obj is None:
         raise ValueError(f"Scene with scene_type='{st}' is missing its '{st}' payload object")
     payload = payload_obj.model_dump()
+    for field, max_len in _SCENE_TOP_LIMITS.get(st, {}).items():
+        if field in payload:
+            payload[field] = _clip_ui_text(payload[field], max_len)
+    if st in _SCENE_NESTED_LIMITS:
+        list_key, item_limits = _SCENE_NESTED_LIMITS[st]
+        for item in payload.get(list_key) or []:
+            if isinstance(item, dict):
+                for field, max_len in item_limits.items():
+                    if field in item:
+                        item[field] = _clip_ui_text(item[field], max_len)
     payload["scene_type"] = st
     payload["narration"] = _soften_stiff_phrases(sc.narration.strip())
     if sc.broll_query and sc.broll_query.strip():
@@ -702,6 +767,8 @@ def _dto_to_blueprint(dto: GeminiBlueprintDTO) -> ShortBlueprint:
             "description": dto.description.strip(),
             "tags": [t.strip() for t in dto.tags if t.strip()],
             "pinned_comment": dto.pinned_comment.strip(),
+            "instagram_caption": (dto.instagram_caption or "").strip(),
+            "facebook_caption": (dto.facebook_caption or "").strip(),
             "thumbnail_stat": (dto.thumbnail_stat or "").strip(),
             "thumbnail_hook": (dto.thumbnail_hook or "").strip(),
             "synthetic_media_disclosure": False,
@@ -844,7 +911,7 @@ STORYTELLING & RETENTION ARCHITECTURE (CRITICAL — 4-BEAT STORY LOOP):
    - Use `quote_highlight` ONLY when attributing a real named person, agency, or filing from the brief—NEVER fake `"Leading financial analysts"` attributions.
    - Never insert unnatural hyphens (write "unregulated", not "un-regulated").
 4. FAST VISUAL PACING & HEAD FAKE BEAT (7 to 9 scenes, 75 to 115 words total, ~23-32 seconds):
-   - Scene 0 (`hook_split`): 6 to 11 spoken words (~1.8-2.5s) landing Stakes + Big Question immediately.
+   - Scene 0 (`hook_split`): 5 to 10 spoken words (~1.8-2.3s) in punchy 2nd-person shock/warning ("Stop paying...", "Never trust...", "Your $139 Prime fee...") sparking Stakes + Big Question immediately — NEVER a calm 3rd-person corporate statement ("Amazon removes friction..."). Set `broll_query` to a tangible physical object/retail scene (e.g. "cardboard delivery box", "grocery checkout scanner"), NEVER "phone", "app", "screen", or "analytics".
    - Scenes 1-2: Build expected path (`A`) + plant concrete receipt context WITHOUT giving away the full twist yet.
    - Scenes 3-5: Snap into the **Earned Head Fake (`A -> B`)** using stark data contrast (`dollar_split`, `receipt_breakdown`, `bar_chart`, `callout_card`).
    - Keep each middle scene ultra-crisp (8 to 15 spoken words, ~1.8-3.0s).
@@ -863,10 +930,12 @@ FIELD ENUM & LENGTH CONTRACT:
 - `sub_niche`: one of "us_business_money", "consumer_economics", "fintech_and_cards", "ai_business_models", "big_tech_money"
 - `accent_color`: hex string like "#38BDF8", "#22C55E", "#F59E0B", "#A855F7", or "#F43F5E"
 - `title`: 15-58 chars, front-loaded curiosity hook (NO #hashtags, NO quotes); `description`: 40-300 chars clean 1-2 sentence search summary WITHOUT inline #hashtags or duplicate Source links; `tags`: 8-12 keyword phrases mixing exact company/product entities + conversational US search queries ("why X costs so much", "hidden X fee"); `pinned_comment`: 10-125 chars debate question.
+- `instagram_caption`: Optional 1-line curiosity hook <=110 chars + 1 takeaway sentence + Save/Follow CTA (NEVER include #shorts or URLs).
+- `facebook_caption`: Optional conversational debate question + 1 takeaway sentence prompting comments/shares (NEVER include #shorts or URLs).
 - `thumbnail_stat`: 1 giant poster number/metric <= 8 chars (e.g. "$14T", "68%", "$1.50", "40ms") creating instant visual stop-power.
 - `thumbnail_hook`: 2-4 uppercase curiosity words <= 24 chars that complement WITHOUT repeating the full title (e.g. "NEVER LENDS $1", "HIDDEN FEE TRAP", "WHO REALLY PAYS?").
-- `scenes`: 7 to 9 scenes total. Each sets `scene_type`, `narration`, `sfx`, `broll_query` (tight macro/scene visual query with ZERO background clutter/signage):
-  * Scene 0 MUST be `"hook_split"` (narration 6-11 words <=2.5s) with stark numeric contrast on `left_value`/`right_value`.
+- `scenes`: 7 to 9 scenes total. Each sets `scene_type`, `narration`, `sfx`, `broll_query` (tight macro/scene visual query with ZERO background clutter/signage; Scene 0 MUST depict a real-world object/store scene, NEVER phone/app/analytics screens):
+  * Scene 0 MUST be `"hook_split"` (narration 5-10 words <=2.3s, headline 3-6 punchy words <=46 chars) with concrete dollar/numeric values on `left_value`/`right_value` (NEVER abstract words like "Hesitation" or "Habitual Buy").
   * Middle scenes (5-7 scenes) MUST pick at least 4 distinct visual types.
   * Final scene MUST be `"loop_closer"`.
 
@@ -932,7 +1001,7 @@ def review_blueprint(
         "Score factual_score and retention_score from 1 to 10.\n"
         "Reject (`approved=false`) if:\n"
         "- It invents unsupported numbers/claims contradicting the source, OR spoken narration numbers mismatch on-screen scene numbers.\n"
-        "- Scene 0 sounds like a slow Wikipedia definition, paraphrases `title` verbatim, OR resolves the central twist prematurely in Scenes 0-1 leaving middle scenes with zero uncertainty.\n"
+        "- Scene 0 sounds like a slow Wikipedia definition, calm corporate statement ('Company X removes friction'), uses abstract non-numeric `hook_split` card labels (e.g. 'Hesitation' vs 'Habit') without real dollar/percent numbers, requests phone/analytics screen B-roll, or paraphrases `title` verbatim. (Showing stark dollar/number contrast on Scene 0 `hook_split` cards IS desired to open curiosity; only reject if Scene 0-1 narration prematurely explains the full hidden mechanism before middle scenes unfold.)\n"
         "- The script reads as a flat linear list with no earned assumption-vs-twist contrast (`A -> B`) or uses leaky transition filler ('Moving on to', 'Another factor is').\n"
         "- Visual cards parrot the full spoken narration sentence, OR `quote_highlight` uses generic unverified attributions like 'Financial Analysts'.\n"
         "- Narration uses stiff academic AI clichés instead of crisp spoken American English.\n"
@@ -1146,13 +1215,141 @@ def format_seo_description(
     return formatted[:limit]
 
 
+def _select_meta_hashtags(
+    tags: list[str],
+    sub_niche: str,
+    *,
+    limit: int,
+) -> list[str]:
+    """Select clean Meta Reels hashtags (zero #Shorts/#YouTube contamination)."""
+    blocked = {"#shorts", "#short", "#youtubeshorts", "#deepdive", "#americanmarkupshorts", "#americanmarkupdeepdive"}
+    chosen: list[str] = ["#AmericanMarkup"]
+    seen = {"#americanmarkup"}
+
+    for tag in tags:
+        ht = _tag_to_hashtag(tag)
+        low = ht.lower()
+        if not ht or low in seen or low in blocked:
+            continue
+        seen.add(low)
+        chosen.append(ht)
+        if len(chosen) >= limit:
+            return chosen
+
+    for fallback_ht in META_NICHE_HASHTAGS.get(sub_niche, META_NICHE_HASHTAGS["consumer_economics"]):
+        low = fallback_ht.lower()
+        if low in seen or low in blocked:
+            continue
+        seen.add(low)
+        chosen.append(fallback_ht)
+        if len(chosen) >= limit:
+            break
+    return chosen
+
+
+def _strip_youtube_markers(raw_text: str) -> str:
+    """Remove YouTube-specific links, hashtags, and subscribe CTAs from Meta Reels copy."""
+    text = re.sub(r"https?://\S+", " ", raw_text or "")
+    text = re.sub(r"(?:^|\s)#(?:shorts?|youtubeshorts|deepdive)\b", " ", text, flags=re.IGNORECASE)
+    text = re.sub(r"(?:^|\s)#[A-Za-z][A-Za-z0-9_]*", " ", text)
+    text = re.sub(r"👇\s*Vote\b.*$", "", text, flags=re.IGNORECASE | re.MULTILINE)
+    text = re.sub(r"🔔\s*New US money\b.*$", "", text, flags=re.IGNORECASE | re.MULTILINE)
+    text = re.sub(r"\bSubscribe(?:\s+on\s+@americanmarkup|\s+for\b[^.\n]*)\.?$", "", text, flags=re.IGNORECASE | re.MULTILINE)
+    text = re.sub(r"[ \t]+", " ", text)
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    return "\n".join(lines).strip()
+
+
+def _extract_debate_question(pinned_comment: str) -> str:
+    """Extract a clean platform-neutral debate question from pinned_comment."""
+    first_line = (pinned_comment or "").splitlines()[0] if pinned_comment else ""
+    cleaned = _strip_youtube_markers(first_line)
+    cleaned = re.sub(r"\s*Drop your take(?: below)?[.!]*$", "", cleaned, flags=re.IGNORECASE).strip()
+    if len(cleaned) < 12:
+        return "Fair pricing model or sneaky consumer markup?"
+    if cleaned[-1] not in {"?", "!"}:
+        cleaned = f"{cleaned}?"
+    return cleaned[:140]
+
+
+def _meta_topic_context(
+    blueprint: ShortBlueprint,
+    topic: TopicCandidate | None,
+) -> tuple[str, TopicCandidate]:
+    """Resolve source label and fallback TopicCandidate for Meta Reels caption formatting."""
+    source_name = topic.source_name.strip() if topic and topic.source_name else ""
+    resolved_topic = topic or TopicCandidate(
+        slug="meta-caption",
+        title=blueprint.title,
+        source_name=source_name or "Primary Filing",
+        source_url="https://americanmarkup.site/",
+        summary=blueprint.description,
+    )
+    return source_name, resolved_topic
+
+
+def format_instagram_caption(
+    blueprint: ShortBlueprint,
+    topic: TopicCandidate | None = None,
+) -> str:
+    """Format an Instagram Reels caption: above-the-fold hook, source credit, Save/Follow CTA, and 4-5 niche hashtags."""
+    source_name, resolved_topic = _meta_topic_context(blueprint, topic)
+    hook_line = _clean_youtube_title(blueprint.title)[:115]
+    raw_ig = _strip_youtube_markers(blueprint.instagram_caption)
+    if len(raw_ig) >= 35:
+        body_block = raw_ig[:520]
+    else:
+        summary = _clean_description_body(blueprint.description, resolved_topic, blueprint.title, max_chars=240)
+        body_block = f"{hook_line}\n\n{summary}"
+
+    if source_name and source_name.lower() not in body_block.lower() and "source:" not in body_block.lower():
+        body_block = f"{body_block}\nSource: {source_name}"
+
+    cta_line = (
+        ""
+        if "follow @americanmarkup" in body_block.lower() or "save this" in body_block.lower()
+        else "\n\nSave this breakdown & follow @americanmarkup for daily US money math."
+    )
+    hashtags = " ".join(_select_meta_hashtags(blueprint.tags, blueprint.sub_niche, limit=5))
+    return f"{body_block}{cta_line}\n\n{hashtags}"[:2200]
+
+
+def format_facebook_caption(
+    blueprint: ShortBlueprint,
+    topic: TopicCandidate | None = None,
+) -> str:
+    """Format a Facebook Reels caption optimized for comments, shares, and zero outbound-link penalties."""
+    source_name, resolved_topic = _meta_topic_context(blueprint, topic)
+    debate_q = _extract_debate_question(blueprint.pinned_comment)
+    raw_fb = _strip_youtube_markers(blueprint.facebook_caption)
+    if len(raw_fb) >= 35:
+        first_line = raw_fb.splitlines()[0]
+        lead_block = raw_fb[:520] if "?" in first_line[:140] else f"{debate_q}\n\n{raw_fb[:480]}"
+    else:
+        summary = _clean_description_body(blueprint.description, resolved_topic, blueprint.title, max_chars=240)
+        lead_block = f"{debate_q}\n\n{summary}"
+
+    source_line = (
+        f"\nSource: {source_name}"
+        if source_name and source_name.lower() not in lead_block.lower() and "source:" not in lead_block.lower()
+        else ""
+    )
+    cta_line = (
+        ""
+        if "tag someone" in lead_block.lower() or "your take" in lead_block.lower()
+        else "\n\nTag someone who pays this every week and tell us your take below."
+    )
+    hashtags = " ".join(_select_meta_hashtags(blueprint.tags, blueprint.sub_niche, limit=3))
+    return f"{lead_block}{source_line}{cta_line}\n\n{hashtags}"[:2200]
+
+
 def apply_packaging_upgrades(
     blueprint: ShortBlueprint | LongFormBlueprint,
     topic: TopicCandidate,
     *,
     is_longform: bool = False,
 ):
-    """Apply clean SEO description, 4-bucket tags, and subscriber-converting pinned comment."""
+    """Apply clean SEO description, 4-bucket tags, subscriber-converting comment, and Meta Reels copy."""
     upgraded_tags = optimize_youtube_tags(
         blueprint.tags,
         sub_niche=blueprint.sub_niche,
@@ -1161,13 +1358,15 @@ def apply_packaging_upgrades(
     )
     temp_bp = blueprint.model_copy(update={"tags": upgraded_tags})
     max_comment = 240 if is_longform else 220
-    return temp_bp.model_copy(
-        update={
-            "title": _clean_youtube_title(blueprint.title),
-            "description": format_seo_description(temp_bp, topic, is_longform=is_longform),
-            "pinned_comment": format_pinned_comment(blueprint.pinned_comment, max_chars=max_comment),
-        }
-    )
+    updates: dict[str, Any] = {
+        "title": _clean_youtube_title(blueprint.title),
+        "description": format_seo_description(temp_bp, topic, is_longform=is_longform),
+        "pinned_comment": format_pinned_comment(blueprint.pinned_comment, max_chars=max_comment),
+    }
+    if not is_longform and isinstance(temp_bp, ShortBlueprint):
+        updates["instagram_caption"] = format_instagram_caption(temp_bp, topic)
+        updates["facebook_caption"] = format_facebook_caption(temp_bp, topic)
+    return temp_bp.model_copy(update=updates)
 
 
 def _draft_and_review_topic(

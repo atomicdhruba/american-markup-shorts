@@ -7,16 +7,42 @@ from pathlib import Path
 import httpx
 
 from .community_polls import COMMUNITY_POSTS_URL, CommunityPollPayload
-from .models import ShortBlueprint
+from .models import LongFormBlueprint, ShortBlueprint
+from .script_generator import format_facebook_caption, format_instagram_caption
+
+
+def _post_telegram_text(
+    client: httpx.Client,
+    base_url: str,
+    chat_id: str,
+    text: str,
+) -> None:
+    resp = client.post(
+        f"{base_url}/sendMessage",
+        json={"chat_id": chat_id, "text": text[:4000], "disable_web_page_preview": True},
+    )
+    resp.raise_for_status()
 
 
 def _send_telegram_text(base_url: str, chat_id: str, text: str) -> None:
     with httpx.Client(timeout=30.0) as client:
-        resp = client.post(
-            f"{base_url}/sendMessage",
-            json={"chat_id": chat_id, "text": text[:4000], "disable_web_page_preview": True},
+        _post_telegram_text(client, base_url, chat_id, text)
+
+
+def _send_telegram_photo(
+    client: httpx.Client,
+    base_url: str,
+    chat_id: str,
+    photo_path: Path,
+    caption: str,
+) -> None:
+    with photo_path.open("rb") as fh:
+        photo_resp = client.post(
+            f"{base_url}/sendPhoto",
+            data={"chat_id": chat_id, "caption": caption[:950]},
+            files={"photo": (photo_path.name, fh, "image/jpeg")},
         )
-        resp.raise_for_status()
+        photo_resp.raise_for_status()
 
 
 def send_community_pack(
@@ -50,16 +76,13 @@ def send_community_pack(
         try:
             with httpx.Client(timeout=60.0) as client:
                 if thumb_path is not None and thumb_path.exists():
-                    with thumb_path.open("rb") as fh:
-                        photo_resp = client.post(
-                            f"{base_url}/sendPhoto",
-                            data={
-                                "chat_id": chat_id,
-                                "caption": f"Community Post Poster — {video_title}"[:950],
-                            },
-                            files={"photo": (thumb_path.name, fh, "image/jpeg")},
-                        )
-                        photo_resp.raise_for_status()
+                    _send_telegram_photo(
+                        client,
+                        base_url,
+                        chat_id,
+                        thumb_path,
+                        f"Community Post Poster — {video_title}",
+                    )
             _send_telegram_text(base_url, chat_id, body)
             return
         except httpx.HTTPError as exc:
@@ -69,20 +92,40 @@ def send_community_pack(
             print(f"[telegram] Warning: community pack failed ({type(exc).__name__}: {exc})")
 
 
+def _build_meta_reels_pack(blueprint: ShortBlueprint, duration_seconds: float) -> str:
+    """Build copy-ready Instagram Reels & Facebook Reels publishing pack for Meta Business Suite."""
+    ig_caption = blueprint.instagram_caption.strip() or format_instagram_caption(blueprint)
+    fb_caption = blueprint.facebook_caption.strip() or format_facebook_caption(blueprint)
+    reels_status = (
+        f"Reels-eligible ({duration_seconds:.1f}s <= 90s)"
+        if 5.0 <= duration_seconds <= 90.0
+        else f"Duration {duration_seconds:.1f}s outside 5-90s Reels Tab window"
+    )
+    return (
+        "META REELS PACK (INSTAGRAM & FACEBOOK)\n"
+        f"Format: 9:16 Safe + 4:5 Grid Safe | {reels_status}\n"
+        "Target Publish Slot: 3:00 PM EST / 12:00 PM PST (20:00 UTC)\n\n"
+        f"--- INSTAGRAM REELS CAPTION ---\n{ig_caption}\n\n"
+        f"--- FACEBOOK REELS CAPTION ---\n{fb_caption}"
+    )
+
+
 def send_short_preview(
     *,
     bot_token: str,
     chat_id: str,
     mp4_path: Path,
-    blueprint: ShortBlueprint,
+    blueprint: ShortBlueprint | LongFormBlueprint,
     youtube_video_id: str | None,
     duration_seconds: float,
     source_url: str,
     publish_status: str = "rendered",
     publish_at: str | None = None,
     voice_id: str = "af_heart",
+    thumb_path: Path | None = None,
+    is_longform: bool = False,
 ) -> None:
-    """Send rendered MP4 (<50 MB) and copy-ready metadata to Telegram."""
+    """Send rendered MP4 (<50 MB), cover poster, YouTube metadata, and Meta Reels copy to Telegram."""
     if not bot_token or not chat_id:
         print("[telegram] Skipping notification (TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID missing)")
         return
@@ -116,6 +159,11 @@ def send_short_preview(
         f"Pinned Comment:\n{blueprint.pinned_comment}\n\n"
         f"Source:\n{source_url}"
     )
+    meta_pack = (
+        _build_meta_reels_pack(blueprint, duration_seconds)
+        if not is_longform and isinstance(blueprint, ShortBlueprint)
+        else ""
+    )
 
     for attempt in range(2):
         try:
@@ -133,17 +181,26 @@ def send_short_preview(
                         )
                         resp.raise_for_status()
                 else:
-                    resp = client.post(
-                        f"{base_url}/sendMessage",
-                        json={"chat_id": chat_id, "text": f"{caption}\n(MP4 {file_size_mb:.1f} MB > 48 MB limit)"},
+                    _post_telegram_text(
+                        client,
+                        base_url,
+                        chat_id,
+                        f"{caption}\n(MP4 {file_size_mb:.1f} MB > 48 MB limit)",
                     )
-                    resp.raise_for_status()
 
-                msg_resp = client.post(
-                    f"{base_url}/sendMessage",
-                    json={"chat_id": chat_id, "text": details[:4000], "disable_web_page_preview": True},
-                )
-                msg_resp.raise_for_status()
+                if not is_longform and thumb_path is not None and thumb_path.exists():
+                    _send_telegram_photo(
+                        client,
+                        base_url,
+                        chat_id,
+                        thumb_path,
+                        f"Reels Cover (9:16 + 4:5 Grid Safe) — {blueprint.title}",
+                    )
+
+                _post_telegram_text(client, base_url, chat_id, details)
+
+                if meta_pack:
+                    _post_telegram_text(client, base_url, chat_id, meta_pack)
                 return
         except httpx.HTTPError as exc:
             if attempt == 0:

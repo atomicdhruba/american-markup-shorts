@@ -303,6 +303,22 @@ def test_gemini_model_fallback_recovers_from_timeout() -> None:
     assert res.selected_index == 1
     assert seen_models == ["gemini-3.8-flash", "gemini-3.6-flash"]
 
+    class ConnectError(Exception):
+        pass
+
+    seen_conn: list[str] = []
+
+    class DummyConnModels:
+        def generate_content(self, *, model, contents, config):
+            seen_conn.append(model)
+            if len(seen_conn) == 1:
+                raise ConnectError("EOF occurred in violation of protocol")
+            return SimpleNamespace(parsed=TopicSelection(selected_index=0, reason="ConnectError fallback ok"))
+
+    res2 = _generate_structured(SimpleNamespace(models=DummyConnModels()), "gemini-3.6-flash", "test", TopicSelection, 0.0)
+    assert res2.selected_index == 0
+    assert seen_conn == ["gemini-3.6-flash", "gemini-3.5-flash"]
+
 
 def test_compute_next_publish_at_utc_handles_same_day_and_rollover() -> None:
     from datetime import datetime, timezone
@@ -2752,6 +2768,140 @@ def test_meta_platform_captions_and_telegram_reels_pack(tmp_path, monkeypatch) -
     lf_texts = [c["json"]["text"] for c in calls if "json" in c]
     assert not any(c["url"].endswith("/sendPhoto") for c in calls)
     assert not any("META REELS PACK" in t for t in lf_texts)
+
+
+def test_ci_precheck_skips_already_rendered_when_telegram_only_cron(monkeypatch) -> None:
+    import sys
+    from types import ModuleType, SimpleNamespace
+    from scripts.ci_precheck import check_should_run
+
+    class FakeCursor:
+        def execute(self, sql, params):
+            self.params = params
+
+        def fetchone(self):
+            return {"youtube_video_id": None, "publish_status": "rendered"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    class FakeConn:
+        def cursor(self):
+            return FakeCursor()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    fake_psycopg = ModuleType("psycopg")
+    fake_psycopg.connect = lambda *a, **kw: FakeConn()  # type: ignore[attr-defined]
+    fake_rows = ModuleType("psycopg.rows")
+    fake_rows.dict_row = object()  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "psycopg", fake_psycopg)
+    monkeypatch.setitem(sys.modules, "psycopg.rows", fake_rows)
+
+    should_cron, reason_cron = check_should_run(
+        "postgres://example",
+        "2026-12-11",
+        dry_run=True,
+        skip_if_rendered=True,
+    )
+    assert should_cron is False and "already rendered" in reason_cron
+
+    should_manual, reason_manual = check_should_run(
+        "postgres://example",
+        "2026-12-11",
+        dry_run=True,
+        skip_if_rendered=False,
+    )
+    assert should_manual is True and "dry_run" in reason_manual
+
+    should_force, reason_force = check_should_run(
+        "postgres://example",
+        "2026-12-11",
+        dry_run=True,
+        force=True,
+        skip_if_rendered=True,
+    )
+    assert should_force is True and "force" in reason_force
+
+
+def test_sanitize_hook_broll_query_blocks_screen_and_analytics_noise() -> None:
+    from pipeline.media_fetcher import (
+        FALLBACK_QUERIES,
+        _is_clean_broll_metadata,
+        sanitize_hook_broll_query,
+    )
+
+    assert sanitize_hook_broll_query("amazon smartphone analytics dashboard") == FALLBACK_QUERIES[0]
+    assert sanitize_hook_broll_query("mobile app checkout screen") == FALLBACK_QUERIES[0]
+    assert sanitize_hook_broll_query("cardboard shipping boxes doorstep") == "cardboard shipping boxes doorstep"
+    assert _is_clean_broll_metadata("creator holding phone showing analytics dashboard") is False
+    assert _is_clean_broll_metadata("cashier scanning groceries at store register") is True
+
+
+def test_hook_shootout_prefers_numeric_contrast_candidates() -> None:
+    from types import SimpleNamespace
+    import pipeline.script_generator as sg
+
+    vague = sg.HookCandidatePayload(
+        hook_style="costly_mistake",
+        title="How Amazon Removes Checkout Friction Forever",
+        thumbnail_stat="FREE",
+        thumbnail_hook="PURE HABIT",
+        kicker="ONLINE BUYING",
+        headline="Eliminating The Fear of Paying",
+        left_label="Wait",
+        left_value="HESITATION",
+        right_label="Now",
+        right_value="HABITUAL BUY",
+        narration="Stop clicking free two-day checkout before checking what it actually costs.",
+    )
+    numeric = sg.HookCandidatePayload(
+        hook_style="shock_metric",
+        title="Why Amazon Eats Shipping Costs For $600B",
+        thumbnail_stat="$600B",
+        thumbnail_hook="SHIPPING TRAP",
+        kicker="PRIME MATH",
+        headline="Your $139 Fee Buys Habit",
+        left_label="Prime Fee",
+        left_value="$139/yr",
+        right_label="Annual Sales",
+        right_value="$600B",
+        narration="Never trust a free shipping box when your $139 fee hides this.",
+    )
+
+    class DummyModels:
+        def generate_content(self, *, model, contents, config):
+            if config["response_schema"] is sg.HookShootoutPayload:
+                return SimpleNamespace(parsed=sg.HookShootoutPayload(candidates=[vague, numeric]))
+            return SimpleNamespace(
+                parsed=sg.HookJudgeVerdict(winner_index=0, retention_prediction=9, reason="Numeric wins")
+            )
+
+    winner = sg._generate_winning_hook(
+        client=SimpleNamespace(models=DummyModels()),
+        backup_clients=[],
+        gemini_model="gemini-3.6-flash",
+        nvidia_keys=[],
+        nvidia_model="minimaxai/minimax-m3.1-flash",
+        topic=TopicCandidate(
+            slug="amazon-prime",
+            title="Amazon Prime economics",
+            source_name="Test",
+            source_url="https://example.com/amazon",
+            summary="Amazon Prime charges $139 a year while driving $600B in annual sales.",
+        ),
+        mode="short",
+    )
+    assert winner is not None
+    assert winner.left_value == "$139/yr"
+    assert winner.right_value == "$600B"
 
 
 

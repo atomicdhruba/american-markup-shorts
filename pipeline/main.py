@@ -196,8 +196,20 @@ def run_daily(args: argparse.Namespace) -> int:
     db.ensure_schema(settings.root_dir / "sql" / "001_init.sql")
 
     existing = db.get_video_by_run_id(run_id)
-    if existing and existing.get("youtube_video_id") and not args.force:
-        print(f"[main] Idempotency guard: run_id={run_id} already uploaded ({existing['youtube_video_id']}).")
+    rendered_statuses = {"rendered", "scheduled", "published", "uploaded_private"}
+    already_uploaded = bool(existing and existing.get("youtube_video_id"))
+    already_rendered = bool(
+        existing
+        and getattr(args, "skip_if_rendered", False)
+        and existing.get("publish_status") in rendered_statuses
+    )
+    if existing and not args.force and (already_uploaded or already_rendered):
+        reason = (
+            f"already uploaded ({existing['youtube_video_id']})"
+            if already_uploaded
+            else f"already rendered (status={existing.get('publish_status')})"
+        )
+        print(f"[main] Idempotency guard: run_id={run_id} {reason}.")
         return 0
 
     recent = db.get_recent_topic_slugs_and_titles(limit=300)
@@ -420,6 +432,8 @@ def run_daily(args: argparse.Namespace) -> int:
         publish_status=publish_status,
         publish_at=publish_at,
         voice_id=selected_voice,
+        thumb_path=out_thumb,
+        is_longform=is_longform,
     )
     if is_longform or datetime.now(timezone.utc).weekday() in {0, 2, 4}:
         try:
@@ -632,6 +646,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--longform", action="store_true", help="Generate weekly 3-5 min 16:9 Deep Dive video")
     parser.add_argument("--demo-render", action="store_true", help="Offline render test (no DB/Gemini/YT)")
     parser.add_argument("--force", action="store_true", help="Re-run even if run_id exists in Neon")
+    parser.add_argument(
+        "--skip-if-rendered",
+        action="store_true",
+        help="Skip when run_id is already rendered/delivered in Neon (used by Telegram-only cron)",
+    )
     parser.add_argument("--weekly", action="store_true", help="Run weekly analytics sync & Neon backup")
     parser.add_argument("--post-comments", action="store_true", help="Post pinned comments on newly published Shorts")
     parser.add_argument(

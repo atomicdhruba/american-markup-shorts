@@ -28,9 +28,26 @@ FALLBACK_QUERIES: tuple[str, ...] = (
 
 NOISY_OR_NON_US_MEDIA_TERMS: tuple[str, ...] = (
     "advertisement", "poster", "clipart", "vector", "diagram", "screenshot", "logo", "vintage ad",
+    "analytics", "dashboard", "followers", "subscribers", "subscriber", "youtube", "tiktok",
+    "instagram", "social media", "phone screen", "smartphone screen", "app screen", "laptop screen",
+    "stock chart", "candlestick", "infographic",
     "bangkok", "thailand", "big c", "tokyo", "seoul", "china", "india", "rupee", "baht", "yen",
     "euro", "pound", "bazaar", "market stall", "supermarket aisle", "grocery aisle",
 )
+
+HOOK_ABSTRACT_SCREEN_TERMS: tuple[str, ...] = (
+    "phone", "smartphone", "app", "screen", "dashboard", "analytics", "chart", "graph",
+    "laptop", "tablet", "website", "interface", "metrics", "software", "ui",
+)
+
+
+def sanitize_hook_broll_query(query: str) -> str:
+    """Replace abstract screen/dashboard queries on Scene 0 with tangible real-world B-roll."""
+    clean = " ".join((query or "").split())
+    lower = f" {clean.lower()} "
+    if not clean or any(f" {term} " in lower or term in lower.split() for term in HOOK_ABSTRACT_SCREEN_TERMS):
+        return FALLBACK_QUERIES[0]
+    return clean
 
 
 def _is_clean_broll_metadata(meta_text: str) -> bool:
@@ -314,6 +331,8 @@ def populate_scene_broll(
     with httpx.Client(timeout=15.0, follow_redirects=True) as client:
         for idx, scene in enumerate(props.scenes):
             raw_query = str(scene.data.get("broll_query") or "").strip()
+            if idx == 0:
+                raw_query = sanitize_hook_broll_query(raw_query)
             short_query = " ".join(raw_query.split()[:2]) if raw_query else ""
             primary_queries = [q for q in (raw_query, short_query, FALLBACK_QUERIES[idx % len(FALLBACK_QUERIES)]) if q]
             dur_s = scene.durationInFrames / float(props.fps or 30)

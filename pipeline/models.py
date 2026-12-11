@@ -283,10 +283,17 @@ class ShortBlueprint(BaseModel):
     description: str = Field(..., min_length=30, max_length=1500)
     tags: list[str] = Field(..., min_length=5, max_length=15)
     pinned_comment: str = Field(..., min_length=10, max_length=220)
+    instagram_caption: str = Field(default="", max_length=2200)
+    facebook_caption: str = Field(default="", max_length=2200)
     thumbnail_stat: str = Field(default="", max_length=18)
     thumbnail_hook: str = Field(default="", max_length=36)
     synthetic_media_disclosure: bool = False
     scenes: list[SceneInput] = Field(..., min_length=5, max_length=9)
+
+    @field_validator("instagram_caption", "facebook_caption", mode="before")
+    @classmethod
+    def clamp_social_captions(cls, v: object) -> str:
+        return str(v or "").strip()[:2200]
 
     @field_validator("thumbnail_stat", mode="before")
     @classmethod

@@ -29,34 +29,36 @@ export const HookSplitScene: React.FC<Props> = ({ data, accentColor, theme }) =>
   const rightLabel = String(data.right_label ?? "After");
   const rightValue = String(data.right_value ?? "Fast");
 
-  const headlineScale = interpolate(frame, [0, 12], [0.95, 1], {
+  const headlineScale = interpolate(frame, [0, 8], [1.04, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
     easing: Easing.bezier(0.16, 1, 0.3, 1),
   });
-  const leftSlide = spring({
+  const leftPop = spring({
     frame,
     fps,
-    config: { damping: 16, stiffness: 185 },
+    config: { damping: 16, stiffness: 260 },
   });
-  const rightSlide = spring({
-    frame: Math.max(0, frame - 5),
+  const rightPop = spring({
+    frame,
     fps,
-    config: { damping: 15, stiffness: 195 },
+    config: { damping: 13, stiffness: 280 },
   });
   const vsPop = spring({
-    frame: Math.max(0, frame - 9),
+    frame,
     fps,
-    config: { damping: 11, stiffness: 280 },
+    config: { damping: 12, stiffness: 300 },
   });
   const winnerPulse =
-    frame >= 24 ? 1 + 0.024 * Math.sin(((frame - 24) / fps) * Math.PI * 1.5) : 1;
+    frame >= 18 ? 1 + 0.025 * Math.sin(((frame - 18) / fps) * Math.PI * 1.6) : 1;
   const ringDeg = frame * 1.6;
 
   const activeAccent = theme?.accentPrimary ?? accentColor;
   const hotAccent = theme?.accentHot ?? "#FFE14D";
   const rightValColor =
     theme?.name === "investigative_noir" ? "#DC2626" : hotAccent;
+  const leftValueSize = leftValue.length > 9 ? 48 : leftValue.length > 6 ? 58 : 66;
+  const rightValueSize = rightValue.length > 9 ? 58 : rightValue.length > 6 ? 70 : 84;
 
   return (
     <AbsoluteFill
@@ -74,27 +76,29 @@ export const HookSplitScene: React.FC<Props> = ({ data, accentColor, theme }) =>
         <h1
           style={{
             margin: 0,
-            fontSize: 88,
-            lineHeight: 0.99,
+            fontSize: 92,
+            lineHeight: 0.96,
+            letterSpacing: "-0.02em",
             fontWeight: 800,
             color: theme?.textPrimary ?? "#FFFFFF",
-            textShadow: theme?.textShadow ?? "0 10px 32px rgba(0, 0, 0, 0.92)",
+            textShadow: theme?.textShadow ?? "0 12px 34px rgba(0, 0, 0, 0.96)",
             scale: String(headlineScale),
             transformOrigin: "left center",
           }}
         >
           {headline}
         </h1>
-        <KineticRule accentColor={activeAccent} theme={theme} maxWidth={260} />
+        <KineticRule accentColor={activeAccent} theme={theme} startFrame={0} maxWidth={280} />
       </HeadlinePlate>
 
       <div
         style={{
           position: "relative",
           display: "grid",
-          gridTemplateColumns: "1fr 1fr",
+          gridTemplateColumns: "0.94fr 1.06fr",
+          alignItems: "stretch",
           gap: 22,
-          marginTop: 6,
+          marginTop: 4,
         }}
       >
         <ObsidianCard
@@ -102,18 +106,19 @@ export const HookSplitScene: React.FC<Props> = ({ data, accentColor, theme }) =>
           theme={theme}
           sheenDelay={45}
           style={{
-            padding: "26px 22px",
+            padding: "24px 20px",
             display: "flex",
             flexDirection: "column",
+            justifyContent: "center",
             gap: 10,
-            translate: `${(1 - leftSlide) * -44}px 0px`,
-            opacity: interpolate(leftSlide, [0, 1], [0.55, 1]),
+            opacity: 0.94,
+            transform: `translateY(${interpolate(leftPop, [0, 1], [10, 0])}px) scale(${interpolate(leftPop, [0, 1], [0.95, 1])})`,
           }}
         >
           <span
             style={{
               fontFamily: CONDENSED_FONT,
-              fontSize: 24,
+              fontSize: 23,
               fontWeight: 700,
               letterSpacing: "0.08em",
               color: theme?.cardMutedText ?? "#94A3B8",
@@ -124,9 +129,10 @@ export const HookSplitScene: React.FC<Props> = ({ data, accentColor, theme }) =>
           <span
             style={{
               fontFamily: DISPLAY_FONT,
-              fontSize: 72,
-              lineHeight: 1.02,
-              letterSpacing: "0.02em",
+              fontSize: leftValueSize,
+              lineHeight: 1.0,
+              letterSpacing: "0.01em",
+              overflowWrap: "anywhere",
               color: theme?.cardText ?? "#F1F5F9",
             }}
           >
@@ -138,18 +144,32 @@ export const HookSplitScene: React.FC<Props> = ({ data, accentColor, theme }) =>
           accentColor={activeAccent}
           theme={theme}
           highlight
-          sheenDelay={14}
+          sheenDelay={6}
           style={{
-            padding: "26px 22px",
+            padding: "28px 22px",
             display: "flex",
             flexDirection: "column",
+            justifyContent: "center",
             gap: 10,
-            translate: `${(1 - rightSlide) * 44}px 0px`,
-            opacity: interpolate(rightSlide, [0, 1], [0.45, 1]),
-            scale: String(winnerPulse),
+            opacity: 1,
+            transform: `scale(${interpolate(rightPop, [0, 1], [1.07, 1.03]) * winnerPulse})`,
+            boxShadow: !theme?.isLight
+              ? `0 24px 60px rgba(0, 0, 0, 0.8), 0 0 42px ${hotAccent}38`
+              : undefined,
           }}
         >
-          {!theme?.isLight ? <CornerReticles accentColor={activeAccent} inset={10} /> : null}
+          <div
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              right: 0,
+              height: 5,
+              background: theme?.isLight ? "#FF2A4B" : hotAccent,
+              pointerEvents: "none",
+            }}
+          />
+          {!theme?.isLight ? <CornerReticles accentColor={hotAccent} inset={10} /> : null}
           <span
             style={{
               fontFamily: CONDENSED_FONT,
@@ -161,7 +181,7 @@ export const HookSplitScene: React.FC<Props> = ({ data, accentColor, theme }) =>
                   ? "#DC2626"
                   : theme?.isLight
                     ? "#93C5FD"
-                    : activeAccent,
+                    : hotAccent,
             }}
           >
             {rightLabel.toUpperCase()}
@@ -169,10 +189,12 @@ export const HookSplitScene: React.FC<Props> = ({ data, accentColor, theme }) =>
           <span
             style={{
               fontFamily: DISPLAY_FONT,
-              fontSize: 72,
-              lineHeight: 1.02,
-              letterSpacing: "0.02em",
+              fontSize: rightValueSize,
+              lineHeight: 0.98,
+              letterSpacing: "0.01em",
+              overflowWrap: "anywhere",
               color: theme?.name === "editorial_paper" ? "#FFE14D" : rightValColor,
+              textShadow: !theme?.isLight ? `0 8px 28px ${hotAccent}35` : undefined,
             }}
           >
             {rightValue}
@@ -182,12 +204,12 @@ export const HookSplitScene: React.FC<Props> = ({ data, accentColor, theme }) =>
         <div
           style={{
             position: "absolute",
-            left: "50%",
+            left: "47.2%",
             top: "50%",
             width: 72,
             height: 72,
-            transform: `translate(-50%, -50%) scale(${interpolate(vsPop, [0, 1], [0.45, 1])})`,
-            opacity: frame >= 9 ? 1 : 0,
+            transform: `translate(-50%, -50%) scale(${interpolate(vsPop, [0, 1], [1.14, 1])})`,
+            opacity: 1,
             display: "flex",
             alignItems: "center",
             justifyContent: "center",

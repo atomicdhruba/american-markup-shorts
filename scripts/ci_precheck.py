@@ -24,18 +24,22 @@ def compute_run_id(
     return f"{prefix}{current.strftime('%Y-%m-%d')}"
 
 
+RENDERED_STATUSES = {"rendered", "scheduled", "published", "uploaded_private"}
+
+
 def check_should_run(
     database_url: str,
     run_id: str,
     *,
     dry_run: bool = False,
     force: bool = False,
+    skip_if_rendered: bool = False,
 ) -> tuple[bool, str]:
     """Return (should_run, reason), failing open on transient DB errors."""
-    if dry_run:
-        return True, "dry_run requested"
     if force:
         return True, "force rerun requested"
+    if dry_run and not skip_if_rendered:
+        return True, "dry_run requested"
     if not database_url:
         return True, "DATABASE_URL missing; defaulting to run"
 
@@ -58,7 +62,12 @@ def check_should_run(
             False,
             f"already uploaded run_id={run_id} (youtube_video_id={row['youtube_video_id']}, status={row.get('publish_status')})",
         )
-    return True, f"run_id={run_id} pending upload"
+    if skip_if_rendered and row and row.get("publish_status") in RENDERED_STATUSES:
+        return (
+            False,
+            f"already rendered run_id={run_id} (status={row.get('publish_status')})",
+        )
+    return True, f"run_id={run_id} pending {'telegram delivery' if dry_run else 'upload'}"
 
 
 def _write_github_outputs(output_path: str, *, should_run: bool, run_id: str) -> None:
@@ -76,6 +85,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--run-id", default="")
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--force", action="store_true")
+    parser.add_argument("--skip-if-rendered", action="store_true")
     args = parser.parse_args(argv)
 
     run_id = compute_run_id(longform=args.longform, custom_run_id=args.run_id)
@@ -84,6 +94,7 @@ def main(argv: list[str] | None = None) -> int:
         run_id,
         dry_run=args.dry_run,
         force=args.force,
+        skip_if_rendered=args.skip_if_rendered,
     )
     print(f"[precheck] should_run={should_run} run_id={run_id} ({reason})")
     _write_github_outputs(os.environ.get("GITHUB_OUTPUT", ""), should_run=should_run, run_id=run_id)

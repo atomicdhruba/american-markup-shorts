@@ -399,7 +399,8 @@ US_HIGH_RPM_TERMS = {
 
 LOW_US_FIT_TERMS = {
     "cricket", "bollywood", "rupee", "lakh", "crore", "kernel", "rust", "linux",
-    "compiler", "kubernetes", "debian",
+    "compiler", "kubernetes", "debian", "donor", "donation", "nonprofit",
+    "charity", "philanthropy", "humanitarian", "aid", "grant", "grants",
 }
 
 DRY_CORPORATE_TERMS = {

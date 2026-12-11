@@ -16,7 +16,8 @@ const { fontFamily: condensedFamily } = loadBarlowCondensed("normal", {
 
 export const DISPLAY_FONT = `${antonFamily}, ${condensedFamily}, Impact, sans-serif`;
 export const CONDENSED_FONT = `${condensedFamily}, "Arial Narrow", sans-serif`;
-export const SCENE_PADDING = "185px 135px 460px 64px";
+// Unified 9:16 safe window across YouTube Shorts, Instagram Reels, Facebook Reels, and IG 4:5 grid crops
+export const SCENE_PADDING = "220px 168px 540px 64px";
 
 export const StampBadge: React.FC<{
   readonly text: string;

@@ -24,9 +24,9 @@ export const ProgressBar: React.FC<Props> = ({ accentColor, seriesBadge, theme }
     <div
       style={{
         position: "absolute",
-        top: 96,
-        left: 72,
-        right: 72,
+        top: 146,
+        left: 64,
+        right: 168,
         display: "flex",
         flexDirection: "column",
         gap: 14,
