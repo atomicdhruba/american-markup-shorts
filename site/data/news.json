@@ -1,7 +1,23 @@
 {
   "brand": "The American Markup",
-  "updated_at": "2026-12-11T03:51:50Z",
+  "updated_at": "2026-12-11T07:53:06Z",
   "items": [
+    {
+      "slug": "costco-says-it-s-using-tariff-refunds-to-cut-prices-on-steaks-and-coffee-but-the-92f335",
+      "published_at": "2026-12-11",
+      "format": "deep-dive",
+      "category": "Consumer Econ",
+      "category_slug": "consumer-econ",
+      "headline": "Why Costco Cheap Steaks Are About to Get Expensive",
+      "dek": "Costco used $489 million in federal tariff refunds to slash prices on ribeye steaks and coffee. But with 90 percent of the money already spent, grocery markup rebounds are right around the corner. \ud83d\udd14 New US money & tech math daily at 3 PM ET \u2014 Subscribe: https:",
+      "key_stat": "10%",
+      "takeaway": "Tariff Refunds Cannot Mask Rising Wholesale Costs",
+      "source_name": "MarketWatch Top",
+      "source_url": "https://www.marketwatch.com/story/costco-says-its-using-tariff-refunds-to-cut-prices-on-steaks-and-coffee-but-the-benefits-could-be-running-out-9269682d?mod=mw_rss_topstories",
+      "youtube_video_id": "Iz9Qhq2qAog",
+      "hook_style": "contrarian_myth",
+      "issue_no": "EX-18"
+    },
     {
       "slug": "evergreen-uber-surge-pricing-algorithm",
       "published_at": "2026-12-11",
