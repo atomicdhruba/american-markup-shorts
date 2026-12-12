@@ -8,13 +8,13 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Render 16:9 Deep Dive and send to Telegram without uploading to YouTube"
+        description: "Render 16:9 Deep Dive and send to Telegram without uploading to YouTube (true = Telegram-only)"
         required: false
-        default: "false"
+        default: "true"
         type: choice
         options:
-          - "false"
           - "true"
+          - "false"
       run_id:
         description: "Optional custom run_id (defaults to deep-YYYY-MM-DD)"
         required: false
@@ -43,6 +43,8 @@ jobs:
     outputs:
       should_run: ${{ steps.check.outputs.should_run }}
       run_id: ${{ steps.check.outputs.run_id }}
+      dry_run: ${{ steps.check.outputs.dry_run }}
+      skip_if_rendered: ${{ steps.check.outputs.skip_if_rendered }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -55,13 +57,27 @@ jobs:
       - name: Install precheck DB driver
         run: pip install -q "psycopg[binary]>=3.2.0"
 
-      - name: Check whether Deep Dive is already uploaded
+      - name: Check whether Deep Dive is already uploaded or rendered
         id: check
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
+          DRY_RUN="${{ vars.WEEKLY_DEEP_DIVE_DRY_RUN || 'true' }}"
+          SKIP_RENDERED="true"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            if [ -n "${{ github.event.inputs.dry_run }}" ]; then
+              DRY_RUN="${{ github.event.inputs.dry_run }}"
+            fi
+            if [ "${{ github.event.inputs.force }}" = "true" ] || [ "$DRY_RUN" = "true" ]; then
+              SKIP_RENDERED="false"
+            fi
+          fi
+          echo "dry_run=$DRY_RUN" >> "$GITHUB_OUTPUT"
+          echo "skip_if_rendered=$SKIP_RENDERED" >> "$GITHUB_OUTPUT"
+
           ARGS="--longform"
-          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then ARGS="$ARGS --dry-run"; fi
+          if [ "$DRY_RUN" = "true" ]; then ARGS="$ARGS --dry-run"; fi
+          if [ "$SKIP_RENDERED" = "true" ]; then ARGS="$ARGS --skip-if-rendered"; fi
           if [ "${{ github.event.inputs.force }}" = "true" ]; then ARGS="$ARGS --force"; fi
           if [ -n "${{ github.event.inputs.run_id }}" ]; then ARGS="$ARGS --run-id=${{ github.event.inputs.run_id }}"; fi
           python scripts/ci_precheck.py $ARGS
@@ -142,8 +158,11 @@ jobs:
           REMOTION_CONCURRENCY: "2"
         run: |
           ARGS="--longform --run-id=${{ needs.precheck.outputs.run_id }}"
-          if [ "${{ github.event.inputs.dry_run }}" = "true" ]; then
+          if [ "${{ needs.precheck.outputs.dry_run }}" = "true" ]; then
             ARGS="$ARGS --dry-run"
+          fi
+          if [ "${{ needs.precheck.outputs.skip_if_rendered }}" = "true" ]; then
+            ARGS="$ARGS --skip-if-rendered"
           fi
           if [ "${{ github.event.inputs.force }}" = "true" ]; then
             ARGS="$ARGS --force"
@@ -152,7 +171,7 @@ jobs:
 
       - name: Commit updated newsroom wire and feeds to main
         id: commit_site
-        if: ${{ github.event.inputs.dry_run != 'true' }}
+        if: ${{ needs.precheck.outputs.dry_run != 'true' }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -167,7 +186,7 @@ jobs:
           fi
 
       - name: Deploy updated newsroom to Cloudflare Pages
-        if: ${{ github.event.inputs.dry_run != 'true' && steps.commit_site.outputs.updated == 'true' }}
+        if: ${{ needs.precheck.outputs.dry_run != 'true' && steps.commit_site.outputs.updated == 'true' }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
