@@ -2,9 +2,8 @@ name: Weekly US Deep Dive (16:9 Long-Form)
 
 on:
   schedule:
-    # Saturday 07:17 UTC + backup catch-up slot at 11:17 UTC (before 16:00 UTC publish)
+    # Saturday 07:17 UTC (weekly 16:9 Deep Dive; 5-day DB cooldown prevents delayed-cron duplicates)
     - cron: "17 7 * * 6"
-    - cron: "17 11 * * 6"
   workflow_dispatch:
     inputs:
       dry_run:
@@ -68,7 +67,7 @@ jobs:
             if [ -n "${{ github.event.inputs.dry_run }}" ]; then
               DRY_RUN="${{ github.event.inputs.dry_run }}"
             fi
-            if [ "${{ github.event.inputs.force }}" = "true" ] || [ "$DRY_RUN" = "true" ]; then
+            if [ "${{ github.event.inputs.force }}" = "true" ]; then
               SKIP_RENDERED="false"
             fi
           fi

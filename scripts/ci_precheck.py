@@ -54,6 +54,17 @@ def check_should_run(
                     (run_id,),
                 )
                 row = cur.fetchone()
+                recent_deep = None
+                if run_id.startswith("deep-"):
+                    cur.execute(
+                        "SELECT run_id, youtube_video_id, publish_status "
+                        "FROM videos "
+                        "WHERE run_id LIKE 'deep-%' "
+                        "AND (youtube_video_id IS NOT NULL OR publish_status IN ('rendered', 'scheduled', 'published', 'uploaded_private')) "
+                        "AND created_at >= NOW() - INTERVAL '5 days' "
+                        "ORDER BY created_at DESC LIMIT 1"
+                    )
+                    recent_deep = cur.fetchone()
     except Exception as exc:
         return True, f"precheck DB lookup failed ({type(exc).__name__}); failing open"
 
@@ -66,6 +77,11 @@ def check_should_run(
         return (
             False,
             f"already rendered run_id={run_id} (status={row.get('publish_status')})",
+        )
+    if recent_deep and (recent_deep.get("youtube_video_id") or (skip_if_rendered and recent_deep.get("publish_status") in RENDERED_STATUSES)):
+        return (
+            False,
+            f"weekly deep-dive cooldown active (recent={recent_deep.get('run_id')}, status={recent_deep.get('publish_status')})",
         )
     return True, f"run_id={run_id} pending {'telegram delivery' if dry_run else 'upload'}"
 

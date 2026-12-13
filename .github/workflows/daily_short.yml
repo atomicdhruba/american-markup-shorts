@@ -69,7 +69,7 @@ jobs:
             if [ -n "${{ github.event.inputs.dry_run }}" ]; then
               DRY_RUN="${{ github.event.inputs.dry_run }}"
             fi
-            if [ "${{ github.event.inputs.force }}" = "true" ] || [ "$DRY_RUN" = "true" ]; then
+            if [ "${{ github.event.inputs.force }}" = "true" ]; then
               SKIP_RENDERED="false"
             fi
           fi

@@ -2904,6 +2904,64 @@ def test_hook_shootout_prefers_numeric_contrast_candidates() -> None:
     assert winner.right_value == "$600B"
 
 
+def test_ci_precheck_deep_dive_weekly_cooldown(monkeypatch) -> None:
+    import sys
+    from types import ModuleType
+    from scripts.ci_precheck import check_should_run
+
+    class FakeCursor:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        def execute(self, sql, params=None):
+            self.calls += 1
+
+        def fetchone(self):
+            if self.calls == 1:
+                return None
+            return {"run_id": "deep-2026-12-12", "youtube_video_id": None, "publish_status": "rendered"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    class FakeConn:
+        def cursor(self):
+            return FakeCursor()
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    fake_psycopg = ModuleType("psycopg")
+    fake_psycopg.connect = lambda *a, **kw: FakeConn()  # type: ignore[attr-defined]
+    fake_rows = ModuleType("psycopg.rows")
+    fake_rows.dict_row = object()  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "psycopg", fake_psycopg)
+    monkeypatch.setitem(sys.modules, "psycopg.rows", fake_rows)
+
+    should, reason = check_should_run(
+        "postgres://example",
+        "deep-2026-12-13",
+        dry_run=True,
+        skip_if_rendered=True,
+    )
+    assert should is False and "cooldown active" in reason
+
+    should_force, _ = check_should_run(
+        "postgres://example",
+        "deep-2026-12-13",
+        dry_run=True,
+        force=True,
+        skip_if_rendered=True,
+    )
+    assert should_force is True
+
+
 
 
 
