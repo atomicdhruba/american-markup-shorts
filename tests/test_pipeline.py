@@ -2748,9 +2748,12 @@ def test_meta_platform_captions_and_telegram_reels_pack(tmp_path, monkeypatch) -
     assert any("PUBLISH CHECKLIST" in t for t in texts)
     meta_msgs = [t for t in texts if "META REELS PACK" in t]
     assert len(meta_msgs) == 1
-    assert "Reels-eligible (31.4s <= 90s)" in meta_msgs[0]
-    assert upgraded.instagram_caption in meta_msgs[0]
-    assert upgraded.facebook_caption in meta_msgs[0]
+    assert "Reels-eligible (31.4s ≤ 90s)" in meta_msgs[0]
+    import html as html_lib
+
+    unescaped_meta = html_lib.unescape(meta_msgs[0])
+    assert upgraded.instagram_caption in unescaped_meta
+    assert upgraded.facebook_caption in unescaped_meta
 
     # Longform skips the 9:16 Reels cover & Meta Reels pack
     calls.clear()
@@ -2960,6 +2963,197 @@ def test_ci_precheck_deep_dive_weekly_cooldown(monkeypatch) -> None:
         skip_if_rendered=True,
     )
     assert should_force is True
+
+
+def test_telegram_one_click_copy_format_html_and_button_limits(tmp_path, monkeypatch) -> None:
+    import html as html_lib
+    import json
+    import re
+    import pipeline.telegram_notifier as tn
+    from pipeline.community_polls import CommunityPollPayload
+    from pipeline.main import _demo_blueprint
+
+    mp4_path = tmp_path / "preview.mp4"
+    mp4_path.write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 1024)
+    cover_path = tmp_path / "cover.jpg"
+    cover_path.write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 128)
+
+    long_desc = (
+        "AT&T & Verizon fees <quietly> inflate monthly bills > $40.\n\n"
+        + ("Breakout billing surcharge data & regulatory cost recovery fee line items. " * 6)
+    ).strip()
+    long_tags = [
+        "att hidden fee",
+        "verizon admin charge",
+        "telecom billing & math",
+        "us consumer economics",
+        "cell phone bill breakdown",
+        "hidden carrier fees",
+        "monthly bill audit",
+        "carrier surcharge explained",
+        "wireless bill trap",
+        "billing transparency",
+        "american markup",
+        "us telecom pricing",
+        "monthly auto pay catch",
+        "postpaid plan fees",
+        "consumer finance",
+    ]
+    long_ig = ("IG 🔥 AT&T & Verizon <admin> fees > $40 explained.\n" + ("Detailed breakdown copy line. " * 10)).strip()
+    long_fb = ("FB 🔥 AT&T & Verizon <admin> fees > $40 explained.\n" + ("Detailed Facebook caption line. " * 10)).strip()
+
+    bp = _demo_blueprint().model_copy(
+        update={
+            "title": "AT&T & Verizon <Admin> Fees > $40 Every Month",
+            "description": long_desc,
+            "tags": long_tags,
+            "pinned_comment": "Do you check admin fees on your phone bill & compare totals?",
+            "thumbnail_stat": "$40+",
+            "thumbnail_hook": "PHONE BILL MARKUP",
+            "instagram_caption": long_ig,
+            "facebook_caption": long_fb,
+        }
+    )
+
+    calls: list[dict] = []
+
+    class _FakeResp:
+        def raise_for_status(self) -> None:
+            return None
+
+    class _FakeClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args) -> bool:
+            return False
+
+        def post(self, url: str, **kwargs):
+            calls.append({"url": url, **kwargs})
+            return _FakeResp()
+
+    monkeypatch.setattr(tn.httpx, "Client", _FakeClient)
+
+    tn.send_short_preview(
+        bot_token="bot-token",
+        chat_id="chat-123",
+        mp4_path=mp4_path,
+        blueprint=bp,
+        youtube_video_id="vid_abc123",
+        duration_seconds=34.2,
+        source_url="https://example.com/fcc?a=1&b=2",
+        publish_status="private",
+        thumb_path=cover_path,
+    )
+
+    pack = CommunityPollPayload(
+        poll_question="Notice AT&T & Verizon <admin> fees > $5 lately?",
+        poll_options=["Yes, over $5", "Under $5", "Never checked", "Switched prepaid"],
+        poll_follow_up_reply="Here is where the admin fee hides on page 2 & how to spot it.",
+        image_post_caption="AT&T & Verizon <admin> fee breakdown for US customers.",
+        best_post_window="4:00 PM EST / 1:00 PM PST (21:00 UTC)",
+    )
+    tn.send_community_pack(
+        bot_token="bot-token",
+        chat_id="chat-123",
+        pack=pack,
+        thumb_path=cover_path,
+        video_title=bp.title,
+    )
+    tn.send_weekly_summary(
+        bot_token="bot-token",
+        chat_id="chat-123",
+        videos_synced=12,
+        weights_updated=4,
+        pruned_topics=2,
+        backup_filename="backup_<2026>&main.json",
+    )
+
+    assert calls
+    all_copy_buttons: list[dict] = []
+    all_url_buttons: list[dict] = []
+    all_texts: list[str] = []
+
+    for call in calls:
+        url = call["url"]
+        if url.endswith("/sendVideo") or url.endswith("/sendPhoto"):
+            data = call["data"]
+            assert data["parse_mode"] == "HTML"
+            assert len(data["caption"]) <= 1024
+            assert data["caption"].count("<code>") == data["caption"].count("</code>")
+            if "reply_markup" in data:
+                markup = json.loads(data["reply_markup"])
+                for row in markup["inline_keyboard"]:
+                    for btn in row:
+                        if "copy_text" in btn:
+                            all_copy_buttons.append(btn)
+                        if "url" in btn:
+                            all_url_buttons.append(btn)
+        else:
+            payload = call["json"]
+            assert payload["parse_mode"] == "HTML"
+            text = payload["text"]
+            assert len(text) <= 4096
+            assert text.count("<pre>") == text.count("</pre>")
+            assert text.count("<code>") == text.count("</code>")
+            assert text.count("<b>") == text.count("</b>")
+            all_texts.append(text)
+            if "reply_markup" in payload:
+                for row in payload["reply_markup"]["inline_keyboard"]:
+                    for btn in row:
+                        if "copy_text" in btn:
+                            all_copy_buttons.append(btn)
+                        if "url" in btn:
+                            all_url_buttons.append(btn)
+
+    # Telegram Bot API requires inline copy_text strictly within 1..256 UTF-16 units
+    for btn in all_copy_buttons:
+        copied = btn["copy_text"]["text"]
+        utf16_len = len(copied.encode("utf-16-le")) // 2
+        assert 1 <= utf16_len <= 256, f"Overflow button {btn['text']}: {utf16_len}"
+
+    copy_labels = {b["text"] for b in all_copy_buttons}
+    assert "📋 Copy Title" in copy_labels
+    assert "📋 Copy Comment" in copy_labels
+    assert "📋 Copy Question" in copy_labels
+    assert "📋 Opt 1" in copy_labels
+    # Oversized description / tags / IG / FB captions must be omitted from copy_text buttons...
+    assert "📋 Copy Description" not in copy_labels
+    assert "📋 Copy Tags" not in copy_labels
+    assert "📋 Copy IG Caption" not in copy_labels
+    assert "📋 Copy FB Caption" not in copy_labels
+
+    assert any(b["url"] == "https://studio.youtube.com/video/vid_abc123/edit" for b in all_url_buttons)
+    assert any(b["url"] == "https://www.youtube.com/shorts/vid_abc123" for b in all_url_buttons)
+
+    # ...yet every full unescaped value must be present inside dedicated 1-tap <pre> blocks!
+    combined_html = "\n".join(all_texts)
+    pre_blocks = [html_lib.unescape(m) for m in re.findall(r"<pre>(.*?)</pre>", combined_html, flags=re.DOTALL)]
+    assert bp.title in pre_blocks
+    assert bp.description in pre_blocks
+    assert ", ".join(bp.tags) in pre_blocks
+    assert bp.pinned_comment in pre_blocks
+    assert bp.instagram_caption in pre_blocks
+    assert bp.facebook_caption in pre_blocks
+    assert pack.poll_question in pre_blocks
+    assert pack.poll_follow_up_reply in pre_blocks
+
+    # Giant multi-paragraph LongForm description (> 3500 chars) chunks cleanly without breaking <pre> tags
+    huge_desc = "\n\n".join(f"Chapter {i}: Verified FTC & Treasury pricing data." for i in range(1, 95))
+    assert len(huge_desc) > 4000
+    chunk_sections = tn._render_pre_chunks("Description", huge_desc, max_html_chars=2600)
+    packed = tn._pack_html_sections(chunk_sections, header="<b>PUBLISH CHECKLIST</b>")
+    assert len(packed) >= 2
+    rebuilt_chunks: list[str] = []
+    for msg in packed:
+        assert len(msg) <= 4096
+        assert msg.count("<pre>") == msg.count("</pre>")
+        rebuilt_chunks.extend(html_lib.unescape(m) for m in re.findall(r"<pre>(.*?)</pre>", msg, flags=re.DOTALL))
+    assert "\n".join(rebuilt_chunks).replace("\n\n", "\n") == huge_desc.replace("\n\n", "\n")
+
 
 
 
