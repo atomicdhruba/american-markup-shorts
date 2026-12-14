@@ -38,6 +38,8 @@ export type VisualTheme = {
   readonly badgeBg: string;
   readonly badgeText: string;
   readonly badgeBorder: string;
+  readonly videoGradeColor: string;
+  readonly videoGlowColor: string;
   readonly decorStyle: "paper_ruled" | "noir_pins" | "ledger_brass" | "pop_blocks" | "tech_hud";
 };
 
@@ -78,6 +80,8 @@ const THEMES: Record<ThemeName, VisualTheme> = {
     badgeBg: "#0B1220",
     badgeText: "#F8FAFC",
     badgeBorder: "#0B1220",
+    videoGradeColor: "rgba(29, 78, 216, 0.34)",
+    videoGlowColor: "rgba(59, 130, 246, 0.24)",
     decorStyle: "paper_ruled",
   },
   investigative_noir: {
@@ -94,19 +98,19 @@ const THEMES: Record<ThemeName, VisualTheme> = {
     textMuted: "#D6CBB8",
     textShadow: "0 3px 10px rgba(0, 0, 0, 0.96), 0 10px 32px rgba(0, 0, 0, 0.9)",
     accentPrimary: "#F59E0B",
-    accentHot: "#EF4444",
+    accentHot: "#FFE14D",
     accentHighlighter: "#FDE047",
     onAccentText: "#141210",
     cardBg: "#211D19",
     cardHighlightBg: "#EFE3C8",
     cardBorder: "1.5px solid rgba(239, 227, 200, 0.28)",
-    cardHighlightBorder: "3px solid #EF4444",
+    cardHighlightBorder: "2.5px solid #F59E0B",
     cardText: "#FAF5EB",
     cardMutedText: "#C4B7A3",
     cardHighlightText: "#181411",
     cardHighlightMutedText: "#574C3F",
     cardShadow: "0 20px 44px rgba(0, 0, 0, 0.72)",
-    cardHighlightShadow: "10px 10px 0px #EF4444",
+    cardHighlightShadow: "0 22px 54px rgba(0, 0, 0, 0.8), 0 0 34px rgba(245, 158, 11, 0.28)",
     paperBg: "#F3E8CE",
     paperBorder: "#B91C1C",
     paperText: "#181411",
@@ -115,7 +119,9 @@ const THEMES: Record<ThemeName, VisualTheme> = {
       "radial-gradient(circle at 50% 45%, transparent 48%, rgba(14,12,10,0.48) 100%), linear-gradient(180deg, rgba(20,18,16,0.38) 0%, rgba(20,18,16,0.06) 28%, rgba(20,18,16,0.12) 66%, rgba(14,12,10,0.56) 100%)",
     badgeBg: "rgba(28, 24, 20, 0.94)",
     badgeText: "#FAF5EB",
-    badgeBorder: "rgba(239, 68, 68, 0.75)",
+    badgeBorder: "rgba(245, 158, 11, 0.75)",
+    videoGradeColor: "rgba(180, 95, 24, 0.36)",
+    videoGlowColor: "rgba(245, 158, 11, 0.24)",
     decorStyle: "noir_pins",
   },
   cobalt_studio: {
@@ -154,6 +160,8 @@ const THEMES: Record<ThemeName, VisualTheme> = {
     badgeBg: "#FFFFFF",
     badgeText: "#0B1220",
     badgeBorder: "#FF5E3A",
+    videoGradeColor: "rgba(29, 78, 216, 0.42)",
+    videoGlowColor: "rgba(56, 189, 248, 0.28)",
     decorStyle: "pop_blocks",
   },
 };

@@ -374,17 +374,23 @@ def _extract_word_captions(
 
 
 def _normalize_wav_ffmpeg(raw_wav: Path, out_wav: Path) -> None:
-    """Normalize speech loudness to -14 LUFS using FFmpeg."""
+    """Apply broadcast vocal presence EQ + compression and normalize to -14 LUFS."""
     ffmpeg_bin = shutil.which("ffmpeg")
     if not ffmpeg_bin:
         raise RuntimeError("ffmpeg binary not found on PATH")
+    af_chain = (
+        "highpass=f=85,"
+        "equalizer=f=3200:t=q:w=1.4:g=2.5,"
+        "acompressor=threshold=-18dB:ratio=3:attack=5:release=60,"
+        "loudnorm=I=-14:TP=-1.5:LRA=7"
+    )
     cmd = [
         ffmpeg_bin,
         "-y",
         "-i",
         str(raw_wav),
         "-af",
-        "loudnorm=I=-14:TP=-1.5:LRA=11",
+        af_chain,
         "-ar",
         "44100",
         "-ac",
@@ -633,8 +639,8 @@ def synthesize_short_audio(
                     seg_audio, rel_spans = _trim_audio_silence(
                         seg_audio,
                         sr,
-                        lead_ms=20,
-                        tail_ms=25,
+                        lead_ms=0 if scene_idx == 0 else 20,
+                        tail_ms=0 if (scene_idx == 0 or scene_idx == total_scenes - 1) else 25,
                         trim_lead=(j == 0),
                         trim_tail=not is_mid_sentence,
                         word_spans=rel_spans,
@@ -645,10 +651,11 @@ def synthesize_short_audio(
 
         for scene_idx in group:
             tts_input = norm_meta[scene_idx][2] or blueprint.scenes[scene_idx].narration
+            scene_speed = min(1.24, speed * 1.05) if scene_idx == 0 else speed
             audio_f32, sr, timings, word_spans = _synthesize_raw_speech(
                 spoken_text=tts_input,
                 voice_id=voice_id,
-                speed=speed,
+                speed=scene_speed,
                 raw_dir=raw_dir,
                 tag=str(scene_idx),
                 kokoro_state=kokoro_state,
@@ -658,8 +665,8 @@ def synthesize_short_audio(
             audio_f32, word_spans = _trim_audio_silence(
                 audio_f32,
                 sr,
-                lead_ms=20,
-                tail_ms=15 if scene_idx == total_scenes - 1 else 25,
+                lead_ms=0 if scene_idx == 0 else 20,
+                tail_ms=0 if (scene_idx == 0 or scene_idx == total_scenes - 1) else 25,
                 word_spans=word_spans,
             )
             per_scene_results[scene_idx] = (audio_f32, sr, timings, word_spans, False)
@@ -675,7 +682,7 @@ def synthesize_short_audio(
     for idx, scene in enumerate(blueprint.scenes):
         audio_f32, sr, timings, word_spans, display_words, spoken_counts, is_mid_sentence = scene_payloads[idx]
         is_last_scene = idx == total_scenes - 1
-        tail_ms = 0 if (is_last_scene or is_mid_sentence) else SCENE_TAIL_PAD_MS
+        tail_ms = 0 if (idx == 0 or is_last_scene or is_mid_sentence) else SCENE_TAIL_PAD_MS
         tail_samples = int(sr * (tail_ms / 1000.0))
         padded_audio = (
             np.concatenate([audio_f32, np.zeros(tail_samples, dtype=np.float32)])

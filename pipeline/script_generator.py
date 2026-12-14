@@ -47,6 +47,12 @@ TModel = TypeVar("TModel", bound=BaseModel)
 _BACKUP_CLIENTS_CTX: contextvars.ContextVar[list[genai.Client]] = contextvars.ContextVar(
     "_backup_gemini_clients", default=[]
 )
+_NVIDIA_KEYS_CTX: contextvars.ContextVar[list[str]] = contextvars.ContextVar(
+    "_nvidia_failover_keys", default=[]
+)
+_NVIDIA_MODEL_CTX: contextvars.ContextVar[str] = contextvars.ContextVar(
+    "_nvidia_failover_model", default="minimaxai/minimax-m3.1-flash"
+)
 
 FALLBACK_FLASH_MODELS: tuple[str, ...] = (
     "gemini-3.6-flash",
@@ -63,8 +69,8 @@ NVIDIA_FALLBACK_MODELS: tuple[str, ...] = (
 
 RETRIABLE_HTTP_CODES = {403, 404, 429, 500, 503, 504}
 
-SCENE_FIELD_SPECS = """SCENE FIELD ENUM & STRICT LENGTH CONTRACT (every scene sets `scene_type`, `narration`, `sfx`="whoosh"|"pop"|"tick"|"stamp"|"cash", `broll_query`<=60, and ONLY its matching payload):
-- `hook_split` (`kicker`<=28, `headline`<=46 crisp 3-6 punchy words, `left_label`/`right_label`<=22, `left_value`/`right_value`<=18 MUST show concrete numeric/price contrast like "$139" vs "$600B", NEVER abstract words; `broll_query` MUST be a tangible physical object/retail scene like "cardboard delivery box" or "retail checkout scanner", NEVER "phone", "app", "screen", or "analytics")
+SCENE_FIELD_SPECS = """SCENE FIELD ENUM & STRICT LENGTH CONTRACT (every scene sets `scene_type`, `narration`, `sfx`="whoosh"|"pop"|"tick"|"stamp"|"cash"|"hook_hit"|"riser_snap", `broll_query`<=60, and ONLY its matching payload):
+- `hook_split` (`hook_variant`="price_shock"|"receipt_zoom"|"split_stack"|"spotlight_stat", `kicker`<=28, `headline`<=42 crisp 2-5 punchy words NOT repeated in narration, `left_label`/`right_label`<=22, `left_value`/`right_value`<=16 MUST show concrete numeric/price contrast like "$100" vs "$138", NEVER abstract words; `sfx`="hook_hit"; `broll_query` MUST be a tangible physical object/retail scene like "cardboard delivery box" or "retail checkout scanner", NEVER "phone", "app", "screen", or "analytics")
 - `receipt_breakdown` (`receipt_title`<=34, 2-4 `items` with `label`<=26, `amount`<=14, `highlight` bool, `tag`<=14; `total_label`<=20, `total_value`<=14, `stamp_text`<=20)
 - `dollar_split` (`split_title`<=40, `total_bill`<=18, 2-4 `segments` with `label`<=20, `share_pct` 1-100 summing ~100, `display_amount`<=14, `highlight` bool; `footnote`<=48)
 - `dot_grid` (`grid_title`<=42, `highlighted_count` INTEGER 1-100, `extra_count` INTEGER 0-20, `stat_headline`<=16, `stat_label`<=34, `subtext`<=72)
@@ -89,6 +95,7 @@ class HookCandidatePayload(BaseModel):
     """Single competing opening hook + packaging bundle for the 3-Hook Shootout."""
 
     hook_style: str
+    hook_variant: str = "spotlight_stat"
     title: str
     thumbnail_stat: Optional[str] = None
     thumbnail_hook: Optional[str] = None
@@ -98,6 +105,7 @@ class HookCandidatePayload(BaseModel):
     left_value: str
     right_label: str
     right_value: str
+    broll_query: str = "cash register receipt checkout"
     narration: str
 
 
@@ -136,6 +144,7 @@ class DynamicTopicBatchPayload(BaseModel):
 
 
 class HookSplitPayload(BaseModel):
+    hook_variant: str = "spotlight_stat"
     kicker: str
     headline: str
     left_label: str
@@ -322,7 +331,8 @@ BANNED_YMYL_PATTERNS = [
     r"\btax\s+evasion\b",
 ]
 
-VALID_SFX = {"whoosh", "pop", "tick", "stamp", "cash"}
+VALID_SFX = {"whoosh", "pop", "tick", "stamp", "cash", "hook_hit", "riser_snap"}
+VALID_HOOK_VARIANTS = {"price_shock", "receipt_zoom", "split_stack", "spotlight_stat"}
 HOOK_STYLES: tuple[str, ...] = (
     "shock_metric",
     "hidden_mechanism",
@@ -335,6 +345,23 @@ STALE_OPENER_PATTERNS = [
     r"^\s*in\s+today'?s\s+video\b",
     r"^\s*welcome\s+back\b",
 ]
+DRY_HOOK_OPENER_PATTERNS = [
+    r"^\s*(?:in\s+the\s+u\.?s\.?|in\s+america|every\s+year|many\s+companies|most\s+retailers)\b",
+    r"^\s*(?:this\s+is\s+(?:how|why)|here'?s\s+how\s+[a-z]+\s+works)\b",
+]
+
+
+def _hook_echo_ratio(headline: str, narration: str) -> float:
+    """Measure keyword overlap between Frame 0 headline and spoken narration."""
+    stop = {
+        "the", "a", "an", "is", "are", "to", "of", "in", "for", "on",
+        "your", "you", "this", "that", "why", "how", "and", "with", "cost",
+    }
+    h_toks = {w for w in re.findall(r"[a-z0-9]+", headline.lower()) if w not in stop and len(w) > 2}
+    n_toks = {w for w in re.findall(r"[a-z0-9]+", narration.lower()) if w not in stop and len(w) > 2}
+    if len(h_toks) < 2:
+        return 0.0
+    return len(h_toks & n_toks) / len(h_toks)
 
 AI_SLOP_PATTERNS = [
     r"\bexamining\s+(?:a\s+)?simple\b",
@@ -484,6 +511,25 @@ def _generate_structured(
                     raise
                 last_exc = exc
                 print(f"[gemini] Key#{k_idx + 1} model {model_name} transport error ({err_name}); rotating...")
+    nvidia_keys = _NVIDIA_KEYS_CTX.get()
+    if nvidia_keys and isinstance(contents, str):
+        print(f"[gemini] Flash pool exhausted ({type(last_exc).__name__}); failing over to NVIDIA NIM...")
+        field_list = ", ".join(schema.model_fields.keys())
+        is_heavy = schema.__name__ in {"GeminiBlueprintDTO", "LongFormBlueprintDTO", "GeminiLongFormDTO"}
+        nim_res = _nvidia_generate_structured(
+            nvidia_keys=nvidia_keys,
+            primary_model=_NVIDIA_MODEL_CTX.get(),
+            system_prompt=(
+                "You are a precision JSON generator. Output ONLY a single valid JSON object "
+                f"matching fields: {field_list}. No markdown fences."
+            ),
+            user_prompt=contents,
+            schema=schema,
+            temperature=max(0.05, min(0.5, temperature)),
+            max_tokens=3600 if is_heavy else 1400,
+        )
+        if nim_res is not None:
+            return nim_res
     assert last_exc is not None
     raise last_exc
 
@@ -560,7 +606,7 @@ def _nvidia_generate_structured(
     return None
 
 
-def _is_valid_hook_candidate(cand: HookCandidatePayload, *, max_words: int = 13) -> bool:
+def _is_valid_hook_candidate(cand: HookCandidatePayload, *, max_words: int = 10) -> bool:
     words = cand.narration.strip().split()
     if not (5 <= len(words) <= max_words):
         return False
@@ -569,7 +615,11 @@ def _is_valid_hook_candidate(cand: HookCandidatePayload, *, max_words: int = 13)
         return False
     if "#" in title:
         return False
-    return not any(re.search(pat, cand.narration, flags=re.IGNORECASE) for pat in STALE_OPENER_PATTERNS)
+    if any(re.search(pat, cand.narration, flags=re.IGNORECASE) for pat in (*STALE_OPENER_PATTERNS, *DRY_HOOK_OPENER_PATTERNS)):
+        return False
+    if _hook_echo_ratio(cand.headline, cand.narration) >= 0.55:
+        return False
+    return True
 
 
 def _generate_winning_hook(
@@ -581,15 +631,21 @@ def _generate_winning_hook(
     nvidia_model: str,
     topic: TopicCandidate,
     mode: str = "short",
+    preferred_hook_variant: str | None = None,
 ) -> HookCandidatePayload | None:
     """Draft 3 competing packaging + opening hook bundles and pick the top angle via cross-LLM judge."""
     if not hasattr(client, "models"):
         return None
     is_longform = mode == "longform"
     opener_rule = (
-        "3. `narration`: Scene 0 spoken cold open MUST be 10-19 words establishing consumer wallet stakes + an open Big Question WITHOUT spoiling the answer (NEVER repeat `title` verbatim!)."
+        "3. `narration`: Scene 0 spoken cold open MUST be 10-19 words establishing consumer wallet stakes + an open Big Question WITHOUT spoiling the answer (NEVER repeat `title` or `headline` verbatim!)."
         if is_longform
-        else "3. `narration`: Scene 0 spoken opener MUST be 5-10 words (~1.8-2.3s) in direct 2nd-person shock/warning ('Never trust...', 'Stop paying...', 'Your $139 Prime fee...') landing immediate wallet stakes WITHOUT calm corporate statements or repeating `title`."
+        else "3. `narration`: Scene 0 spoken opener MUST be 5-9 words (~1.6-2.1s) hitting immediate 2nd-person wallet stakes ('You're paying $38 extra...', 'Never trust a $79 printer...') WITHOUT repeating `headline` words (Show X on screen, Say Y in audio)."
+    )
+    variant_hint = (
+        f'\nPrefer assigning at least one strong candidate `hook_variant="{preferred_hook_variant}"` based on prior retention performance.'
+        if preferred_hook_variant in HOOK_VARIANTS_ORDER
+        else ""
     )
     format_label = "YouTube 16:9 Deep Dive documentary" if is_longform else "YouTube Shorts"
     title_bounds = "20-76 chars" if is_longform else "15-58 chars"
@@ -597,16 +653,21 @@ def _generate_winning_hook(
 Generate EXACTLY 3 sharply different Packaging + Opening Hook bundles (Title + Thumbnail Stat/Hook + Scene 0 Hook Split) for this topic.
 
 SOURCE TOPIC (use ONLY facts supported below — NEVER invent dollar numbers or percentages):
-{format_topic_brief(topic)}
+{format_topic_brief(topic)}{variant_hint}
 
 REQUIREMENTS FOR EACH OF THE 3 CANDIDATES:
-1. Distinct angle across the 3: use 3 different `hook_style` values from ["shock_metric", "contrarian_myth", "costly_mistake", "hidden_mechanism"].
+1. Distinct angle across the 3: use 3 different `hook_style` values from ["shock_metric", "contrarian_myth", "costly_mistake", "hidden_mechanism"], AND pick matching `hook_variant`:
+   - "price_shock" (single massive price/ratio contrast)
+   - "receipt_zoom" (itemized hidden fee vs base price)
+   - "split_stack" (what you assume vs real cost)
+   - "spotlight_stat" (one shocking % or $ figure over vivid real-world B-roll)
 2. High-CTR Co-designed Title + Thumbnail:
    - `title` ({title_bounds}, NO quotes, NO #hashtags): front-load the brand/entity + dollar shock or curiosity paradox inside the FIRST 42 characters so mobile feeds don't cut off the punchline.
    - Use sharp open curiosity gaps (e.g., *"Why Paying Cash Still Costs You 2%"*, *"The $12,000 Feature Tesla Can't Count Yet"*, *"Why Microsoft Charges $5,900 For One Laptop"*). NEVER output flat press-ticker statements like *"Company X Launches Y at $Z"*.
    - `thumbnail_stat` (<=8 chars like "$14T", "72%", "$0.00") and `thumbnail_hook` (2-4 uppercase words <=24 chars creating visual mystery WITHOUT repeating `title`).
 {opener_rule}
-4. `kicker` <= 24 chars, `headline` <= 44 chars (3-6 punchy words, ZERO corporate fluff), `left_label`/`right_label` <= 20 chars, `left_value`/`right_value` <= 16 chars MUST contain concrete numeric/dollar/percent contrast (e.g. "$139" vs "$600B" — NEVER vague non-numeric words like "Hesitation" vs "Habitual Buy")."""
+4. `kicker` <= 24 chars, `headline` <= 34 chars (2-4 punchy billboard words like "THE $38 GHOST FEE" or "CASH PAYS MORE" — must NOT echo `narration`!), `left_label`/`right_label` <= 20 chars, `left_value`/`right_value` <= 14 chars MUST contain concrete numeric/dollar/percent contrast (e.g. "$100" vs "$138" — NEVER vague words).
+5. `broll_query` <= 50 chars: tangible real-world action/object (e.g. "barista pouring iced coffee", "grocery checkout belt"), NEVER "phone", "app", "screen", or "analytics"."""
     try:
         shootout = _generate_structured(
             client,
@@ -620,7 +681,7 @@ REQUIREMENTS FOR EACH OF THE 3 CANDIDATES:
         print(f"[hook-shootout] Skipped hook competition ({type(exc).__name__}); falling back to single draft.")
         return None
 
-    max_w = 21 if is_longform else 13
+    max_w = 21 if is_longform else 10
     valid = [c for c in shootout.candidates if _is_valid_hook_candidate(c, max_words=max_w)]
     if not valid:
         return None
@@ -633,8 +694,9 @@ REQUIREMENTS FOR EACH OF THE 3 CANDIDATES:
         return valid[0]
 
     listing = "\n".join(
-        f"[{i}] ({c.hook_style}) Title: {c.title} | Thumb: [{c.thumbnail_stat or ''}] {c.thumbnail_hook or ''} | "
-        f"Spoken: \"{c.narration}\" | Visual: {c.left_label}={c.left_value} vs {c.right_label}={c.right_value}"
+        f"[{i}] ({c.hook_style} / {c.hook_variant}) Title: {c.title} | Thumb: [{c.thumbnail_stat or ''}] {c.thumbnail_hook or ''} | "
+        f"Frame0 Headline: \"{c.headline}\" | Visual: {c.left_label}={c.left_value} vs {c.right_label}={c.right_value} | "
+        f"Spoken ({len(c.narration.split())}w): \"{c.narration}\" | B-roll: {c.broll_query}"
         for i, c in enumerate(valid)
     )
     judge_goal = (
@@ -644,7 +706,8 @@ REQUIREMENTS FOR EACH OF THE 3 CANDIDATES:
     )
     judge_prompt = (
         f"Score these {format_label} packaging & opening hook bundles for everyday US viewers.\n"
-        f"Pick the `winner_index` (0-based) most likely to earn {judge_goal}, where Title front-loads a strong curiosity paradox (preferring 'Why/How/The Hidden...' over flat press-release statements) and Thumbnail + Title + Spoken Opener escalate cleanly instead of repeating the same sentence, while staying strictly factual to the source.\n"
+        f"Pick the `winner_index` (0-based) most likely to earn {judge_goal}, where Title front-loads a strong curiosity paradox (preferring 'Why/How/The Hidden...' over flat press-release statements), "
+        f"Frame0 Headline complements Spoken narration WITHOUT repeating its wording (Show X, Say Y), and Spoken is concise (5-9 words for Shorts) opening an unanswered tension gap while staying strictly factual to the source.\n"
         f"Source: {topic.title} — {topic.summary}\n\nCandidates:\n{listing}\n\n"
         "Return strict JSON with keys: winner_index (int), retention_prediction (1-10), reason (str)."
     )
@@ -746,11 +809,16 @@ def _dto_scene_to_dict(sc: GeminiSceneDTO) -> dict[str, Any]:
                     if field in item:
                         item[field] = _clip_ui_text(item[field], max_len)
     payload["scene_type"] = st
+    if st == "hook_split":
+        hv = str(payload.get("hook_variant") or "spotlight_stat").strip()
+        payload["hook_variant"] = hv if hv in VALID_HOOK_VARIANTS else "spotlight_stat"
     payload["narration"] = _soften_stiff_phrases(sc.narration.strip())
     if sc.broll_query and sc.broll_query.strip():
         payload["broll_query"] = sc.broll_query.strip()[:60]
     clean_sfx = sc.sfx.strip()
-    payload["sfx"] = clean_sfx if clean_sfx in VALID_SFX else "whoosh"
+    if st == "hook_split" and clean_sfx == "whoosh":
+        clean_sfx = "hook_hit"
+    payload["sfx"] = clean_sfx if clean_sfx in VALID_SFX else ("hook_hit" if st == "hook_split" else "whoosh")
     return payload
 
 
@@ -777,6 +845,14 @@ def _dto_to_blueprint(dto: GeminiBlueprintDTO) -> ShortBlueprint:
     )
 
 
+HOOK_VARIANTS_ORDER: tuple[str, ...] = (
+    "price_shock",
+    "receipt_zoom",
+    "split_stack",
+    "spotlight_stat",
+)
+
+
 def pick_preferred_hook_style(weights: dict[str, dict[str, float]], seed_key: str) -> str:
     """Deterministically rotate hook styles weighted by analytics performance."""
     hook_w = weights.get("hook_style", {})
@@ -795,13 +871,34 @@ def pick_preferred_hook_style(weights: dict[str, dict[str, float]], seed_key: st
     return HOOK_STYLES[0]
 
 
+def pick_preferred_hook_variant(weights: dict[str, dict[str, float]], seed_key: str) -> str:
+    """Deterministically rotate Scene 0 hook_variant layouts weighted by retention analytics."""
+    var_w = weights.get("hook_variant", {})
+    weighted_vars = [(v, max(0.2, float(var_w.get(v, 1.0)))) for v in HOOK_VARIANTS_ORDER]
+    total = sum(w for _, w in weighted_vars)
+    digest_int = int.from_bytes(
+        hashlib.sha256(f"variant:{seed_key or 'american-markup'}".encode("utf-8")).digest()[:8],
+        "big",
+    )
+    target = (digest_int % 10000) / 10000.0 * total
+    cursor = 0.0
+    for variant, weight in weighted_vars:
+        cursor += weight
+        if target <= cursor:
+            return variant
+    return HOOK_VARIANTS_ORDER[0]
+
+
 def _pick_weighted_guidance(weights: dict[str, dict[str, float]]) -> str:
     hook_w = weights.get("hook_style", {})
+    var_w = weights.get("hook_variant", {})
     niche_w = weights.get("sub_niche", {})
     top_hooks = sorted(hook_w.items(), key=lambda kv: kv[1], reverse=True)
+    top_vars = sorted(var_w.items(), key=lambda kv: kv[1], reverse=True)
     top_niches = sorted(niche_w.items(), key=lambda kv: kv[1], reverse=True)
     return (
         f"Preferred hook styles (highest weight first): {top_hooks}\n"
+        f"Preferred Scene 0 hook variants (highest weight first): {top_vars}\n"
         f"Preferred sub-niches (highest weight first): {top_niches}"
     )
 
@@ -849,6 +946,7 @@ def generate_blueprint(
     weights: dict[str, dict[str, float]],
     feedback: list[str] | None = None,
     preferred_hook_style: str | None = None,
+    preferred_hook_variant: str | None = None,
     backup_clients: list[genai.Client] | None = None,
     winning_hook: HookCandidatePayload | None = None,
 ) -> ShortBlueprint:
@@ -869,15 +967,17 @@ def generate_blueprint(
             f"- thumbnail_stat: {winning_hook.thumbnail_stat or ''}\n"
             f"- thumbnail_hook: {winning_hook.thumbnail_hook or ''}\n"
             f"- Scene 0 spoken narration: {winning_hook.narration}\n"
-            f"- Scene 0 hook_split: kicker={winning_hook.kicker!r}, headline={winning_hook.headline!r}, "
+            f"- Scene 0 hook_split: variant={winning_hook.hook_variant!r}, kicker={winning_hook.kicker!r}, headline={winning_hook.headline!r}, "
             f"left=({winning_hook.left_label!r}: {winning_hook.left_value!r}), "
             f"right=({winning_hook.right_label!r}: {winning_hook.right_value!r})\n"
         )
 
     hook_directive = (
-        f'- Target `hook_style`: "{winning_hook.hook_style if winning_hook else preferred_hook_style}" (unless the source clearly fits another style better).'
+        f'- Target `hook_style`: "{winning_hook.hook_style if winning_hook else preferred_hook_style}" '
+        f'and `hook_variant`: "{winning_hook.hook_variant if winning_hook else (preferred_hook_variant or "spotlight_stat")}" '
+        "(unless another variant clearly fits the contrast math better)."
         if (winning_hook or preferred_hook_style in HOOK_STYLES)
-        else "- Choose the sharpest `hook_style` for this topic."
+        else "- Choose the sharpest `hook_style` and Scene 0 `hook_variant` for this topic."
     )
 
     prompt = f"""You are the lead writer and motion director for "American Markup", a viral US YouTube Shorts show explaining the hidden markups, fees, and business math behind everyday American spending.
@@ -911,7 +1011,8 @@ STORYTELLING & RETENTION ARCHITECTURE (CRITICAL — 4-BEAT STORY LOOP):
    - Use `quote_highlight` ONLY when attributing a real named person, agency, or filing from the brief—NEVER fake `"Leading financial analysts"` attributions.
    - Never insert unnatural hyphens (write "unregulated", not "un-regulated").
 4. FAST VISUAL PACING & HEAD FAKE BEAT (7 to 9 scenes, 75 to 115 words total, ~23-32 seconds):
-   - Scene 0 (`hook_split`): 5 to 10 spoken words (~1.8-2.3s) in punchy 2nd-person shock/warning ("Stop paying...", "Never trust...", "Your $139 Prime fee...") sparking Stakes + Big Question immediately — NEVER a calm 3rd-person corporate statement ("Amazon removes friction..."). Set `broll_query` to a tangible physical object/retail scene (e.g. "cardboard delivery box", "grocery checkout scanner"), NEVER "phone", "app", "screen", or "analytics".
+   - Scene 0 (`hook_split`): 5 to 9 spoken words (~1.6-2.1s) in punchy 2nd-person shock/warning ("You're paying $38 extra...", "Never trust a $79 printer...") sparking Stakes + Big Question immediately — NEVER echo `headline` words (Show X on screen, Say Y in audio) and NEVER use calm 3rd-person corporate statements ("Amazon removes friction..."). Set `sfx="hook_hit"`, pick matching `hook_variant` (`price_shock`, `receipt_zoom`, `split_stack`, `spotlight_stat`), and set `broll_query` to a tangible physical object/retail scene, NEVER "phone", "app", "screen", or "analytics".
+   - Alternate heavy data cards (`receipt_breakdown`, `bar_chart`, `comparison_table`, `dot_grid`) with open visual breathers (`stat_counter`, `callout_card`, `flow_diagram`) so two dense boxed cards never sit back-to-back.
    - Scenes 1-2: Build expected path (`A`) + plant concrete receipt context WITHOUT giving away the full twist yet.
    - Scenes 3-5: Snap into the **Earned Head Fake (`A -> B`)** using stark data contrast (`dollar_split`, `receipt_breakdown`, `bar_chart`, `callout_card`).
    - Keep each middle scene ultra-crisp (8 to 15 spoken words, ~1.8-3.0s).
@@ -956,12 +1057,20 @@ def _deterministic_policy_check(blueprint: ShortBlueprint) -> list[str]:
     full_text = " ".join(s.narration for s in blueprint.scenes) + " " + blueprint.title
     issues = shared_scene_quality_issues(blueprint.scenes, full_text=full_text)
     opener = blueprint.scenes[0].narration
-    if len(opener.split()) > 13:
-        issues.append("Scene 0 hook_split narration exceeds 13 words; tighten opening hook to <=11 words (~2.5s)")
+    if len(opener.split()) > 11:
+        issues.append("Scene 0 hook_split narration exceeds 11 words; tighten opening hook to 5-9 words (~2.1s)")
     for pattern in STALE_OPENER_PATTERNS:
         if re.search(pattern, opener, flags=re.IGNORECASE):
             issues.append("Scene 0 uses a stale filler opener; hook immediately with tension or wallet stakes")
             break
+    else:
+        for pattern in DRY_HOOK_OPENER_PATTERNS:
+            if re.search(pattern, opener, flags=re.IGNORECASE):
+                issues.append("Scene 0 uses a dry corporate opener; hook immediately with 2nd-person wallet stakes")
+                break
+    if blueprint.scenes[0].scene_type == "hook_split":
+        if _hook_echo_ratio(blueprint.scenes[0].headline, opener) >= 0.55:
+            issues.append("Scene 0 headline echoes spoken narration too closely; use Show X (screen) while Say Y (audio)")
     if len(set(s.scene_type for s in blueprint.scenes)) < 4:
         issues.append("Need at least 4 distinct scene types for high visual retention")
     closer_txt = blueprint.scenes[-1].narration.strip()
@@ -1377,6 +1486,7 @@ def _draft_and_review_topic(
     weights: dict[str, dict[str, float]],
     max_attempts: int,
     preferred_hook_style: str | None = None,
+    preferred_hook_variant: str | None = None,
     backup_clients: list[genai.Client] | None = None,
     nvidia_keys: list[str] | None = None,
     nvidia_model: str = "minimaxai/minimax-m3.1-flash",
@@ -1393,6 +1503,7 @@ def _draft_and_review_topic(
         nvidia_keys=nvidia_keys or [],
         nvidia_model=nvidia_model,
         topic=topic,
+        preferred_hook_variant=preferred_hook_variant,
     )
 
     for _ in range(max_attempts):
@@ -1404,6 +1515,7 @@ def _draft_and_review_topic(
                 weights,
                 feedback=feedback,
                 preferred_hook_style=preferred_hook_style,
+                preferred_hook_variant=preferred_hook_variant,
                 backup_clients=backup_clients,
                 winning_hook=winning_hook,
             )
@@ -1554,11 +1666,14 @@ def create_verified_blueprint(
     client, backup_clients = clients[0], clients[1:]
 
     ctx_token = _BACKUP_CLIENTS_CTX.set(backup_clients)
+    nim_keys_token = _NVIDIA_KEYS_CTX.set(nvidia_api_keys or [])
+    nim_model_token = _NVIDIA_MODEL_CTX.set(nvidia_model)
     try:
         primary = select_best_topic(client, model, candidates)
         ordered_topics = [primary] + [c for c in candidates if c.slug != primary.slug]
         topic_pool = ordered_topics[: max(1, max_topic_fallbacks)]
         target_hook = pick_preferred_hook_style(weights, seed_key or primary.slug)
+        target_variant = pick_preferred_hook_variant(weights, seed_key or primary.slug)
 
         last_topic = primary
         last_blueprint: ShortBlueprint | None = None
@@ -1574,6 +1689,7 @@ def create_verified_blueprint(
                 weights=weights,
                 max_attempts=max_attempts,
                 preferred_hook_style=target_hook,
+                preferred_hook_variant=target_variant,
                 backup_clients=backup_clients,
                 nvidia_keys=nvidia_api_keys,
                 nvidia_model=nvidia_model,
@@ -1601,3 +1717,71 @@ def create_verified_blueprint(
         raise last_error
     finally:
         _BACKUP_CLIENTS_CTX.reset(ctx_token)
+        _NVIDIA_KEYS_CTX.reset(nim_keys_token)
+        _NVIDIA_MODEL_CTX.reset(nim_model_token)
+
+
+class VisionBrollChoice(BaseModel):
+    """Gemini Flash Vision selection ranking top B-roll candidate thumbnails."""
+
+    best_index: int
+    reason: str = ""
+
+
+def pick_broll_thumbnail_index(
+    thumb_jpegs: list[bytes],
+    query: str,
+    scene_context: str,
+    *,
+    client: genai.Client,
+    model: str = "gemini-2.5-flash",
+    backup_clients: list[genai.Client] | None = None,
+) -> int:
+    """Rank up to 4 candidate B-roll thumbnails using Gemini Vision for semantic subject + composition."""
+    sample = thumb_jpegs[:4]
+    if len(sample) < 2:
+        return 0
+    prompt = (
+        "Pick the single best vertical B-roll video thumbnail (0-based `best_index`) for this YouTube Short scene.\n"
+        f"Target query: {query}\nScene context: {scene_context}\n"
+        "Selection rules:\n"
+        "1. Physically depicts the real-world topic/object cleanly.\n"
+        "2. Clean uncluttered top-half background so bold overlay headline stays readable.\n"
+        "3. NO computer/phone screens, charts, distracting text/logos, or harsh white walls."
+    )
+    parts = [types.Part.from_bytes(data=jb, mime_type="image/jpeg") for jb in sample]
+    choice = _generate_structured(
+        client,
+        model or "gemini-2.5-flash",
+        [prompt, *parts],  # type: ignore[arg-type]
+        VisionBrollChoice,
+        temperature=0.05,
+        backup_clients=backup_clients,
+    )
+    idx = int(choice.best_index)
+    return idx if 0 <= idx < len(sample) else 0
+
+
+def build_broll_vision_selector(
+    *,
+    api_key: str,
+    api_keys: list[str] | None = None,
+    seed_key: str = "",
+) -> Callable[[list[bytes], str, str], int] | None:
+    """Create a fast fault-tolerant Vision callback for Stage 0/1 B-roll picking."""
+    if not (api_key or "").strip() or api_key == "dummy":
+        return None
+    clients = _build_rotating_gemini_clients(api_key, api_keys, seed_key, timeout_ms=15_000)
+    client, backup_clients = clients[0], clients[1:]
+
+    def _selector(thumbs: list[bytes], query: str, scene_context: str) -> int:
+        return pick_broll_thumbnail_index(
+            thumbs,
+            query,
+            scene_context,
+            client=client,
+            model="gemini-2.5-flash",
+            backup_clients=backup_clients,
+        )
+
+    return _selector

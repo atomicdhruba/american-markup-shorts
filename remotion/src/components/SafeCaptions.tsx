@@ -28,10 +28,22 @@ function splitTokensBalanced(tokens: readonly TikTokToken[]): TikTokToken[][] {
   const out: TikTokToken[][] = [];
   let i = 0;
   while (i < tokens.length) {
-    const rem = tokens.length - i;
-    const take = rem === 4 ? 2 : Math.min(3, rem);
-    out.push(tokens.slice(i, i + take));
-    i += take;
+    const first = tokens[i]?.text.trim() ?? "";
+    const second = tokens[i + 1]?.text.trim() ?? "";
+    const third = tokens[i + 2]?.text.trim() ?? "";
+    if (
+      i + 2 < tokens.length &&
+      first.length + second.length + third.length <= 14
+    ) {
+      out.push(tokens.slice(i, i + 3));
+      i += 3;
+    } else if (i + 1 < tokens.length && first.length + second.length <= 16) {
+      out.push(tokens.slice(i, i + 2));
+      i += 2;
+    } else {
+      out.push(tokens.slice(i, i + 1));
+      i += 1;
+    }
   }
   return out;
 }
@@ -159,18 +171,25 @@ export const SafeCaptions: React.FC<Props> = ({ captions, widescreen = false, th
       >
         {activeChunk.tokens.map((token, idx) => {
           const wordText = token.text.trim();
+          const isNumeric = /[$%\d]/.test(wordText);
           const isKeyword = idx === activeChunk.highlightIdx;
           const isSpoken = timeMs >= token.fromMs && timeMs <= token.toMs + 60;
           const popFrame = Math.max(0, frame - Math.floor((token.fromMs / 1000) * fps));
           const wordScale = isSpoken
             ? 1 +
-              0.11 *
+              0.10 *
                 spring({
                   frame: popFrame,
                   fps,
                   config: { damping: 13, stiffness: 340 },
                 })
             : 1;
+
+          const activePillBg =
+            theme?.accentHot && /FACC15|FFE14D|FDE047/i.test(theme.accentHot)
+              ? theme.accentHot
+              : "#FFE14D";
+          const usePill = isSpoken;
 
           return (
             <span
@@ -180,12 +199,17 @@ export const SafeCaptions: React.FC<Props> = ({ captions, widescreen = false, th
                 fontWeight: 900,
                 letterSpacing: "-0.02em",
                 lineHeight: 1.08,
-                color: isKeyword ? "#FFE14D" : "#FFFFFF",
-                WebkitTextStroke: "6px #02060E",
+                color: usePill ? "#0B1220" : isNumeric || isKeyword ? "#FFE14D" : "#FFFFFF",
+                backgroundColor: usePill ? activePillBg : "transparent",
+                padding: usePill ? "2px 12px" : "0px 2px",
+                borderRadius: usePill ? 10 : 0,
+                WebkitTextStroke: usePill ? "0px transparent" : "5px #02060E",
                 paintOrder: "stroke fill",
-                textShadow: isKeyword
-                  ? "0 8px 26px rgba(0, 0, 0, 0.98), 0 0 22px rgba(255, 225, 77, 0.45)"
-                  : "0 8px 24px rgba(0, 0, 0, 0.98)",
+                textShadow: usePill
+                  ? "0 6px 18px rgba(0, 0, 0, 0.45)"
+                  : isNumeric || isKeyword
+                    ? "0 8px 26px rgba(0, 0, 0, 0.98), 0 0 22px rgba(255, 225, 77, 0.45)"
+                    : "0 8px 24px rgba(0, 0, 0, 0.98)",
                 scale: String(wordScale),
                 display: "inline-block",
               }}

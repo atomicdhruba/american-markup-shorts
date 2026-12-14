@@ -86,7 +86,17 @@ export function getBeatSfxFrames(
 ): Array<{ frame: number; file: string; vol: number }> {
   const events: Array<{ frame: number; file: string; vol: number }> = [];
   const d = scene.data;
-  if (scene.scene_type === "receipt_breakdown") {
+  if (scene.scene_type === "hook_split") {
+    const variant = String(d.hook_variant ?? "spotlight_stat");
+    const slamFile = variant === "price_shock" ? "sfx/cash.wav" : "sfx/stamp.wav";
+    if (scene.durationInFrames > 18) {
+      events.push({ frame: 12, file: slamFile, vol: 0.3 });
+    }
+    const riserFrame = Math.max(16, scene.durationInFrames - 7);
+    if (scene.durationInFrames > riserFrame + 1) {
+      events.push({ frame: riserFrame, file: "sfx/riser_snap.wav", vol: 0.26 });
+    }
+  } else if (scene.scene_type === "receipt_breakdown") {
     const items = Array.isArray(d.items) ? d.items : [];
     items.forEach((_, idx) => {
       events.push({ frame: 4 + idx * 6, file: "sfx/tick.wav", vol: 0.16 });
@@ -119,5 +129,5 @@ export function getBeatSfxFrames(
       events.push({ frame: 26, file: "sfx/pop.wav", vol: 0.22 });
     }
   }
-  return events.filter((e) => e.frame > 0 && e.frame < scene.durationInFrames - 3);
+  return events.filter((e) => e.frame > 0 && e.frame < scene.durationInFrames - 1);
 }

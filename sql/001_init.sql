@@ -94,7 +94,7 @@ CREATE INDEX IF NOT EXISTS idx_analytics_snapshot_date
 -- 4. Adaptive prompt weights driven by weekly analytics
 CREATE TABLE IF NOT EXISTS prompt_weights (
     id              SERIAL PRIMARY KEY,
-    dimension       TEXT NOT NULL CHECK (dimension IN ('hook_style', 'sub_niche')),
+    dimension       TEXT NOT NULL CHECK (dimension IN ('hook_style', 'sub_niche', 'hook_variant')),
     label           TEXT NOT NULL,
     weight          REAL NOT NULL DEFAULT 1.0,
     sample_count    INTEGER NOT NULL DEFAULT 0,
@@ -103,12 +103,20 @@ CREATE TABLE IF NOT EXISTS prompt_weights (
     UNIQUE (dimension, label)
 );
 
+ALTER TABLE prompt_weights DROP CONSTRAINT IF EXISTS prompt_weights_dimension_check;
+ALTER TABLE prompt_weights ADD CONSTRAINT prompt_weights_dimension_check
+    CHECK (dimension IN ('hook_style', 'sub_niche', 'hook_variant'));
+
 -- Seed initial weights prioritizing high-RPM US Business, Money & Consumer Tech
 INSERT INTO prompt_weights (dimension, label, weight) VALUES
     ('hook_style', 'contrarian_myth', 1.3),
     ('hook_style', 'shock_metric', 1.3),
     ('hook_style', 'hidden_mechanism', 1.2),
     ('hook_style', 'costly_mistake', 1.2),
+    ('hook_variant', 'price_shock', 1.2),
+    ('hook_variant', 'receipt_zoom', 1.2),
+    ('hook_variant', 'split_stack', 1.2),
+    ('hook_variant', 'spotlight_stat', 1.2),
     ('sub_niche', 'us_business_money', 1.4),
     ('sub_niche', 'consumer_economics', 1.4),
     ('sub_niche', 'fintech_and_cards', 1.3),

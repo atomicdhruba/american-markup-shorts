@@ -37,6 +37,35 @@ def make_whoosh(out_path: Path) -> None:
     sf.write(str(out_path), _stereo(wave), SR)
 
 
+def make_hook_hit(out_path: Path) -> None:
+    """Instant Frame-0 sub-bass drop + crisp transient click for scroll-stopping punch."""
+    dur = 0.18
+    t = np.linspace(0, dur, int(SR * dur), endpoint=False)
+    freq = np.linspace(88.0, 42.0, len(t))
+    phase = 2.0 * np.pi * np.cumsum(freq) / SR
+    sub = np.sin(phase) * np.exp(-18.0 * t) * 0.72
+    rng = np.random.default_rng(77)
+    click_env = np.exp(-260.0 * t)
+    click_noise = rng.normal(0, 1, len(t))
+    hp_click = np.diff(click_noise, prepend=0.0) * click_env * 0.28
+    wave = np.clip(sub + hp_click, -0.88, 0.88)
+    sf.write(str(out_path), _stereo(wave), SR)
+
+
+def make_riser_snap(out_path: Path) -> None:
+    """Short tension swell ending in a crisp transition snap."""
+    dur = 0.22
+    t = np.linspace(0, dur, int(SR * dur), endpoint=False)
+    rng = np.random.default_rng(91)
+    noise = rng.normal(0, 1, len(t))
+    smooth = np.convolve(noise, np.ones(24) / 24, mode="same")
+    swell = ((t / dur) ** 2.8) * smooth * 0.42
+    snap_t = np.maximum(0.0, t - (dur - 0.018))
+    snap = np.where(t >= dur - 0.018, np.sin(2.0 * np.pi * 1450.0 * snap_t) * np.exp(-220.0 * snap_t) * 0.55, 0.0)
+    wave = np.clip(swell + snap, -0.88, 0.88)
+    sf.write(str(out_path), _stereo(wave), SR)
+
+
 def make_pop(out_path: Path) -> None:
     dur = 0.11
     t = np.linspace(0, dur, int(SR * dur), endpoint=False)
@@ -87,37 +116,70 @@ def _write_rhythmic_bed(
     bass_hz: float,
     fifth_hz: float,
     bpm: float,
-    gain: float = 0.12,
+    gain: float = 0.16,
 ) -> None:
-    """Procedural offline fallback bed if CC0 download is unavailable."""
-    beat_s = 60.0 / bpm
-    beats = round(8.0 / beat_s)
+    """Catchy 4-bar minor chord progression + synth pluck arpeggio + tight pocket groove."""
+    beat_s = 60.0 / max(112.0, bpm)
+    beats = 16  # Clean 4-bar loop (4/4 time)
     dur = beats * beat_s
     n = int(round(SR * dur))
     t = np.arange(n, dtype=np.float64) / SR
-    rng = np.random.default_rng(int(bass_hz * 10))
+    rng = np.random.default_rng(int(bass_hz * 10) + 7)
 
-    pad = (
-        0.38 * np.sin(2 * np.pi * bass_hz * t)
-        + 0.24 * np.sin(2 * np.pi * fifth_hz * t)
-        + 0.14 * np.sin(2 * np.pi * (bass_hz * 2.0) * t)
-    )
+    # 4-bar minor progression ratios: i -> VI -> III -> VII (e.g., Am - F - C - G)
+    bar_ratios = (1.0, 0.7937, 1.1892, 0.8909)
+    bar_idx = np.minimum(3, np.floor(t / (4.0 * beat_s)).astype(int))
+    root_freq = bass_hz * np.array([bar_ratios[i] for i in bar_idx])
+    fifth_freq = fifth_hz * np.array([bar_ratios[i] for i in bar_idx])
+
+    # Warm sub-bass pulse on every beat + syncopated "&" bounce
     beat_phase = t % beat_s
     eighth_phase = t % (beat_s * 0.5)
-    bass_pulse = np.sin(2 * np.pi * bass_hz * t) * np.exp(-9.5 * beat_phase) * 0.55
-    kick = np.sin(2 * np.pi * (55.0 + 45.0 * np.exp(-40.0 * beat_phase)) * t) * np.exp(-38.0 * beat_phase) * 0.35
+    sixteenth_idx = np.floor(t / (beat_s * 0.25)).astype(int)
+    sixteenth_phase = t % (beat_s * 0.25)
+
+    sub_phase = 2.0 * np.pi * np.cumsum(root_freq) / SR
+    sub_bass = np.sin(sub_phase) * np.exp(-6.5 * beat_phase) * 0.52
+
+    # Catchy muted synth-pluck arpeggio (1-5-8-5 pattern on 8th/16th grid)
+    arp_mults = np.array([2.0, 3.0, 4.0, 3.0, 2.5, 4.0, 3.0, 2.0])
+    arp_step = arp_mults[sixteenth_idx % len(arp_mults)]
+    arp_freq = root_freq * arp_step
+    arp_phase = 2.0 * np.pi * np.cumsum(arp_freq) / SR
+    # Soft odd-harmonic pluck (fundamental + 2nd + 3rd harmonic)
+    pluck_wave = (
+        0.65 * np.sin(arp_phase)
+        + 0.25 * np.sin(2.0 * arp_phase)
+        + 0.10 * np.sin(3.0 * arp_phase)
+    )
+    pluck_env = np.exp(-22.0 * sixteenth_phase) * (0.55 + 0.45 * ((sixteenth_idx % 2) == 0))
+    pluck = pluck_wave * pluck_env * 0.36
+
+    # Tight punchy kick (beats 1 & 3 + syncopated &) and crisp rim/clap on beats 2 & 4
+    beat_num = np.floor(t / beat_s).astype(int) % 4
+    kick_gate = ((beat_num == 0) | (beat_num == 2)).astype(np.float64)
+    kick = (
+        np.sin(2.0 * np.pi * (52.0 + 68.0 * np.exp(-48.0 * beat_phase)) * t)
+        * np.exp(-34.0 * beat_phase)
+        * kick_gate
+        * 0.58
+    )
 
     noise = rng.normal(0, 1, n)
-    shaker = np.convolve(noise, np.array([1.0, -0.85]), mode="same")
-    offbeat = (np.floor(t / (beat_s * 0.5)) % 2) * 0.6 + 0.4
-    tick_layer = shaker * (np.exp(-75.0 * eighth_phase) * 0.08) * offbeat
+    snare_gate = ((beat_num == 1) | (beat_num == 3)).astype(np.float64)
+    clap = np.convolve(noise, np.array([1.0, -0.6, 0.2]), mode="same") * np.exp(-42.0 * beat_phase) * snare_gate * 0.24
+    hat = np.convolve(noise, np.array([1.0, -0.92]), mode="same") * np.exp(-85.0 * eighth_phase) * 0.12
+
+    # Warm harmonic pad glue
+    pad_phase = 2.0 * np.pi * np.cumsum(fifth_freq * 2.0) / SR
+    pad = np.sin(pad_phase) * 0.12
 
     fade_len = int(0.015 * SR)
     fade = np.ones(n, dtype=np.float64)
     fade[:fade_len] = np.linspace(0.0, 1.0, fade_len)
     fade[-fade_len:] = np.linspace(1.0, 0.0, fade_len)
 
-    wave = (pad * 0.45 + bass_pulse + kick + tick_layer) * fade * gain
+    wave = (sub_bass + pluck + kick + clap + hat + pad) * fade * gain
     sf.write(str(out_path), _stereo(np.clip(wave, -0.9, 0.9)), SR)
 
 
@@ -183,6 +245,8 @@ def ensure_audio_assets(sfx_dir: Path, *, force: bool = False) -> None:
     sfx_dir.mkdir(parents=True, exist_ok=True)
     builders = {
         "whoosh.wav": make_whoosh,
+        "hook_hit.wav": make_hook_hit,
+        "riser_snap.wav": make_riser_snap,
         "pop.wav": make_pop,
         "tick.wav": make_tick,
         "stamp.wav": make_stamp,

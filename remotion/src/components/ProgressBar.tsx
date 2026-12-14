@@ -6,9 +6,15 @@ type Props = {
   readonly accentColor: string;
   readonly seriesBadge: string;
   readonly theme?: VisualTheme;
+  readonly hideSeriesBadge?: boolean;
 };
 
-export const ProgressBar: React.FC<Props> = ({ accentColor, seriesBadge, theme }) => {
+export const ProgressBar: React.FC<Props> = ({
+  accentColor,
+  seriesBadge,
+  theme,
+  hideSeriesBadge = false,
+}) => {
   const frame = useCurrentFrame();
   const { durationInFrames } = useVideoConfig();
 
@@ -24,53 +30,55 @@ export const ProgressBar: React.FC<Props> = ({ accentColor, seriesBadge, theme }
     <div
       style={{
         position: "absolute",
-        top: 146,
-        left: 64,
-        right: 168,
+        top: hideSeriesBadge ? 0 : 146,
+        left: hideSeriesBadge ? 0 : 64,
+        right: hideSeriesBadge ? 0 : 168,
         display: "flex",
         flexDirection: "column",
         gap: 14,
       }}
     >
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-        }}
-      >
+      {!hideSeriesBadge ? (
         <div
           style={{
-            display: "inline-flex",
+            display: "flex",
             alignItems: "center",
-            gap: 10,
-            padding: "8px 18px",
-            borderRadius: theme?.isLight ? 6 : 999,
-            backgroundColor: theme?.badgeBg ?? "rgba(15, 23, 42, 0.85)",
-            border: `1.5px solid ${theme?.badgeBorder ?? `${accentColor}55`}`,
-            boxShadow: theme?.isLight ? "4px 4px 0px #DC2626" : "none",
+            justifyContent: "space-between",
           }}
         >
-          <span
+          <div
             style={{
-              width: 10,
-              height: 10,
-              borderRadius: "50%",
-              backgroundColor: theme?.accentHot ?? accentColor,
-            }}
-          />
-          <span
-            style={{
-              fontSize: 22,
-              fontWeight: 700,
-              letterSpacing: "0.08em",
-              color: theme?.badgeText ?? "#E2E8F0",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 10,
+              padding: "8px 18px",
+              borderRadius: theme?.isLight ? 6 : 999,
+              backgroundColor: theme?.badgeBg ?? "rgba(15, 23, 42, 0.85)",
+              border: `1.5px solid ${theme?.badgeBorder ?? `${accentColor}55`}`,
+              boxShadow: theme?.isLight ? "4px 4px 0px #DC2626" : "none",
             }}
           >
-            {seriesBadge}
-          </span>
+            <span
+              style={{
+                width: 10,
+                height: 10,
+                borderRadius: "50%",
+                backgroundColor: theme?.accentHot ?? accentColor,
+              }}
+            />
+            <span
+              style={{
+                fontSize: 22,
+                fontWeight: 700,
+                letterSpacing: "0.08em",
+                color: theme?.badgeText ?? "#E2E8F0",
+              }}
+            >
+              {seriesBadge}
+            </span>
+          </div>
         </div>
-      </div>
+      ) : null}
 
       <div
         style={{

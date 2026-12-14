@@ -27,7 +27,8 @@ SubNiche = Literal[
 ]
 
 
-SfxName = Literal["whoosh", "pop", "tick", "stamp", "cash"]
+SfxName = Literal["whoosh", "pop", "tick", "stamp", "cash", "hook_hit", "riser_snap"]
+HookVariant = Literal["price_shock", "receipt_zoom", "split_stack", "spotlight_stat"]
 
 
 class TopicCandidate(BaseModel):
@@ -51,6 +52,7 @@ class HookSplitScene(BaseModel):
     """Opening 0-3s pattern-interrupt split comparison hook."""
 
     scene_type: Literal["hook_split"] = "hook_split"
+    hook_variant: HookVariant = "spotlight_stat"
     kicker: str = Field(..., max_length=28, description="Short badge label like TECH MYTH or $40B MISTAKE")
     headline: str = Field(..., max_length=56, description="Bold 4-7 word visual hook")
     left_label: str = Field(..., max_length=22)
@@ -59,7 +61,7 @@ class HookSplitScene(BaseModel):
     right_value: str = Field(..., max_length=18)
     broll_query: str = Field(default="american retail checkout", max_length=60)
     narration: str = Field(..., min_length=15, max_length=220)
-    sfx: SfxName = "whoosh"
+    sfx: SfxName = "hook_hit"
 
 
 class StatCounterScene(BaseModel):

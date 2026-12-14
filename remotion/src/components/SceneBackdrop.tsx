@@ -19,9 +19,12 @@ type Props = {
   readonly mediaTypeAlt?: MediaKind;
   readonly accentColor: string;
   readonly sceneIndex: number;
+  readonly sceneType?: string;
   readonly durationInFrames: number;
   readonly theme?: VisualTheme;
 };
+
+const OPEN_DENSITY_SCENES = new Set(["hook_split", "stat_counter", "quote_highlight", "loop_closer"]);
 
 const BackdropLayer: React.FC<{
   readonly mediaFile: string;
@@ -60,11 +63,11 @@ const BackdropLayer: React.FC<{
   const filterCss =
     sceneIndex === 0
       ? isLight
-        ? "brightness(1.07) contrast(1.1) saturate(0.96)"
-        : "brightness(1.1) contrast(1.18) saturate(1.26)"
+        ? "brightness(1.04) contrast(1.08) saturate(1.02)"
+        : "brightness(1.02) contrast(1.14) saturate(1.08)"
       : isLight
-        ? "brightness(1.04) contrast(1.06) saturate(0.92)"
-        : "brightness(0.98) contrast(1.12) saturate(1.18)";
+        ? "brightness(1.01) contrast(1.06) saturate(1.00)"
+        : "brightness(0.95) contrast(1.12) saturate(1.04)";
 
   return (
     <AbsoluteFill
@@ -96,6 +99,7 @@ export const SceneBackdrop: React.FC<Props> = ({
   mediaTypeAlt = "none",
   accentColor,
   sceneIndex,
+  sceneType,
   durationInFrames,
   theme,
 }) => {
@@ -142,13 +146,30 @@ export const SceneBackdrop: React.FC<Props> = ({
         />
       )}
 
-      {/* Editorial contrast scrim + radial lens vignette (lighter on Scene 0 for instant scroll-stop pop) */}
+      {/* Subtle atmospheric edge bloom (no color recolor wash so natural B-roll tones stay true) */}
       <AbsoluteFill
         style={{
-          opacity: sceneIndex === 0 ? 0.58 : 1,
+          opacity: 0.25,
+          background: `radial-gradient(circle at 82% 24%, ${theme?.videoGlowColor ?? `${accentColor}38`} 0%, transparent 56%)`,
+          mixBlendMode: "screen",
+          pointerEvents: "none",
+        }}
+      />
+
+      {/* Two-tier editorial contrast scrim: spotlight radial on Scene 0, breathing open scrim vs deep data scrim */}
+      <AbsoluteFill
+        style={{
+          opacity:
+            sceneIndex === 0
+              ? 1
+              : sceneType && OPEN_DENSITY_SCENES.has(sceneType)
+                ? 0.74
+                : 1,
           background:
-            theme?.scrimGradient ??
-            "linear-gradient(180deg, rgba(4,7,17,0.22) 0%, transparent 25%, transparent 72%, rgba(4,7,17,0.42) 100%)",
+            sceneIndex === 0
+              ? "radial-gradient(ellipse at 50% 44%, rgba(6,10,20,0.68) 0%, rgba(6,10,20,0.42) 52%, rgba(4,7,14,0.82) 100%)"
+              : theme?.scrimGradient ??
+                "linear-gradient(180deg, rgba(4,7,17,0.22) 0%, transparent 25%, transparent 72%, rgba(4,7,17,0.42) 100%)",
         }}
       />
 

@@ -3,7 +3,6 @@ import { AbsoluteFill, Easing, interpolate, spring, useCurrentFrame, useVideoCon
 import {
   DISPLAY_FONT,
   ObsidianCard,
-  SCENE_PADDING,
   SceneTitleHeader,
 } from "../components/MotionPrimitives";
 import type { VisualTheme } from "../themes";
@@ -56,11 +55,11 @@ export const DotGridScene: React.FC<Props> = ({ data, accentColor, theme }) => {
   return (
     <AbsoluteFill
       style={{
-        padding: SCENE_PADDING,
+        padding: "210px 168px 575px 64px",
         display: "flex",
         flexDirection: "column",
         justifyContent: "center",
-        gap: 18,
+        gap: 16,
       }}
     >
       <SceneTitleHeader title={title} accentColor={activeAccent} theme={theme} eyebrow="SCALE MATRIX" />
@@ -104,11 +103,11 @@ export const DotGridScene: React.FC<Props> = ({ data, accentColor, theme }) => {
         <div
           style={{
             width: "100%",
-            maxWidth: 560,
+            maxWidth: 485,
             alignSelf: "center",
             display: "grid",
             gridTemplateColumns: "repeat(10, 1fr)",
-            gap: 10,
+            gap: 9,
           }}
         >
           {cells.map((idx) => {

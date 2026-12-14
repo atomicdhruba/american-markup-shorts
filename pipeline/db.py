@@ -198,9 +198,9 @@ class NeonDB:
         return self._run_with_retry(_op)
 
     def get_prompt_weights(self) -> dict[str, dict[str, float]]:
-        """Load adaptive weights for hook styles and sub-niches."""
+        """Load adaptive weights for hook styles, visual variants, and sub-niches."""
         def _op(conn: psycopg.Connection[Any]) -> dict[str, dict[str, float]]:
-            weights: dict[str, dict[str, float]] = {"hook_style": {}, "sub_niche": {}}
+            weights: dict[str, dict[str, float]] = {"hook_style": {}, "hook_variant": {}, "sub_niche": {}}
             with conn.cursor() as cur:
                 cur.execute("SELECT dimension, label, weight FROM prompt_weights")
                 for row in cur.fetchall():
@@ -449,19 +449,33 @@ class NeonDB:
                         WHERE l.views >= 50
                         GROUP BY v.sub_niche
                     ),
+                    variant_stats AS (
+                        SELECT 'hook_variant' AS dimension,
+                               COALESCE(NULLIF(v.script_json->'scenes'->0->>'hook_variant', ''), 'spotlight_stat') AS label,
+                               COUNT(*)::int AS cnt,
+                               AVG(l.avg_pct_viewed) AS avg_ret
+                        FROM videos v
+                        JOIN latest l ON l.video_id = v.id
+                        WHERE l.views >= 50
+                        GROUP BY COALESCE(NULLIF(v.script_json->'scenes'->0->>'hook_variant', ''), 'spotlight_stat')
+                    ),
                     combined AS (
                         SELECT * FROM hook_stats
                         UNION ALL
                         SELECT * FROM niche_stats
+                        UNION ALL
+                        SELECT * FROM variant_stats
                     )
-                    UPDATE prompt_weights pw
-                    SET sample_count = c.cnt,
-                        avg_retention = c.avg_ret,
-                        weight = GREATEST(0.6, LEAST(2.0, c.avg_ret / 75.0)),
-                        updated_at = NOW()
+                    INSERT INTO prompt_weights (dimension, label, sample_count, avg_retention, weight)
+                    SELECT c.dimension, c.label, c.cnt, c.avg_ret,
+                           GREATEST(0.6, LEAST(2.0, c.avg_ret / 75.0))
                     FROM combined c
-                    WHERE pw.dimension = c.dimension AND pw.label = c.label
-                    RETURNING pw.dimension, pw.label, pw.weight, pw.avg_retention, pw.sample_count
+                    ON CONFLICT (dimension, label) DO UPDATE SET
+                        sample_count = EXCLUDED.sample_count,
+                        avg_retention = EXCLUDED.avg_retention,
+                        weight = EXCLUDED.weight,
+                        updated_at = NOW()
+                    RETURNING dimension, label, weight, avg_retention, sample_count
                     """
                 )
                 updated = cur.fetchall()

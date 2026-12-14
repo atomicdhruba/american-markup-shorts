@@ -1,9 +1,8 @@
-"""Telegram Bot preview delivery + 1-click copyable metadata & inline copy buttons."""
+"""Telegram Bot preview delivery + 1-click copyable metadata."""
 
 from __future__ import annotations
 
 import html
-import json
 from pathlib import Path
 from typing import Any
 
@@ -15,15 +14,10 @@ from .script_generator import format_facebook_caption, format_instagram_caption
 
 TELEGRAM_TEXT_LIMIT = 4000
 TELEGRAM_CAPTION_LIMIT = 980
-TELEGRAM_COPY_BUTTON_UTF16_LIMIT = 256
 
 
 def _escape_html(text: object, *, quote: bool = False) -> str:
     return html.escape(str(text or ""), quote=quote)
-
-
-def _utf16_len(text: str) -> int:
-    return len(text.encode("utf-16-le")) // 2
 
 
 def _clip_plain(text: str, max_chars: int) -> str:
@@ -33,29 +27,6 @@ def _clip_plain(text: str, max_chars: int) -> str:
     if max_chars <= 1:
         return clean[:max_chars]
     return f"{clean[: max_chars - 1].rstrip()}…"
-
-
-def _copy_button(label: str, text: str) -> dict[str, Any] | None:
-    raw = str(text or "").strip()
-    if not raw or _utf16_len(raw) > TELEGRAM_COPY_BUTTON_UTF16_LIMIT:
-        return None
-    return {
-        "text": _clip_plain(label, 64),
-        "copy_text": {"text": raw},
-    }
-
-
-def _url_button(label: str, url: str) -> dict[str, Any] | None:
-    clean = str(url or "").strip()
-    if not clean.startswith("https://"):
-        return None
-    return {"text": _clip_plain(label, 64), "url": clean}
-
-
-def _build_reply_markup(rows: list[list[dict[str, Any] | None]]) -> dict[str, Any] | None:
-    clean_rows = [[btn for btn in row if btn is not None] for row in rows]
-    non_empty = [row for row in clean_rows if row]
-    return {"inline_keyboard": non_empty} if non_empty else None
 
 
 def _format_titled_caption(
@@ -82,14 +53,16 @@ def _build_video_caption(
     voice_id: str,
     schedule_line: str,
     studio_link: str,
+    watch_url: str = "",
 ) -> str:
     studio_text = _escape_html(_clip_plain(studio_link, 200)) if studio_link else "Dry-run (not uploaded)"
+    watch_line = f"\nWatch: {_escape_html(_clip_plain(watch_url, 200))}" if watch_url else ""
     meta_block = (
         f"Hook: <code>{_escape_html(_clip_plain(hook_style, 48))}</code> | "
         f"Niche: <code>{_escape_html(_clip_plain(sub_niche, 48))}</code> | "
         f"Voice: <code>{_escape_html(_clip_plain(voice_id, 48))}</code>\n"
         f"{_escape_html(_clip_plain(schedule_line, 120))}\n"
-        f"Studio: {studio_text}"
+        f"Studio: {studio_text}{watch_line}"
     )
     prefix = f"<b>American Markup {kind_label} Ready</b> ({duration_seconds:.1f}s)\n<b>Title:</b> "
     for limit in (120, 80, 48, 24):
@@ -172,7 +145,6 @@ def _post_telegram_text(
     text: str,
     *,
     parse_mode: str = "HTML",
-    reply_markup: dict[str, Any] | None = None,
 ) -> None:
     payload: dict[str, Any] = {
         "chat_id": chat_id,
@@ -180,8 +152,6 @@ def _post_telegram_text(
         "parse_mode": parse_mode,
         "disable_web_page_preview": True,
     }
-    if reply_markup is not None:
-        payload["reply_markup"] = reply_markup
     resp = client.post(f"{base_url}/sendMessage", json=payload)
     resp.raise_for_status()
 
@@ -194,15 +164,12 @@ def _send_telegram_photo(
     caption: str,
     *,
     parse_mode: str = "HTML",
-    reply_markup: dict[str, Any] | None = None,
 ) -> None:
     data: dict[str, str] = {
         "chat_id": chat_id,
         "caption": caption,
         "parse_mode": parse_mode,
     }
-    if reply_markup is not None:
-        data["reply_markup"] = json.dumps(reply_markup)
     with photo_path.open("rb") as fh:
         photo_resp = client.post(
             f"{base_url}/sendPhoto",
@@ -249,23 +216,6 @@ def send_community_pack(
         *_render_pre_chunks("2) Image / Teaser Post", pack.image_post_caption, max_html_chars=2800),
     ]
 
-    option_btns = [
-        _copy_button(f"📋 Opt {idx}", opt)
-        for idx, opt in enumerate(pack.poll_options, start=1)
-    ]
-    markup_rows: list[list[dict[str, Any] | None]] = [
-        [
-            _copy_button("📋 Copy Question", pack.poll_question),
-            _copy_button("📋 Copy Reply", pack.poll_follow_up_reply),
-        ],
-        option_btns[:2],
-        option_btns[2:4],
-        [
-            _copy_button("📋 Copy Teaser", pack.image_post_caption),
-            _url_button("📝 Open Community Tab", COMMUNITY_POSTS_URL),
-        ],
-    ]
-    markup = _build_reply_markup(markup_rows)
     messages = _pack_html_sections(sections, header=header)
 
     for attempt in range(2):
@@ -280,14 +230,8 @@ def send_community_pack(
                         thumb_path,
                         thumb_caption,
                     )
-                for idx, msg in enumerate(messages):
-                    _post_telegram_text(
-                        client,
-                        base_url,
-                        chat_id,
-                        msg,
-                        reply_markup=markup if idx == len(messages) - 1 else None,
-                    )
+                for msg in messages:
+                    _post_telegram_text(client, base_url, chat_id, msg)
             return
         except httpx.HTTPError as exc:
             if attempt == 0:
@@ -299,8 +243,8 @@ def send_community_pack(
 def _build_meta_reels_messages(
     blueprint: ShortBlueprint,
     duration_seconds: float,
-) -> tuple[list[str], dict[str, Any] | None]:
-    """Build 1-click copyable Meta Reels pack + inline copy buttons."""
+) -> list[str]:
+    """Build 1-click copyable Meta Reels pack using HTML <pre> copy boxes."""
     ig_caption = blueprint.instagram_caption.strip() or format_instagram_caption(blueprint)
     fb_caption = blueprint.facebook_caption.strip() or format_facebook_caption(blueprint)
     reels_status = (
@@ -317,21 +261,12 @@ def _build_meta_reels_messages(
         *_render_pre_chunks("Instagram Reels Caption", ig_caption, max_html_chars=2800),
         *_render_pre_chunks("Facebook Reels Caption", fb_caption, max_html_chars=2800),
     ]
-    markup = _build_reply_markup(
-        [
-            [
-                _copy_button("📋 Copy IG Caption", ig_caption),
-                _copy_button("📋 Copy FB Caption", fb_caption),
-            ]
-        ]
-    )
-    return _pack_html_sections(sections, header=header), markup
+    return _pack_html_sections(sections, header=header)
 
 
 def _build_meta_reels_pack(blueprint: ShortBlueprint, duration_seconds: float) -> str:
     """Backward-compatible single-string formatter returning the HTML Meta Reels pack."""
-    messages, _ = _build_meta_reels_messages(blueprint, duration_seconds)
-    return "\n\n".join(messages)
+    return "\n\n".join(_build_meta_reels_messages(blueprint, duration_seconds))
 
 
 def send_short_preview(
@@ -384,18 +319,7 @@ def send_short_preview(
         voice_id=voice_id,
         schedule_line=schedule_line,
         studio_link=studio_link,
-    )
-    video_markup = _build_reply_markup(
-        [
-            [
-                _copy_button("📋 Copy Title", blueprint.title),
-                _copy_button("📋 Copy Watch URL", watch_url) if watch_url else None,
-            ],
-            [
-                _url_button("🎬 Open YouTube Studio", studio_link),
-                _url_button("▶️ Watch on YouTube", watch_url),
-            ],
-        ]
+        watch_url=watch_url,
     )
 
     tags_csv = ", ".join(blueprint.tags)
@@ -415,33 +339,12 @@ def send_short_preview(
         checklist_sections.append(f"<b>Watch URL</b>\n<code>{_escape_html(watch_url)}</code>")
     checklist_sections.append(f"<b>Source</b>\n<code>{_escape_html(source_url)}</code>")
 
-    checklist_header = f"<b>PUBLISH CHECKLIST</b> · <i>{kind_label} (tap any box to copy)</i>"
+    checklist_header = f"<b>PUBLISH CHECKLIST</b> · <i>{kind_label} (tap copy icon in each box)</i>"
     checklist_messages = _pack_html_sections(checklist_sections, header=checklist_header)
-    checklist_markup = _build_reply_markup(
-        [
-            [
-                _copy_button("📋 Copy Title", blueprint.title),
-                _copy_button("📋 Copy Description", blueprint.description),
-            ],
-            [
-                _copy_button("📋 Copy Tags", tags_csv),
-                _copy_button("📋 Copy Comment", blueprint.pinned_comment),
-            ],
-            [
-                _copy_button("📋 Copy Cover Text", cover_text) if cover_text else None,
-                _copy_button("📋 Copy Source URL", source_url),
-            ],
-            [
-                _copy_button("📋 Copy Watch URL", watch_url) if watch_url else None,
-                _url_button("🎬 Open Studio", studio_link),
-            ],
-        ]
-    )
 
     meta_messages: list[str] = []
-    meta_markup: dict[str, Any] | None = None
     if not is_longform and isinstance(blueprint, ShortBlueprint):
-        meta_messages, meta_markup = _build_meta_reels_messages(blueprint, duration_seconds)
+        meta_messages = _build_meta_reels_messages(blueprint, duration_seconds)
 
     file_size_mb = mp4_path.stat().st_size / (1024 * 1024)
 
@@ -455,8 +358,6 @@ def send_short_preview(
                         "parse_mode": "HTML",
                         "supports_streaming": "true",
                     }
-                    if video_markup is not None:
-                        video_data["reply_markup"] = json.dumps(video_markup)
                     with mp4_path.open("rb") as f:
                         resp = client.post(
                             f"{base_url}/sendVideo",
@@ -470,7 +371,6 @@ def send_short_preview(
                         base_url,
                         chat_id,
                         f"{caption}\n(MP4 {file_size_mb:.1f} MB &gt; 48 MB limit)",
-                        reply_markup=video_markup,
                     )
 
                 if not is_longform and thumb_path is not None and thumb_path.exists():
@@ -478,35 +378,19 @@ def send_short_preview(
                         "<b>Reels Cover (9:16 + 4:5 Grid Safe)</b>\n",
                         blueprint.title,
                     )
-                    cover_markup = _build_reply_markup(
-                        [[_copy_button("📋 Copy Cover Text", cover_text or blueprint.title)]]
-                    )
                     _send_telegram_photo(
                         client,
                         base_url,
                         chat_id,
                         thumb_path,
                         cover_caption,
-                        reply_markup=cover_markup,
                     )
 
-                for idx, msg in enumerate(checklist_messages):
-                    _post_telegram_text(
-                        client,
-                        base_url,
-                        chat_id,
-                        msg,
-                        reply_markup=checklist_markup if idx == len(checklist_messages) - 1 else None,
-                    )
+                for msg in checklist_messages:
+                    _post_telegram_text(client, base_url, chat_id, msg)
 
-                for idx, msg in enumerate(meta_messages):
-                    _post_telegram_text(
-                        client,
-                        base_url,
-                        chat_id,
-                        msg,
-                        reply_markup=meta_markup if idx == len(meta_messages) - 1 else None,
-                    )
+                for msg in meta_messages:
+                    _post_telegram_text(client, base_url, chat_id, msg)
                 return
         except httpx.HTTPError as exc:
             if attempt == 0:

@@ -20,7 +20,11 @@ from .media_fetcher import populate_scene_broll
 from .models import RemotionProps, ShortBlueprint
 from .music_fetcher import fetch_commercial_music_bed
 from .renderer import prepare_remotion_public, render_short_mp4
-from .script_generator import create_verified_blueprint, synthesize_dynamic_topics
+from .script_generator import (
+    build_broll_vision_selector,
+    create_verified_blueprint,
+    synthesize_dynamic_topics,
+)
 from .site_publisher import publish_news_dispatch, sync_site_feeds
 from .telegram_notifier import send_community_pack, send_short_preview, send_weekly_summary
 from .thumbnail import generate_thumbnail
@@ -54,15 +58,16 @@ def _demo_blueprint() -> ShortBlueprint:
         scenes=[
             {
                 "scene_type": "hook_split",
+                "hook_variant": "split_stack",
                 "kicker": "CHECKOUT MARKUP",
-                "headline": "Paying Cash Still Costs You 2%",
-                "left_label": "Cash Buyer",
-                "left_value": "$0 Back",
-                "right_label": "Card Markup",
-                "right_value": "+3% Cost",
+                "headline": "CASH PAYS MORE",
+                "left_label": "You Think",
+                "left_value": "$0 Fee",
+                "right_label": "Real Cost",
+                "right_value": "+3% Markup",
                 "broll_query": "hand paying dollar cash",
-                "narration": "Paying cash at checkout still costs you two percent.",
-                "sfx": "whoosh",
+                "narration": "Every swipe quietly taxes your paper bills.",
+                "sfx": "hook_hit",
             },
             {
                 "scene_type": "receipt_breakdown",
@@ -132,7 +137,7 @@ def _demo_blueprint() -> ShortBlueprint:
                 "takeaway_label": "CHECK THE RECEIPT",
                 "payoff_headline": "Your Cash Covers Someone Else's Points",
                 "loop_prompt": "FOLLOW THE DOLLAR ->",
-                "broll_query": "coffee shop card tap",
+                "broll_query": "credit card payment terminal dark",
                 "narration": "So every swipe quietly marks up your aisle, which explains why",
                 "sfx": "whoosh",
             },
@@ -172,11 +177,29 @@ def run_daily(args: argparse.Namespace) -> int:
             fps=settings.fps,
             audio_out_dir=audio_dir,
         )
+        vision_selector = build_broll_vision_selector(
+            api_key=settings.gemini_api_key,
+            api_keys=getattr(settings, "gemini_api_keys", None),
+            seed_key=run_id,
+        )
         props = populate_scene_broll(
             props=props,
             broll_dir=broll_dir,
             pexels_api_key=settings.pexels_api_key,
+            topic_title=blueprint.title,
+            vision_selector=vision_selector,
         )
+        jamendo_id = getattr(settings, "jamendo_client_id", "")
+        if jamendo_id:
+            music_res = fetch_commercial_music_bed(
+                run_id=run_id,
+                sub_niche=blueprint.sub_niche,
+                hook_style=blueprint.hook_style,
+                jamendo_client_id=jamendo_id,
+                audio_out_dir=audio_dir,
+            )
+            if music_res is not None:
+                props = props.model_copy(update={"musicFile": music_res[0]})
         props_path = prepare_remotion_public(
             props=props,
             assets_dir=settings.assets_dir,
@@ -307,10 +330,17 @@ def run_daily(args: argparse.Namespace) -> int:
                 updated_desc = f"{blueprint.description}\n{attribution}"[:limit]
                 blueprint = blueprint.model_copy(update={"description": updated_desc})
 
+    vision_selector = build_broll_vision_selector(
+        api_key=settings.gemini_api_key,
+        api_keys=getattr(settings, "gemini_api_keys", None),
+        seed_key=run_id,
+    )
     props = populate_scene_broll(
         props=props,
         broll_dir=broll_dir,
         pexels_api_key=settings.pexels_api_key,
+        topic_title=topic.title,
+        vision_selector=vision_selector,
     )
     duration_seconds = props.totalDurationInFrames / float(props.fps)
     props_path = prepare_remotion_public(

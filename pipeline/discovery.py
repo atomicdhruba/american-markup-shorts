@@ -461,10 +461,14 @@ def score_us_money_appeal(candidate: TopicCandidate) -> float:
     if (tokens & OBSCURE_ENFORCEMENT_TERMS) and not has_famous_brand:
         score -= 5.0 * len(tokens & OBSCURE_ENFORCEMENT_TERMS)
 
-    if re.search(r"\$\s?\d+", blob):
+    dollar_hits = re.findall(r"\$\s?\d+", blob)
+    pct_hit = re.search(r"\b\d+(\.\d+)?%\b", blob)
+    if dollar_hits:
         score += 3.5
-    if re.search(r"\b\d+(\.\d+)?%\b", blob):
+    if pct_hit:
         score += 2.0
+    if len(dollar_hits) >= 2 or (dollar_hits and pct_hit):
+        score += 3.0
     if any(w in blob for w in ("why ", "how ", "secret", "cost", "actually", "loses", "makes", "hidden", "markup")):
         score += 1.5
     return score

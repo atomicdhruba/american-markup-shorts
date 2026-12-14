@@ -1268,7 +1268,7 @@ def test_policy_check_rejects_slow_scene0_hook() -> None:
         "you are still quietly paying extra card rewards fees."
     )
     issues = _deterministic_policy_check(bp)
-    assert any("exceeds 13 words" in r for r in issues)
+    assert any("exceeds 11 words" in r for r in issues)
 
 
 def test_renderer_retries_at_concurrency_one_on_crash(tmp_path, monkeypatch) -> None:
@@ -1506,7 +1506,7 @@ def test_commercial_safe_jamendo_license_filter_and_broll_multicut(tmp_path, mon
     monkeypatch.setattr(mf, "_fetch_pexels_video", fake_fetch_pexels_video)
     out = mf.populate_scene_broll(props=props, broll_dir=tmp_path / "broll", pexels_api_key="px-test")
     assert out.scenes[0].mediaFile == "broll/scene_0.mp4"
-    assert out.scenes[0].mediaFileAlt == ""
+    assert out.scenes[0].mediaFileAlt == "broll/scene_0_b.mp4"
     assert out.scenes[1].mediaFile == "broll/scene_1.mp4"
     assert out.scenes[1].mediaFileAlt == "broll/scene_1_b.mp4"
     assert out.scenes[1].mediaTypeAlt == "video"
@@ -2841,8 +2841,9 @@ def test_sanitize_hook_broll_query_blocks_screen_and_analytics_noise() -> None:
         sanitize_hook_broll_query,
     )
 
-    assert sanitize_hook_broll_query("amazon smartphone analytics dashboard") == FALLBACK_QUERIES[0]
-    assert sanitize_hook_broll_query("mobile app checkout screen") == FALLBACK_QUERIES[0]
+    assert sanitize_hook_broll_query("amazon smartphone analytics dashboard") == "cardboard delivery box doorstep"
+    assert sanitize_hook_broll_query("mobile app checkout screen") == "dark moody credit card payment"
+    assert sanitize_hook_broll_query("generic phone analytics screen") == "cash register receipt checkout"
     assert sanitize_hook_broll_query("cardboard shipping boxes doorstep") == "cardboard shipping boxes doorstep"
     assert _is_clean_broll_metadata("creator holding phone showing analytics dashboard") is False
     assert _is_clean_broll_metadata("cashier scanning groceries at store register") is True
@@ -2876,7 +2877,7 @@ def test_hook_shootout_prefers_numeric_contrast_candidates() -> None:
         left_value="$139/yr",
         right_label="Annual Sales",
         right_value="$600B",
-        narration="Never trust a free shipping box when your $139 fee hides this.",
+        narration="Never trust a free box when $139 hides this.",
     )
 
     class DummyModels:
@@ -2965,9 +2966,70 @@ def test_ci_precheck_deep_dive_weekly_cooldown(monkeypatch) -> None:
     assert should_force is True
 
 
-def test_telegram_one_click_copy_format_html_and_button_limits(tmp_path, monkeypatch) -> None:
+def test_hook_variant_echo_guard_and_semantic_broll() -> None:
+    from pipeline.models import HookSplitScene
+    from pipeline.media_fetcher import sanitize_hook_broll_query
+    import pipeline.script_generator as sg
+
+    for variant in ("price_shock", "receipt_zoom", "split_stack", "spotlight_stat"):
+        sc = HookSplitScene(
+            hook_variant=variant,  # type: ignore[arg-type]
+            kicker="MARKUP CHECK",
+            headline="THE $38 GHOST FEE",
+            left_label="Ticket",
+            left_value="$100",
+            right_label="Checkout",
+            right_value="$138",
+            narration="You're paying thirty-eight extra dollars before taxes.",
+            sfx="hook_hit",
+        )
+        assert sc.hook_variant == variant
+        assert sc.sfx == "hook_hit"
+
+    echoing = sg.HookCandidatePayload(
+        hook_style="costly_mistake",
+        hook_variant="split_stack",
+        title="Why Cash Buyers Subsidize Card Rewards",
+        kicker="CASH TAX",
+        headline="Paying Cash Costs Two Percent",
+        left_label="Cash",
+        left_value="$0",
+        right_label="Markup",
+        right_value="+2%",
+        narration="Paying cash quietly costs you two percent today.",
+    )
+    assert sg._hook_echo_ratio(echoing.headline, echoing.narration) >= 0.55
+    assert sg._is_valid_hook_candidate(echoing, max_words=10) is False
+
+    dry = echoing.model_copy(
+        update={
+            "headline": "THE HIDDEN 3% TAX",
+            "narration": "In America most retailers raise prices every year.",
+        }
+    )
+    assert sg._is_valid_hook_candidate(dry, max_words=10) is False
+
+    good = echoing.model_copy(
+        update={
+            "headline": "THE HIDDEN 3% TAX",
+            "narration": "Every swipe quietly taxes your paper bills,",
+        }
+    )
+    assert sg._hook_echo_ratio(good.headline, good.narration) < 0.55
+    assert sg._is_valid_hook_candidate(good, max_words=10) is True
+
+    assert (
+        sanitize_hook_broll_query("starbucks mobile app screen", "Starbucks $1B Float")
+        == "barista pouring iced coffee cup"
+    )
+    assert (
+        sanitize_hook_broll_query("netflix phone interface", "Netflix Price Hike")
+        == "person holding tv remote living room"
+    )
+
+
+def test_telegram_one_click_copy_format_html_without_bottom_buttons(tmp_path, monkeypatch) -> None:
     import html as html_lib
-    import json
     import re
     import pipeline.telegram_notifier as tn
     from pipeline.community_polls import CommunityPollPayload
@@ -3073,63 +3135,34 @@ def test_telegram_one_click_copy_format_html_and_button_limits(tmp_path, monkeyp
     )
 
     assert calls
-    all_copy_buttons: list[dict] = []
-    all_url_buttons: list[dict] = []
     all_texts: list[str] = []
+    video_caption = ""
 
     for call in calls:
         url = call["url"]
         if url.endswith("/sendVideo") or url.endswith("/sendPhoto"):
             data = call["data"]
             assert data["parse_mode"] == "HTML"
+            assert "reply_markup" not in data
             assert len(data["caption"]) <= 1024
             assert data["caption"].count("<code>") == data["caption"].count("</code>")
-            if "reply_markup" in data:
-                markup = json.loads(data["reply_markup"])
-                for row in markup["inline_keyboard"]:
-                    for btn in row:
-                        if "copy_text" in btn:
-                            all_copy_buttons.append(btn)
-                        if "url" in btn:
-                            all_url_buttons.append(btn)
+            if url.endswith("/sendVideo"):
+                video_caption = data["caption"]
         else:
             payload = call["json"]
             assert payload["parse_mode"] == "HTML"
+            assert "reply_markup" not in payload
             text = payload["text"]
             assert len(text) <= 4096
             assert text.count("<pre>") == text.count("</pre>")
             assert text.count("<code>") == text.count("</code>")
             assert text.count("<b>") == text.count("</b>")
             all_texts.append(text)
-            if "reply_markup" in payload:
-                for row in payload["reply_markup"]["inline_keyboard"]:
-                    for btn in row:
-                        if "copy_text" in btn:
-                            all_copy_buttons.append(btn)
-                        if "url" in btn:
-                            all_url_buttons.append(btn)
 
-    # Telegram Bot API requires inline copy_text strictly within 1..256 UTF-16 units
-    for btn in all_copy_buttons:
-        copied = btn["copy_text"]["text"]
-        utf16_len = len(copied.encode("utf-16-le")) // 2
-        assert 1 <= utf16_len <= 256, f"Overflow button {btn['text']}: {utf16_len}"
+    assert "https://studio.youtube.com/video/vid_abc123/edit" in video_caption
+    assert "https://www.youtube.com/shorts/vid_abc123" in video_caption
 
-    copy_labels = {b["text"] for b in all_copy_buttons}
-    assert "📋 Copy Title" in copy_labels
-    assert "📋 Copy Comment" in copy_labels
-    assert "📋 Copy Question" in copy_labels
-    assert "📋 Opt 1" in copy_labels
-    # Oversized description / tags / IG / FB captions must be omitted from copy_text buttons...
-    assert "📋 Copy Description" not in copy_labels
-    assert "📋 Copy Tags" not in copy_labels
-    assert "📋 Copy IG Caption" not in copy_labels
-    assert "📋 Copy FB Caption" not in copy_labels
-
-    assert any(b["url"] == "https://studio.youtube.com/video/vid_abc123/edit" for b in all_url_buttons)
-    assert any(b["url"] == "https://www.youtube.com/shorts/vid_abc123" for b in all_url_buttons)
-
-    # ...yet every full unescaped value must be present inside dedicated 1-tap <pre> blocks!
+    # Every full unescaped value must be present inside dedicated 1-tap <pre> blocks!
     combined_html = "\n".join(all_texts)
     pre_blocks = [html_lib.unescape(m) for m in re.findall(r"<pre>(.*?)</pre>", combined_html, flags=re.DOTALL)]
     assert bp.title in pre_blocks
@@ -3140,6 +3173,11 @@ def test_telegram_one_click_copy_format_html_and_button_limits(tmp_path, monkeyp
     assert bp.facebook_caption in pre_blocks
     assert pack.poll_question in pre_blocks
     assert pack.poll_follow_up_reply in pre_blocks
+
+    # Individual poll options are inside 1-tap <code> blocks without numbering inside the code tag
+    code_blocks = [html_lib.unescape(m) for m in re.findall(r"<code>(.*?)</code>", combined_html)]
+    for opt in pack.poll_options:
+        assert opt in code_blocks
 
     # Giant multi-paragraph LongForm description (> 3500 chars) chunks cleanly without breaking <pre> tags
     huge_desc = "\n\n".join(f"Chapter {i}: Verified FTC & Treasury pricing data." for i in range(1, 95))
@@ -3153,6 +3191,210 @@ def test_telegram_one_click_copy_format_html_and_button_limits(tmp_path, monkeyp
         assert msg.count("<pre>") == msg.count("</pre>")
         rebuilt_chunks.extend(html_lib.unescape(m) for m in re.findall(r"<pre>(.*?)</pre>", msg, flags=re.DOTALL))
     assert "\n".join(rebuilt_chunks).replace("\n\n", "\n") == huge_desc.replace("\n\n", "\n")
+
+
+def test_smart_broll_thumbnail_mood_continuity_and_domain_lock() -> None:
+    from io import BytesIO
+    from PIL import Image
+    from pipeline import media_fetcher as mf
+
+    def make_jpg(rgb: tuple[int, int, int]) -> bytes:
+        buf = BytesIO()
+        Image.new("RGB", (64, 64), rgb).save(buf, format="JPEG")
+        return buf.getvalue()
+
+    moody_bytes = make_jpg((78, 66, 54))
+    white_wall_bytes = make_jpg((242, 240, 236))
+    cool_blue_bytes = make_jpg((60, 82, 128))
+
+    moody = mf._analyze_thumbnail_mood(moody_bytes)
+    white_wall = mf._analyze_thumbnail_mood(white_wall_bytes)
+    cool_blue = mf._analyze_thumbnail_mood(cool_blue_bytes)
+    assert moody is not None and white_wall is not None and cool_blue is not None
+
+    assert mf._score_visual_mood(moody, None) > mf._score_visual_mood(white_wall, None)
+
+    ref_warm_dark = (moody[0], moody[1])
+    assert mf._score_visual_mood(moody, ref_warm_dark) > mf._score_visual_mood(cool_blue, ref_warm_dark)
+
+    assert "airport" in mf.sanitize_scene_broll_query(
+        "airline mobile app screen",
+        scene_idx=3,
+        topic_title="Why Delta Baggage Fees Cost More",
+    )
+    assert "dark" in mf.topic_coherent_fallback("Visa Credit Card Fees", "credit card", idx=2, alt=True)
+
+
+def test_curated_beat_vault_and_local_override(tmp_path, monkeypatch) -> None:
+    from pipeline import music_fetcher as mu
+
+    assert all(len(v) >= 3 for v in mu.CURATED_BEAT_VAULT.values())
+    assert mu._select_vault_bucket("fintech_and_cards", "contrarian_myth") == "tech_pulse"
+    assert mu._select_vault_bucket("us_business_money", "shock_metric") == "urgent_investigative"
+
+    # Local assets/music override wins before Jamendo network calls
+    local_dir = tmp_path / "assets" / "music"
+    local_dir.mkdir(parents=True, exist_ok=True)
+    fake_mp3 = local_dir / "custom_banger.mp3"
+    fake_mp3.write_bytes(b"mp3data")
+    audio_out = tmp_path / "render_audio"
+    audio_out.mkdir(parents=True, exist_ok=True)
+
+    monkeypatch.setattr(mu, "_normalize_music_ffmpeg", lambda src, dst, **kw: dst.write_bytes(b"wav") > 0)
+    res = mu.fetch_commercial_music_bed(
+        run_id="2026-12-14",
+        sub_niche="fintech_and_cards",
+        hook_style="shock_metric",
+        jamendo_client_id="",
+        audio_out_dir=audio_out,
+        assets_music_dir=local_dir,
+    )
+    assert res == ("render_audio/music_bed.wav", "local-vault:custom_banger.mp3", "")
+
+    # Holiday filter removes seasonal clutter even if CC-BY licensed
+    picked = mu._pick_safe_track(
+        [
+            {
+                "id": "1",
+                "name": "Natale Wienacht Christmas",
+                "license_ccurl": "http://creativecommons.org/licenses/by/3.0/",
+                "audio": "https://cdn.example.com/xmas.mp3",
+            },
+            {
+                "id": "2",
+                "name": "Dark Pulse Beat",
+                "license_ccurl": "http://creativecommons.org/licenses/by/3.0/",
+                "audio": "https://cdn.example.com/pulse.mp3",
+            },
+        ],
+        "seed-1",
+    )
+    assert picked is not None and picked["id"] == "2"
+
+
+def test_gemini_exhausted_failover_to_nvidia_nim(monkeypatch) -> None:
+    from types import SimpleNamespace
+    from google.genai.errors import ServerError
+    import pipeline.script_generator as sg
+
+    class Always503Models:
+        def generate_content(self, *, model, contents, config):
+            raise ServerError(503, {"error": {"code": 503, "message": "overloaded"}}, None)
+
+    class FakeResp:
+        status_code = 200
+
+        def json(self):
+            return {"choices": [{"message": {"content": '{"selected_index": 1, "reason": "NIM saved run"}'}}]}
+
+    class FakeHttp:
+        def __init__(self, *a, **kw):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def post(self, url, *, headers, json):
+            return FakeResp()
+
+    monkeypatch.setattr(sg.httpx, "Client", FakeHttp)
+    tk = sg._NVIDIA_KEYS_CTX.set(["nk-test-1"])
+    try:
+        sel = sg._generate_structured(
+            SimpleNamespace(models=Always503Models()),
+            "gemini-3.6-flash",
+            "Pick topic",
+            sg.TopicSelection,
+            0.1,
+            backup_clients=[],
+        )
+    finally:
+        sg._NVIDIA_KEYS_CTX.reset(tk)
+
+    assert sel.selected_index == 1
+    assert "NIM" in sel.reason
+
+
+def test_pick_broll_thumbnail_index_and_vision_selector(tmp_path, monkeypatch) -> None:
+    from io import BytesIO
+    from types import SimpleNamespace
+    from PIL import Image
+    from pipeline import media_fetcher as mf
+    from pipeline.models import RemotionProps, RenderedSceneProps
+    import pipeline.script_generator as sg
+
+    def make_jpg(rgb: tuple[int, int, int]) -> bytes:
+        buf = BytesIO()
+        Image.new("RGB", (64, 64), rgb).save(buf, format="JPEG")
+        return buf.getvalue()
+
+    img0, img1 = make_jpg((50, 50, 50)), make_jpg((90, 90, 90))
+
+    class VisionModels:
+        def generate_content(self, *, model, contents, config):
+            assert len(contents) == 3  # prompt + 2 image parts
+            return SimpleNamespace(parsed=sg.VisionBrollChoice(best_index=1, reason="Shows delivery box"))
+
+    picked = sg.pick_broll_thumbnail_index(
+        [img0, img1],
+        "amazon doorstep delivery",
+        "Your $139 Prime fee",
+        client=SimpleNamespace(models=VisionModels()),
+    )
+    assert picked == 1
+
+    # Heuristic fallback safety when Vision callback raises during populate_scene_broll
+    props = RemotionProps(
+        runId="vision-fallback",
+        fps=30,
+        width=1080,
+        height=1920,
+        totalDurationInFrames=60,
+        accentColor="#38BDF8",
+        seriesBadge="AMERICAN MARKUP",
+        musicFile="sfx/ambient_bed.wav",
+        scenes=[
+            RenderedSceneProps(
+                scene_type="hook_split",
+                durationInFrames=60,
+                startFrame=0,
+                audioFile="a0.wav",
+                sfx="hook_hit",
+                captions=[],
+                data={"broll_query": "amazon box doorstep", "headline": "PRIME TRAP"},
+            )
+        ],
+    )
+    monkeypatch.setattr(mf, "_fetch_pexels_video", lambda *a, **kw: a[4].write_bytes(b"mp4") or True)
+    out = mf.populate_scene_broll(
+        props=props,
+        broll_dir=tmp_path / "broll",
+        pexels_api_key="px-1",
+        topic_title="Amazon Prime",
+        vision_selector=lambda *a: (_ for _ in ()).throw(RuntimeError("vision offline")),
+    )
+    assert out.scenes[0].mediaFile == "broll/scene_0.mp4"
+
+
+def test_pick_preferred_hook_variant_and_db_sql() -> None:
+    from pathlib import Path
+    import pipeline.script_generator as sg
+
+    weights = {
+        "hook_style": {"shock_metric": 1.3},
+        "hook_variant": {"receipt_zoom": 2.0, "price_shock": 0.2, "split_stack": 0.2, "spotlight_stat": 0.2},
+        "sub_niche": {"consumer_economics": 1.4},
+    }
+    picks = {sg.pick_preferred_hook_variant(weights, f"2026-12-{10 + i}") for i in range(12)}
+    assert "receipt_zoom" in picks
+
+    sql_text = (Path(__file__).resolve().parent.parent / "sql" / "001_init.sql").read_text(encoding="utf-8")
+    assert "hook_variant" in sql_text
+    db_text = (Path(__file__).resolve().parent.parent / "pipeline" / "db.py").read_text(encoding="utf-8")
+    assert "variant_stats" in db_text and "hook_variant" in db_text
 
 
 
