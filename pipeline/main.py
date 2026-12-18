@@ -30,8 +30,10 @@ from .telegram_notifier import send_community_pack, send_short_preview, send_wee
 from .thumbnail import generate_thumbnail
 from .tts_kokoro import select_voice, synthesize_short_audio
 from .youtube_client import (
+    analyze_retention_against_scenes,
     build_credentials,
     fetch_video_analytics,
+    fetch_video_retention_curve,
     get_scheduled_publish_dates,
     get_video_privacy_status,
     post_top_comment,
@@ -500,9 +502,11 @@ def run_weekly_maintenance() -> int:
     db.ensure_schema(settings.root_dir / "sql" / "001_init.sql")
 
     videos = db.get_uploaded_videos_for_analytics(days=30)
-    yt_to_uuid = {v["youtube_video_id"]: v["id"] for v in videos if v.get("youtube_video_id")}
+    yt_to_row = {v["youtube_video_id"]: v for v in videos if v.get("youtube_video_id")}
+    yt_to_uuid = {yt_id: row["id"] for yt_id, row in yt_to_row.items()}
     videos_synced = 0
     weights_updated = 0
+    retention_notes: list[str] = []
     if yt_to_uuid and settings.youtube_refresh_token:
         creds = build_credentials(
             settings.youtube_client_id,
@@ -518,6 +522,31 @@ def run_weekly_maintenance() -> int:
                 snapshot_date=today,
                 metrics=metrics,
             )
+        ranked_by_views = sorted(
+            metrics_map.items(),
+            key=lambda kv: int(kv[1].get("views", 0)),
+            reverse=True,
+        )
+        for yt_id, metrics in ranked_by_views[:5]:
+            if int(metrics.get("views", 0)) < 25:
+                continue
+            row = yt_to_row[yt_id]
+            try:
+                curve = fetch_video_retention_curve(creds=creds, youtube_video_id=yt_id, days_back=30)
+                report = analyze_retention_against_scenes(
+                    curve,
+                    scene_props=row.get("scene_props_json"),
+                    duration_seconds=row.get("duration_seconds"),
+                )
+                if report.get("diagnosis") != "insufficient_data":
+                    note = (
+                        f"{str(row.get('title', yt_id))[:38]} ({int(metrics.get('views', 0))}v): "
+                        f"{report['recommendation']}"
+                    )
+                    retention_notes.append(note)
+                    print(f"[retention] {note}")
+            except Exception as exc:
+                print(f"[retention] Skipped curve for {yt_id} ({type(exc).__name__})")
         updated = db.recompute_prompt_weights()
         weights_updated = len(updated)
         print(f"[analytics] Updated {weights_updated} prompt weight rows.")
@@ -536,6 +565,7 @@ def run_weekly_maintenance() -> int:
         weights_updated=weights_updated,
         pruned_topics=pruned,
         backup_filename=backup_path.name,
+        retention_notes=retention_notes,
     )
     return 0
 

@@ -315,7 +315,7 @@ def fetch_video_analytics(
                 dimensions="video",
                 filters=f"video=={','.join(batch)}",
             )
-            .execute()
+            .execute(num_retries=3)
         )
         headers = [col["name"] for col in resp.get("columnHeaders", [])]
         for row in resp.get("rows", []):
@@ -324,3 +324,175 @@ def fetch_video_analytics(
             if vid:
                 results[vid] = row_dict
     return results
+
+
+def fetch_video_retention_curve(
+    *,
+    creds: Credentials,
+    youtube_video_id: str,
+    days_back: int = 30,
+) -> list[dict[str, float]]:
+    """Fetch 100-bin audienceWatchRatio curve for one video via YouTube Analytics API v2."""
+    if not youtube_video_id:
+        return []
+    analytics = build("youtubeAnalytics", "v2", credentials=creds, cache_discovery=False)
+    end_date = date.today().isoformat()
+    start_date = (date.today() - timedelta(days=days_back)).isoformat()
+    resp = (
+        analytics.reports()
+        .query(
+            ids="channel==MINE",
+            startDate=start_date,
+            endDate=end_date,
+            dimensions="elapsedVideoTimeRatio",
+            metrics="audienceWatchRatio,relativeRetentionPerformance",
+            filters=f"video=={youtube_video_id}",
+        )
+        .execute(num_retries=3)
+    )
+    curve: list[dict[str, float]] = []
+    for row in resp.get("rows", []):
+        if len(row) < 2:
+            continue
+        perf = float(row[2]) if len(row) > 2 and row[2] is not None else 0.0
+        curve.append(
+            {
+                "ratio": float(row[0]),
+                "watch_ratio": float(row[1]),
+                "relative_perf": perf,
+            }
+        )
+    curve.sort(key=lambda item: item["ratio"])
+    return curve
+
+
+def _locate_scene_at_time(scene_props: dict[str, Any] | None, sec: float) -> dict[str, Any] | None:
+    if not isinstance(scene_props, dict):
+        return None
+    scenes = scene_props.get("scenes")
+    if not isinstance(scenes, list) or not scenes:
+        return None
+    fps = float(scene_props.get("fps") or 30.0)
+    for idx, sc in enumerate(scenes):
+        if not isinstance(sc, dict):
+            continue
+        start_s = float(sc.get("startFrame") or 0) / fps
+        dur_s = float(sc.get("durationInFrames") or 0) / fps
+        if start_s <= sec < start_s + dur_s or idx == len(scenes) - 1:
+            local_ms = max(0.0, (sec - start_s) * 1000.0)
+            captions = sc.get("captions") or []
+            excerpt_words = [
+                str(c.get("text", "")).strip()
+                for c in captions
+                if isinstance(c, dict)
+                and float(c.get("startMs") or 0) <= local_ms + 1600
+                and float(c.get("endMs") or 0) >= local_ms - 1600
+            ]
+            excerpt = " ".join(w for w in excerpt_words if w).strip()
+            if not excerpt and isinstance(sc.get("data"), dict):
+                excerpt = str(
+                    sc["data"].get("headline")
+                    or sc["data"].get("payoff_headline")
+                    or sc["data"].get("chart_title")
+                    or ""
+                ).strip()
+            return {
+                "scene_index": idx,
+                "scene_type": str(sc.get("scene_type") or ""),
+                "excerpt": excerpt[:90],
+            }
+    return None
+
+
+def analyze_retention_against_scenes(
+    curve: list[dict[str, float]],
+    *,
+    scene_props: dict[str, Any] | None = None,
+    duration_seconds: float | None = None,
+) -> dict[str, Any]:
+    """Identify opening hook leak, steepest scene-mapped drop cliffs, and middle bleed rate."""
+    if len(curve) < 5:
+        return {
+            "points": len(curve),
+            "diagnosis": "insufficient_data",
+            "hook_leak_pct": 0.0,
+            "start_pct": 0.0,
+            "end_pct": 0.0,
+            "slide_per_pct": 0.0,
+            "cliffs": [],
+            "recommendation": "Wait for >=5 curve bins (~25+ feed views) before diagnosing pacing.",
+        }
+
+    fps = float((scene_props or {}).get("fps") or 30.0)
+    dur_s = float(duration_seconds or 0.0)
+    if dur_s <= 0 and isinstance(scene_props, dict) and scene_props.get("totalDurationInFrames"):
+        dur_s = float(scene_props["totalDurationInFrames"]) / fps
+
+    ratios = [float(p["ratio"]) for p in curve]
+    pcts = [float(p["watch_ratio"]) * 100.0 for p in curve]
+    start_pct = pcts[0]
+    end_pct = pcts[-1]
+
+    if dur_s > 0:
+        hook_sec = min(3.5, dur_s * 0.20) if dur_s <= 60.0 else min(30.0, dur_s * 0.18)
+        hook_ratio_cutoff = hook_sec / dur_s
+    else:
+        hook_ratio_cutoff = 0.12
+
+    hook_vals = [y for r, y in zip(ratios, pcts) if r <= hook_ratio_cutoff] or [start_pct]
+    hook_leak_pct = max(0.0, round(start_pct - min(hook_vals), 1))
+
+    drops: list[tuple[float, float, float, float]] = []
+    for i in range(1, len(curve)):
+        lost = pcts[i - 1] - pcts[i]
+        span_pct = max(0.5, (ratios[i] - ratios[i - 1]) * 100.0)
+        drops.append((lost / span_pct, ratios[i - 1], ratios[i], lost))
+
+    drops.sort(key=lambda item: item[3], reverse=True)
+    cliffs: list[dict[str, Any]] = []
+    for _, r_from, r_to, lost in drops[:3]:
+        if lost <= 0.8:
+            continue
+        at_sec = round(r_from * dur_s, 1) if dur_s > 0 else None
+        scene_hit = _locate_scene_at_time(scene_props, at_sec) if at_sec is not None else None
+        cliffs.append(
+            {
+                "from_pct": round(r_from * 100.0, 1),
+                "to_pct": round(r_to * 100.0, 1),
+                "lost_pct": round(lost, 1),
+                "at_seconds": at_sec,
+                "scene_index": scene_hit["scene_index"] if scene_hit else None,
+                "scene_type": scene_hit["scene_type"] if scene_hit else "",
+                "excerpt": scene_hit["excerpt"] if scene_hit else "",
+            }
+        )
+
+    mid_rates = [rate for rate, r_from, _, _ in drops if r_from > hook_ratio_cutoff]
+    slide_per_pct = round(sum(mid_rates) / len(mid_rates), 2) if mid_rates else 0.0
+
+    if end_pct >= 65.0 or (start_pct >= 105.0 and end_pct >= 45.0 and hook_leak_pct < 20.0):
+        diagnosis = "strong_loop"
+        recommendation = f"Strong replay loop (starts {start_pct:.0f}%, holds {end_pct:.0f}%); keep hook & loop framing."
+    elif hook_leak_pct >= 28.0:
+        diagnosis = "hook_leak"
+        recommendation = f"Fix Scene 0 hook: {hook_leak_pct:.1f}% dropped in the opening window."
+    elif cliffs and cliffs[0]["lost_pct"] >= 3.5:
+        c0 = cliffs[0]
+        diagnosis = "mid_cliff"
+        where = f"{c0['at_seconds']}s" if c0["at_seconds"] is not None else f"{c0['from_pct']}%"
+        sc_tag = f" Scene {c0['scene_index']} ({c0['scene_type']})" if c0["scene_index"] is not None else ""
+        recommendation = f"Tighten{sc_tag} cliff at {where} (-{c0['lost_pct']:.1f}% drop)."
+    else:
+        diagnosis = "flat_slide"
+        recommendation = f"Steady mid bleed ({slide_per_pct:.2f}%/bin); tighten middle narration cadence."
+
+    return {
+        "points": len(curve),
+        "start_pct": round(start_pct, 1),
+        "end_pct": round(end_pct, 1),
+        "hook_leak_pct": hook_leak_pct,
+        "slide_per_pct": slide_per_pct,
+        "cliffs": cliffs,
+        "diagnosis": diagnosis,
+        "recommendation": recommendation,
+    }

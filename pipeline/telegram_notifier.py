@@ -407,17 +407,23 @@ def send_weekly_summary(
     weights_updated: int,
     pruned_topics: int,
     backup_filename: str,
+    retention_notes: list[str] | None = None,
 ) -> None:
     """Send weekly analytics sync & Neon maintenance digest to Telegram."""
     if not bot_token or not chat_id:
         return
     base_url = f"https://api.telegram.org/bot{bot_token}"
+    notes_block = ""
+    if retention_notes:
+        escaped_notes = "\n".join(f"  - {_escape_html(n)}" for n in retention_notes[:5])
+        notes_block = f"\n\n<b>Per-Scene Retention Diagnostics</b>\n{escaped_notes}"
     text = (
         "<b>American Markup Weekly Maintenance</b>\n"
         f"- YouTube videos synced: <code>{videos_synced}</code>\n"
         f"- Prompt weights updated: <code>{weights_updated}</code>\n"
         f"- Stale rejected topics pruned: <code>{pruned_topics}</code>\n"
         f"- Backup exported: <code>{_escape_html(backup_filename)}</code>"
+        f"{notes_block}"
     )
     with httpx.Client(timeout=30.0) as client:
         resp = client.post(

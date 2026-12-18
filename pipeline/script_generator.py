@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from .discovery import enrich_topic_context, format_topic_brief, is_similar_to_recent, score_us_money_appeal
 from .models import CriticVerdict, LongFormBlueprint, ShortBlueprint, TopicCandidate, _clean_youtube_title
+from .packaging_linter import lint_packaging_pair, score_candidate_bundle, score_spoken_hook
 
 CHANNEL_SUBSCRIBE_URL = "https://www.youtube.com/@americanmarkup?sub_confirmation=1"
 NEWSROOM_SITE_URL = "https://american-markup-site.pages.dev"
@@ -661,11 +662,12 @@ REQUIREMENTS FOR EACH OF THE 3 CANDIDATES:
    - "receipt_zoom" (itemized hidden fee vs base price)
    - "split_stack" (what you assume vs real cost)
    - "spotlight_stat" (one shocking % or $ figure over vivid real-world B-roll)
-2. High-CTR Co-designed Title + Thumbnail:
-   - `title` ({title_bounds}, NO quotes, NO #hashtags): front-load the brand/entity + dollar shock or curiosity paradox inside the FIRST 42 characters so mobile feeds don't cut off the punchline.
+2. High-CTR Co-designed Title + Thumbnail (linted as ONE click surface):
+   - `title` ({title_bounds}, NO quotes, NO #hashtags): front-load the named company/consumer item + concrete dollar/percent figure inside the FIRST 40 characters so mobile feeds never crop the subject. Include at least one specific figure or named consequence — NEVER swap concrete numbers for vague hype adjectives ("Biggest", "Massive", "Secret", "Insane") and use at most 1 ALL-CAPS word.
    - Use sharp open curiosity gaps (e.g., *"Why Paying Cash Still Costs You 2%"*, *"The $12,000 Feature Tesla Can't Count Yet"*, *"Why Microsoft Charges $5,900 For One Laptop"*). NEVER output flat press-ticker statements like *"Company X Launches Y at $Z"*.
-   - `thumbnail_stat` (<=8 chars like "$14T", "72%", "$0.00") and `thumbnail_hook` (2-4 uppercase words <=24 chars creating visual mystery WITHOUT repeating `title`).
+   - `thumbnail_stat` (<=8 chars like "$14T", "72%", "$0.00") and `thumbnail_hook` (2-3 crisp uppercase words <=20 chars creating contrast WITHOUT repeating ANY content word from `title`).
 {opener_rule}
+   - NEVER close the curiosity loop inside Scene 0 using explanatory words like "because", "so that", or "which means".
 4. `kicker` <= 24 chars, `headline` <= 34 chars (2-4 punchy billboard words like "THE $38 GHOST FEE" or "CASH PAYS MORE" — must NOT echo `narration`!), `left_label`/`right_label` <= 20 chars, `left_value`/`right_value` <= 14 chars MUST contain concrete numeric/dollar/percent contrast (e.g. "$100" vs "$138" — NEVER vague words).
 5. `broll_query` <= 50 chars: tangible real-world action/object (e.g. "barista pouring iced coffee", "grocery checkout belt"), NEVER "phone", "app", "screen", or "analytics"."""
     try:
@@ -690,15 +692,23 @@ REQUIREMENTS FOR EACH OF THE 3 CANDIDATES:
     ]
     if numeric_valid:
         valid = numeric_valid
-    if len(valid) == 1:
-        return valid[0]
+    scored_bundles = [(c, score_candidate_bundle(c, mode=mode)) for c in valid]
+    best_det_cand, best_det_meta = max(scored_bundles, key=lambda item: item[1]["total"])
+    if len(scored_bundles) == 1:
+        return best_det_cand
 
-    listing = "\n".join(
-        f"[{i}] ({c.hook_style} / {c.hook_variant}) Title: {c.title} | Thumb: [{c.thumbnail_stat or ''}] {c.thumbnail_hook or ''} | "
-        f"Frame0 Headline: \"{c.headline}\" | Visual: {c.left_label}={c.left_value} vs {c.right_label}={c.right_value} | "
-        f"Spoken ({len(c.narration.split())}w): \"{c.narration}\" | B-roll: {c.broll_query}"
-        for i, c in enumerate(valid)
-    )
+    listing_lines: list[str] = []
+    for i, (c, sc) in enumerate(scored_bundles):
+        pkg = sc["packaging"]
+        hk = sc["hook"]
+        lint_note = "; ".join(pkg["issues"][:2]) if pkg["issues"] else "clean"
+        listing_lines.append(
+            f"[{i}] ({c.hook_style} / {c.hook_variant} | DetTotal={sc['total']}/100, Pack={pkg['score']}, Hook={hk['verdict']} [{hk['formula']}], Lint={lint_note}) "
+            f"Title: {c.title} | Thumb: [{c.thumbnail_stat or ''}] {c.thumbnail_hook or ''} | "
+            f"Frame0 Headline: \"{c.headline}\" | Visual: {c.left_label}={c.left_value} vs {c.right_label}={c.right_value} | "
+            f"Spoken ({len(c.narration.split())}w): \"{c.narration}\" | B-roll: {c.broll_query}"
+        )
+    listing = "\n".join(listing_lines)
     judge_goal = (
         "highest Browse CTR and 30-second cold-open hold"
         if is_longform
@@ -706,8 +716,8 @@ REQUIREMENTS FOR EACH OF THE 3 CANDIDATES:
     )
     judge_prompt = (
         f"Score these {format_label} packaging & opening hook bundles for everyday US viewers.\n"
-        f"Pick the `winner_index` (0-based) most likely to earn {judge_goal}, where Title front-loads a strong curiosity paradox (preferring 'Why/How/The Hidden...' over flat press-release statements), "
-        f"Frame0 Headline complements Spoken narration WITHOUT repeating its wording (Show X, Say Y), and Spoken is concise (5-9 words for Shorts) opening an unanswered tension gap while staying strictly factual to the source.\n"
+        f"Pick the `winner_index` (0-based) most likely to earn {judge_goal}, where Title puts a named subject + concrete figure in the first 40 chars (preferring 'Why/How/The Hidden...' over vague adjectives or press tickers), "
+        f"Thumb complements Title WITHOUT repeating its words, Frame0 Headline complements Spoken narration WITHOUT repeating its wording (Show X, Say Y), and Spoken is concise (5-9 words for Shorts) opening an unanswered tension gap (no premature 'because') while staying strictly factual to the source.\n"
         f"Source: {topic.title} — {topic.summary}\n\nCandidates:\n{listing}\n\n"
         "Return strict JSON with keys: winner_index (int), retention_prediction (1-10), reason (str)."
     )
@@ -732,12 +742,21 @@ REQUIREMENTS FOR EACH OF THE 3 CANDIDATES:
                 backup_clients=backup_clients,
             )
         except Exception:
-            return valid[0]
+            print(
+                f"[hook-shootout] Judge unavailable; picked highest deterministic score "
+                f"(total={best_det_meta['total']}/100): {best_det_cand.title}"
+            )
+            return best_det_cand
 
     win_idx = judgment.winner_index if 0 <= judgment.winner_index < len(valid) else 0
     chosen = valid[win_idx]
+    chosen_meta = scored_bundles[win_idx][1]
     judge_src = "NVIDIA-NIM" if nvidia_keys else "Gemini"
-    print(f"[hook-shootout] {judge_src} picked hook #{win_idx} ({chosen.hook_style}, pred={judgment.retention_prediction}/10): {chosen.title}")
+    print(
+        f"[hook-shootout] {judge_src} picked hook #{win_idx} ({chosen.hook_style}, "
+        f"pred={judgment.retention_prediction}/10, pack={chosen_meta['packaging']['score']}/100, "
+        f"hook={chosen_meta['hook']['verdict']}/100): {chosen.title}"
+    )
     return chosen
 
 
@@ -1102,15 +1121,29 @@ def review_blueprint(
             reasons=det_issues,
         )
 
+    pkg_lint = lint_packaging_pair(
+        blueprint.title,
+        thumbnail_hook=getattr(blueprint, "thumbnail_hook", None),
+        thumbnail_stat=getattr(blueprint, "thumbnail_stat", None),
+        mode="short",
+    )
+    hook_lint = score_spoken_hook(blueprint.scenes[0].narration, mode="short")
+    lint_summary = (
+        f"PackagingScore={pkg_lint['score']}/100 (issues={pkg_lint['issues'] or ['none']}) | "
+        f"HookScore={hook_lint['verdict']}/100 (formula={hook_lint['formula']}, weakest={hook_lint['weakest']})"
+    )
+
     prompt = (
         "Audit this YouTube Short draft for YPP 'Inauthentic Content' risk, factual accuracy, "
         "US viewer retention, and policy compliance.\n\n"
         f"Source Brief:\n{format_topic_brief(topic)}\n\n"
+        f"Packaging & Hook Linter:\n{lint_summary}\n\n"
         f"Draft JSON:\n{json.dumps(blueprint.model_dump(), indent=2)}\n\n"
         "Score factual_score and retention_score from 1 to 10.\n"
         "Reject (`approved=false`) if:\n"
         "- It invents unsupported numbers/claims contradicting the source, OR spoken narration numbers mismatch on-screen scene numbers.\n"
-        "- Scene 0 sounds like a slow Wikipedia definition, calm corporate statement ('Company X removes friction'), uses abstract non-numeric `hook_split` card labels (e.g. 'Hesitation' vs 'Habit') without real dollar/percent numbers, requests phone/analytics screen B-roll, or paraphrases `title` verbatim. (Showing stark dollar/number contrast on Scene 0 `hook_split` cards IS desired to open curiosity; only reject if Scene 0-1 narration prematurely explains the full hidden mechanism before middle scenes unfold.)\n"
+        "- Title repeats `thumbnail_hook` words, buries the subject past mobile 40-char cutoff, or uses vague hype without concrete figures.\n"
+        "- Scene 0 sounds like a slow Wikipedia definition, calm corporate statement ('Company X removes friction'), closes its curiosity gap prematurely ('because' / 'which means'), uses abstract non-numeric `hook_split` card labels (e.g. 'Hesitation' vs 'Habit') without real dollar/percent numbers, requests phone/analytics screen B-roll, or paraphrases `title` verbatim. (Showing stark dollar/number contrast on Scene 0 `hook_split` cards IS desired to open curiosity; only reject if Scene 0-1 narration prematurely explains the full hidden mechanism before middle scenes unfold.)\n"
         "- The script reads as a flat linear list with no earned assumption-vs-twist contrast (`A -> B`) or uses leaky transition filler ('Moving on to', 'Another factor is').\n"
         "- Visual cards parrot the full spoken narration sentence, OR `quote_highlight` uses generic unverified attributions like 'Financial Analysts'.\n"
         "- Narration uses stiff academic AI clichés instead of crisp spoken American English.\n"

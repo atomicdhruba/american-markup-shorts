@@ -3397,6 +3397,158 @@ def test_pick_preferred_hook_variant_and_db_sql() -> None:
     assert "variant_stats" in db_text and "hook_variant" in db_text
 
 
+def test_packaging_linter_hook_scorer_and_shootout_ranking() -> None:
+    from types import SimpleNamespace
+    import pipeline.script_generator as sg
+    from pipeline.packaging_linter import lint_packaging_pair, score_spoken_hook
+
+    dup = lint_packaging_pair(
+        "Apple Plans Its Biggest Product Drop Ever",
+        thumbnail_hook="APPLE BIGGEST DROP",
+        thumbnail_stat="BIGGEST",
+        mode="short",
+    )
+    assert any("duplicate:" in issue for issue in dup["issues"])
+    assert any("vague:" in issue for issue in dup["issues"])
+
+    clean = lint_packaging_pair(
+        "Why Boeing Spent $20B Fixing a $1 Shortcut",
+        thumbnail_hook="ONE DOLLAR PART",
+        thumbnail_stat="$20B",
+        mode="short",
+    )
+    assert clean["score"] > dup["score"]
+    assert clean["issues"] == []
+
+    weak_hook = score_spoken_hook(
+        "Basically this is why Apple makes a massive profit because hardware scales.",
+        mode="short",
+    )
+    strong_hook = score_spoken_hook(
+        "You're paying $38 extra because stores hide this 3% receipt fee?",
+        mode="short",
+    )
+    closed_hook = score_spoken_hook(
+        "You pay $38 extra because banks charge 3% fees.",
+        mode="short",
+    )
+    assert strong_hook["verdict"] > weak_hook["verdict"]
+    assert closed_hook["self_closing"] is True
+
+    weak_cand = sg.HookCandidatePayload(
+        hook_style="costly_mistake",
+        title="Apple Announces Biggest Product Update Today",
+        thumbnail_stat="HUGE",
+        thumbnail_hook="APPLE BIGGEST UPDATE",
+        kicker="NEWS",
+        headline="Major Launch Coming Soon",
+        left_label="Old",
+        left_value="$100",
+        right_label="New",
+        right_value="$200",
+        narration="You're seeing this massive company shift everything for buyers.",
+    )
+    strong_cand = sg.HookCandidatePayload(
+        hook_style="shock_metric",
+        title="Why Boeing Spent $20B Fixing a $1 Shortcut",
+        thumbnail_stat="$20B",
+        thumbnail_hook="COSTLY BOLT",
+        kicker="FACTORY MATH",
+        headline="ONE TINY PART COST BILLIONS",
+        left_label="Part Cost",
+        left_value="$1",
+        right_label="Final Loss",
+        right_value="$20B",
+        narration="You fly on parts priced at $1 costing billions.",
+    )
+
+    class FailingJudgeModels:
+        def generate_content(self, *, model, contents, config):
+            if config["response_schema"] is sg.HookShootoutPayload:
+                return SimpleNamespace(parsed=sg.HookShootoutPayload(candidates=[weak_cand, strong_cand]))
+            raise RuntimeError("judge offline")
+
+    winner = sg._generate_winning_hook(
+        client=SimpleNamespace(models=FailingJudgeModels()),
+        backup_clients=[],
+        gemini_model="gemini-3.6-flash",
+        nvidia_keys=[],
+        nvidia_model="minimaxai/minimax-m3.1-flash",
+        topic=TopicCandidate(
+            slug="boeing-part",
+            title="Boeing Quality Costs",
+            source_name="SEC",
+            source_url="https://example.com/boeing",
+            summary="Boeing spent $20B fixing manufacturing delays over a $1 fastener issue.",
+        ),
+        mode="short",
+    )
+    assert winner is not None
+    assert winner.title == strong_cand.title
+
+
+def test_retention_analyzer_maps_cliffs_and_outlier_ranker() -> None:
+    from pipeline.packaging_linter import rank_media_outliers
+    from pipeline.youtube_client import analyze_retention_against_scenes
+
+    curve = [{"ratio": i / 20.0, "watch_ratio": 1.0 - (i * 0.015), "relative_perf": 0.6} for i in range(1, 21)]
+    # Inject a steep 8% cliff right inside Scene 1 (around 4.5s of a 20s video -> ratio 0.225 -> index 4..5)
+    for item in curve[4:]:
+        item["watch_ratio"] = max(0.2, item["watch_ratio"] - 0.08)
+
+    scene_props = {
+        "fps": 30,
+        "totalDurationInFrames": 600,
+        "scenes": [
+            {
+                "scene_type": "hook_split",
+                "startFrame": 0,
+                "durationInFrames": 90,
+                "captions": [{"text": "Cash buys more?", "startMs": 0, "endMs": 2200}],
+                "data": {"headline": "CASH TAX"},
+            },
+            {
+                "scene_type": "bar_chart",
+                "startFrame": 90,
+                "durationInFrames": 180,
+                "captions": [{"text": "Merchant fee", "startMs": 900, "endMs": 1900}],
+                "data": {"chart_title": "FEE SPLIT"},
+            },
+            {
+                "scene_type": "loop_closer",
+                "startFrame": 270,
+                "durationInFrames": 330,
+                "captions": [{"text": "Next receipt", "startMs": 500, "endMs": 2500}],
+                "data": {"payoff_headline": "Cash Pays"},
+            },
+        ],
+    }
+    report = analyze_retention_against_scenes(curve, scene_props=scene_props, duration_seconds=20.0)
+    assert report["diagnosis"] == "mid_cliff"
+    assert report["cliffs"]
+    assert report["cliffs"][0]["scene_index"] == 1
+    assert report["cliffs"][0]["scene_type"] == "bar_chart"
+    assert "Merchant fee" in report["cliffs"][0]["excerpt"]
+
+    outliers = rank_media_outliers(
+        [
+            {"channel": "BigFin", "title": "Normal video A", "views": 10000},
+            {"channel": "BigFin", "title": "Normal video B", "views": 12000},
+            {"channel": "BigFin", "title": "Normal video C", "views": 11000},
+            {"channel": "BigFin", "title": "Normal video D", "views": 13000},
+            {"channel": "BigFin", "title": "Why Boeing Lost $20B On One Bolt", "views": 95000},
+            {"channel": "TinyChan", "title": "Only two videos", "views": 50000},
+            {"channel": "TinyChan", "title": "Not enough", "views": 1000},
+        ],
+        min_multiple=2.0,
+    )
+    assert len(outliers["outliers"]) == 1
+    assert outliers["outliers"][0]["title"].startswith("Why Boeing Lost")
+    assert outliers["outliers"][0]["multiple"] > 7.0
+    assert outliers["skipped_thin_channels"] == [{"channel": "TinyChan", "count": 2}]
+
+
+
 
 
 
