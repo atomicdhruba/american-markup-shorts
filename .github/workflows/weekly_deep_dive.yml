@@ -7,13 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Render 16:9 Deep Dive and send to Telegram without uploading to YouTube (true = Telegram-only)"
+        description: "Render 16:9 Deep Dive and send to Telegram without uploading to YouTube (false = Auto-upload to YouTube)"
         required: false
-        default: "true"
+        default: "false"
         type: choice
         options:
-          - "true"
           - "false"
+          - "true"
       run_id:
         description: "Optional custom run_id (defaults to deep-YYYY-MM-DD)"
         required: false
@@ -61,15 +61,17 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
-          DRY_RUN="${{ vars.WEEKLY_DEEP_DIVE_DRY_RUN || 'true' }}"
-          SKIP_RENDERED="true"
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            if [ -n "${{ github.event.inputs.dry_run }}" ]; then
-              DRY_RUN="${{ github.event.inputs.dry_run }}"
-            fi
-            if [ "${{ github.event.inputs.force }}" = "true" ]; then
-              SKIP_RENDERED="false"
-            fi
+          DRY_RUN="${{ vars.WEEKLY_DEEP_DIVE_DRY_RUN || 'false' }}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ github.event.inputs.dry_run }}" ]; then
+            DRY_RUN="${{ github.event.inputs.dry_run }}"
+          fi
+          if [ "$DRY_RUN" = "true" ]; then
+            SKIP_RENDERED="true"
+          else
+            SKIP_RENDERED="false"
+          fi
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ github.event.inputs.force }}" = "true" ]; then
+            SKIP_RENDERED="false"
           fi
           echo "dry_run=$DRY_RUN" >> "$GITHUB_OUTPUT"
           echo "skip_if_rendered=$SKIP_RENDERED" >> "$GITHUB_OUTPUT"
