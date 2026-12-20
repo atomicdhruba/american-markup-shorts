@@ -642,6 +642,7 @@ def test_dry_run_pipeline_e2e_mocked(tmp_path, monkeypatch) -> None:
         return kw["output_mp4"]
 
     monkeypatch.setattr(pm, "render_short_mp4", fake_render)
+    monkeypatch.setattr(pm, "verify_rendered_mp4", lambda *a, **kw: {"ok": True, "errors": [], "warnings": [], "metrics": {}})
     monkeypatch.setattr(pm, "send_short_preview", lambda **kw: sent_previews.append(kw))
     monkeypatch.setattr(sys, "argv", ["pipeline.main", "--dry-run", "--run-id=test-e2e-01"])
 
@@ -757,6 +758,7 @@ def test_daily_quota_guard_blocks_upload_over_limit(tmp_path, monkeypatch) -> No
     monkeypatch.setattr(pm, "prepare_remotion_public", lambda **kw: tmp_path / "props.json")
     monkeypatch.setattr(pm, "populate_scene_broll", lambda **kw: kw["props"])
     monkeypatch.setattr(pm, "render_short_mp4", lambda **kw: kw["output_mp4"])
+    monkeypatch.setattr(pm, "verify_rendered_mp4", lambda *a, **kw: {"ok": True, "errors": [], "warnings": [], "metrics": {}})
 
     with pytest.raises(RuntimeError, match="Daily YouTube quota guard triggered"):
         pm.run_daily(pm.parse_args(["--run-id=test-quota-01"]))
@@ -3546,6 +3548,359 @@ def test_retention_analyzer_maps_cliffs_and_outlier_ranker() -> None:
     assert outliers["outliers"][0]["title"].startswith("Why Boeing Lost")
     assert outliers["outliers"][0]["multiple"] > 7.0
     assert outliers["skipped_thin_channels"] == [{"channel": "TinyChan", "count": 2}]
+
+
+def test_music_energy_window_finder_skips_quiet_intro() -> None:
+    from pipeline.music_fetcher import score_energy_window_offset
+
+    # 10s quiet ambient intro (-42 dB), then energetic beat (-12 dB) for 38s, then quiet tail (-35 dB)
+    profile = [-42.0] * 10 + [-12.0] * 38 + [-35.0] * 10
+    offset = score_energy_window_offset(profile, window_seconds=36)
+    assert 10.0 <= offset <= 12.0
+
+    # Short track shorter than window stays at 0.0
+    assert score_energy_window_offset([-20.0] * 20, window_seconds=36) == 0.0
+
+
+def test_verify_rendered_mp4_catches_bad_and_passes_valid_ffmpeg_clip(tmp_path) -> None:
+    import shutil
+    import subprocess
+    from pipeline.renderer import verify_rendered_mp4
+
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        pytest.skip("ffmpeg not available")
+
+    good_mp4 = tmp_path / "good.mp4"
+    subprocess.run(
+        [
+            ffmpeg, "-y", "-v", "error",
+            "-f", "lavfi", "-i", "color=c=#2255aa:s=1080x1920:d=2:r=30",
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+            str(good_mp4),
+        ],
+        check=True,
+    )
+    res_good = verify_rendered_mp4(good_mp4, expected_duration_s=2.0, expected_width=1080, expected_height=1920)
+    assert res_good["ok"] is True
+    assert res_good["metrics"]["width"] == 1080
+    assert res_good["metrics"]["height"] == 1920
+
+    black_mp4 = tmp_path / "black.mp4"
+    subprocess.run(
+        [
+            ffmpeg, "-y", "-v", "error",
+            "-f", "lavfi", "-i", "color=c=black:s=1080x1920:d=2:r=30",
+            "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
+            "-t", "2",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+            str(black_mp4),
+        ],
+        check=True,
+    )
+    res_bad = verify_rendered_mp4(
+        black_mp4,
+        expected_duration_s=2.0,
+        expected_width=1080,
+        expected_height=1920,
+        raise_on_fail=False,
+    )
+    assert res_bad["ok"] is False
+    assert any("silent" in e or "peak too low" in e for e in res_bad["errors"])
+    assert any("black/blank" in e for e in res_bad["errors"])
+
+
+def test_dto_to_blueprint_supports_line_chart_and_document_zoom() -> None:
+    from pipeline.script_generator import (
+        DocumentZoomPayload,
+        GeminiBlueprintDTO,
+        GeminiSceneDTO,
+        HookSplitPayload,
+        LineChartPayload,
+        LineChartPointPayload,
+        LoopCloserPayload,
+        StatCounterPayload,
+        _dto_to_blueprint,
+    )
+
+    dto = GeminiBlueprintDTO(
+        hook_style="shock_metric",
+        sub_niche="consumer_economics",
+        accent_color="#38BDF8",
+        title="Why US Rent Jumped 30% Since 2020",
+        description="A source-backed look at CPI shelter inflation vs household wages across American cities.",
+        tags=["rent prices", "inflation", "us housing", "consumer math", "american markup"],
+        pinned_comment="Will rents cool down or keep climbing in 2027?",
+        scenes=[
+            GeminiSceneDTO(
+                scene_type="hook_split",
+                narration="You're paying thirty percent more for the exact same apartment.",
+                sfx="hook_hit",
+                hook_split=HookSplitPayload(
+                    kicker="RENT SHOCK",
+                    headline="SAME ROOF, HIGHER BILL",
+                    left_label="2020 Rent",
+                    left_value="$1,400",
+                    right_label="Now",
+                    right_value="$1,830",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="line_chart",
+                narration="Between twenty twenty and twenty twenty-five, average asking rent climbed steadily every year.",
+                sfx="tick",
+                line_chart=LineChartPayload(
+                    chart_title="AVERAGE US RENT CLIMB",
+                    points=[
+                        LineChartPointPayload(label="2020", value=1400, display_value="$1,400", highlight=False),
+                        LineChartPointPayload(label="2022", value=1680, display_value="$1,680", highlight=False),
+                        LineChartPointPayload(label="2025", value=1830, display_value="$1,830", highlight=True),
+                    ],
+                    trend_badge="+30.7% JUMP",
+                    footnote="Source: BLS shelter index benchmark",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="document_zoom",
+                narration="The Bureau of Labor Statistics explicitly noted shelter costs drove the biggest share of inflation.",
+                sfx="stamp",
+                document_zoom=DocumentZoomPayload(
+                    source_header="BLS CPI RELEASE",
+                    doc_date="2025",
+                    excerpt_before="Among major household indexes,",
+                    highlight_text="shelter accounted for over half of the monthly inflation increase",
+                    excerpt_after="across metro areas.",
+                    stamp_text="CONFIRMED",
+                    footnote="US Department of Labor filing",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="stat_counter",
+                narration="That gap left everyday tenants spending an extra five thousand dollars each year without new space.",
+                sfx="pop",
+                stat_counter=StatCounterPayload(
+                    eyebrow="ANNUAL GAP",
+                    number_prefix="$",
+                    target_number=5160,
+                    number_suffix="",
+                    decimals=0,
+                    caption="Extra rent paid per year",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="loop_closer",
+                narration="And that compounding rent floor explains why",
+                sfx="whoosh",
+                loop_closer=LoopCloserPayload(
+                    takeaway_label="CHECK YOUR LEASE",
+                    payoff_headline="Renewal Floors Never Reset",
+                    loop_prompt="CHECK THE MATH ->",
+                ),
+            ),
+        ],
+    )
+    bp = _dto_to_blueprint(dto)
+    assert [s.scene_type for s in bp.scenes] == [
+        "hook_split",
+        "line_chart",
+        "document_zoom",
+        "stat_counter",
+        "loop_closer",
+    ]
+    assert bp.scenes[1].trend_badge == "+30.7% JUMP"
+    assert bp.scenes[2].stamp_text == "CONFIRMED"
+
+
+def test_broll_fallbacks_wikimedia_archive_and_pixabay(tmp_path, monkeypatch) -> None:
+    from io import BytesIO
+    from PIL import Image
+    from pipeline import media_fetcher as mf
+
+    assert mf._is_commercial_safe_license_text("CC BY 4.0") is True
+    assert mf._is_commercial_safe_license_text("Public domain") is True
+    assert mf._is_commercial_safe_license_text("CC BY-NC 3.0") is False
+    assert mf._is_commercial_safe_license_text("CC BY-SA 4.0") is False
+
+    buf = BytesIO()
+    Image.new("RGB", (900, 650), (30, 80, 130)).save(buf, format="JPEG")
+    jpg_bytes = buf.getvalue()
+
+    class DummyResp:
+        def __init__(self, status_code: int, json_data=None, content: bytes = b""):
+            self.status_code = status_code
+            self._json = json_data
+            self.content = content
+
+        def json(self):
+            return self._json
+
+    class DummyClient:
+        def get(self, url, **kw):
+            if "commons.wikimedia.org" in url:
+                return DummyResp(
+                    200,
+                    json_data={
+                        "query": {
+                            "pages": {
+                                "101": {
+                                    "title": "File:Restricted.jpg",
+                                    "imageinfo": [
+                                        {
+                                            "mime": "image/jpeg",
+                                            "width": 1000,
+                                            "height": 800,
+                                            "thumburl": "https://upload.example/restricted.jpg",
+                                            "extmetadata": {"LicenseShortName": {"value": "CC BY-NC-SA 4.0"}},
+                                        }
+                                    ],
+                                },
+                                "102": {
+                                    "title": "File:US_Mint_Bills.jpg",
+                                    "imageinfo": [
+                                        {
+                                            "mime": "image/jpeg",
+                                            "width": 1000,
+                                            "height": 800,
+                                            "thumburl": "https://upload.example/ok_bills.jpg",
+                                            "extmetadata": {"LicenseShortName": {"value": "Public domain"}},
+                                        }
+                                    ],
+                                },
+                            }
+                        }
+                    },
+                )
+            if "archive.org/advancedsearch" in url:
+                return DummyResp(
+                    200,
+                    json_data={
+                        "response": {
+                            "docs": [
+                                {
+                                    "identifier": "us_archive_bank_1950",
+                                    "title": "Historic US Bank Teller",
+                                    "licenseurl": "https://creativecommons.org/publicdomain/mark/1.0/",
+                                }
+                            ]
+                        }
+                    },
+                )
+            if "archive.org/metadata" in url:
+                return DummyResp(
+                    200,
+                    json_data={
+                        "result": [
+                            {"name": "bank_photo.jpg", "size": "90000"},
+                        ]
+                    },
+                )
+            return DummyResp(200, content=jpg_bytes)
+
+    used_wm: set[str] = set()
+    wm_out = tmp_path / "wm.jpg"
+    assert mf._fetch_wikimedia_photo(DummyClient(), "us bills", wm_out, used_wm) is True
+    assert "wm:102" in used_wm
+    assert "wm:101" not in used_wm
+    assert wm_out.exists()
+
+    used_ia: set[str] = set()
+    ia_out = tmp_path / "ia.jpg"
+    assert mf._fetch_archive_org_photo(DummyClient(), "historic bank", ia_out, used_ia) is True
+    assert "ia:us_archive_bank_1950" in used_ia
+    assert ia_out.exists()
+
+
+def test_llm_circuit_breaker_skips_overloaded_models_after_fast_failover(monkeypatch) -> None:
+    from types import SimpleNamespace
+    from google.genai.errors import ServerError
+    import pipeline.script_generator as sg
+
+    sg.reset_llm_circuit_breakers()
+    gemini_calls: list[tuple[str, str]] = []
+
+    class DummyModels:
+        def __init__(self, tag: str) -> None:
+            self.tag = tag
+
+        def generate_content(self, *, model, contents, config):
+            gemini_calls.append((self.tag, model))
+            if model in {"gemini-3.6-flash", "gemini-3.5-flash"}:
+                raise ServerError(503, {"error": {"code": 503, "message": "high demand"}}, None)
+            return SimpleNamespace(parsed=sg.TopicSelection(selected_index=0, reason="Fast 2.5 fallback"))
+
+    clients = [SimpleNamespace(models=DummyModels(f"k{i}")) for i in range(1, 7)]
+    nim_calls: list[str] = []
+
+    class FakeResp:
+        def __init__(self, status_code: int, payload: dict) -> None:
+            self.status_code = status_code
+            self._payload = payload
+
+        def json(self) -> dict:
+            return self._payload
+
+    class FakeHttp:
+        def __init__(self, *a, **kw) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a) -> bool:
+            return False
+
+        def post(self, url, *, headers, json):
+            nim_calls.append(json["model"])
+            if json["model"] == "minimaxai/minimax-m3.1-flash":
+                raise sg.httpx.ReadTimeout("timed out")
+            return FakeResp(
+                200,
+                {"choices": [{"message": {"content": '{"winner_index": 0, "retention_prediction": 9, "reason": "Qwen ok"}'}}]},
+            )
+
+    monkeypatch.setattr(sg.httpx, "Client", FakeHttp)
+    tok = sg._CIRCUIT_BREAKER_FORCE_CTX.set(True)
+    try:
+        # Call 1: caps 503 retries on gemini-3.6-flash & 3.5-flash to 2 keys each, then succeeds on 2.5-flash
+        res1 = sg._generate_structured(clients[0], "gemini-3.6-flash", "pick1", sg.TopicSelection, 0.1, backup_clients=clients[1:])
+        assert res1.reason == "Fast 2.5 fallback"
+        assert sum(1 for _, m in gemini_calls if m == "gemini-3.6-flash") == 2
+        assert sum(1 for _, m in gemini_calls if m == "gemini-3.5-flash") == 2
+
+        gemini_calls.clear()
+        # Call 2: overloaded models are circuit-broken -> skips straight to gemini-2.5-flash
+        res2 = sg._generate_structured(clients[0], "gemini-3.6-flash", "pick2", sg.TopicSelection, 0.1, backup_clients=clients[1:])
+        assert res2.reason == "Fast 2.5 fallback"
+        assert gemini_calls == [("k1", "gemini-2.5-flash")]
+
+        # NVIDIA NIM Call 1: dead minimax hangs once, switches to qwen/qwen4-35b-a3b
+        nim1 = sg._nvidia_generate_structured(
+            nvidia_keys=["nk-1"],
+            primary_model="minimaxai/minimax-m3.1-flash",
+            system_prompt="JSON",
+            user_prompt="judge",
+            schema=sg.HookJudgeVerdict,
+        )
+        assert nim1 is not None and nim1.reason == "Qwen ok"
+        assert nim_calls == ["minimaxai/minimax-m3.1-flash", "qwen/qwen4-35b-a3b"]
+
+        nim_calls.clear()
+        # NVIDIA NIM Call 2: dead minimax is skipped -> calls qwen/qwen4-35b-a3b directly
+        nim2 = sg._nvidia_generate_structured(
+            nvidia_keys=["nk-1"],
+            primary_model="minimaxai/minimax-m3.1-flash",
+            system_prompt="JSON",
+            user_prompt="judge",
+            schema=sg.HookJudgeVerdict,
+        )
+        assert nim2 is not None and nim2.reason == "Qwen ok"
+        assert nim_calls == ["qwen/qwen4-35b-a3b"]
+    finally:
+        sg._CIRCUIT_BREAKER_FORCE_CTX.reset(tok)
+        sg.reset_llm_circuit_breakers()
+
+
 
 
 

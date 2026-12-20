@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import array
 import hashlib
 import html
+import math
 import shutil
 import subprocess
 from pathlib import Path
@@ -49,16 +51,134 @@ def select_jamendo_tags(sub_niche: str, hook_style: str) -> list[str]:
     return ["electronic", "beats", "synthwave", "groove"]
 
 
-def _normalize_music_ffmpeg(src_mp3: Path, out_wav: Path, *, max_seconds: int = 36) -> bool:
+def _probe_audio_duration_s(src_audio: Path) -> float:
+    """Return track duration in seconds via ffprobe, or 0.0 if unavailable."""
+    ffprobe_bin = shutil.which("ffprobe")
+    if not ffprobe_bin or not src_audio.exists():
+        return 0.0
+    proc = subprocess.run(
+        [
+            ffprobe_bin,
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=noprint_wrappers=1:nokey=1",
+            str(src_audio),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return 0.0
+    try:
+        return max(0.0, float((proc.stdout or "").strip()))
+    except ValueError:
+        return 0.0
+
+
+def score_energy_window_offset(
+    per_second_db: list[float],
+    *,
+    window_seconds: int = 36,
+) -> float:
+    """Pick the best start second favoring energetic openings plus sustained bed loudness."""
+    n = len(per_second_db)
+    if n <= window_seconds or window_seconds <= 0:
+        return 0.0
+    best_idx = 0
+    best_score = -999.0
+    intro_span = min(3, window_seconds)
+    for start in range(0, n - window_seconds + 1):
+        win = per_second_db[start : start + window_seconds]
+        avg_full = sum(win) / float(window_seconds)
+        avg_intro = sum(win[:intro_span]) / float(intro_span)
+        score = 0.72 * avg_full + 0.28 * avg_intro
+        if score > best_score:
+            best_score = score
+            best_idx = start
+    return float(best_idx)
+
+
+def find_best_music_offset(src_audio: Path, *, window_seconds: int = 36) -> float:
+    """Decode mono 4kHz PCM via ffmpeg and locate the highest-energy music window start."""
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if not ffmpeg_bin or not src_audio.exists():
+        return 0.0
+    total_dur = _probe_audio_duration_s(src_audio)
+    if total_dur <= float(window_seconds) + 2.0:
+        return 0.0
+
+    sr = 4000
+    proc = subprocess.run(
+        [
+            ffmpeg_bin,
+            "-v",
+            "error",
+            "-i",
+            str(src_audio),
+            "-ac",
+            "1",
+            "-ar",
+            str(sr),
+            "-f",
+            "s16le",
+            "-",
+        ],
+        capture_output=True,
+        check=False,
+    )
+    if proc.returncode != 0 or not proc.stdout:
+        return 0.0
+
+    pcm = array.array("h")
+    usable = len(proc.stdout) - (len(proc.stdout) % 2)
+    pcm.frombytes(proc.stdout[:usable])
+    total_secs = len(pcm) // sr
+    if total_secs <= window_seconds:
+        return 0.0
+
+    per_sec_db: list[float] = []
+    for sec in range(total_secs):
+        chunk = pcm[sec * sr : (sec + 1) * sr]
+        mean_sq = sum(float(x) * float(x) for x in chunk) / float(sr)
+        rms = math.sqrt(mean_sq)
+        db = 20.0 * math.log10((rms / 32768.0) + 1e-9)
+        per_sec_db.append(max(-60.0, db))
+
+    return score_energy_window_offset(per_sec_db, window_seconds=window_seconds)
+
+
+def _normalize_music_ffmpeg(
+    src_mp3: Path,
+    out_wav: Path,
+    *,
+    max_seconds: int = 36,
+    start_offset_s: float | None = None,
+) -> bool:
     ffmpeg_bin = shutil.which("ffmpeg")
     if not ffmpeg_bin or not src_mp3.exists():
         return False
     out_wav.parent.mkdir(parents=True, exist_ok=True)
-    fade_out_start = max(1.0, float(max_seconds) - 0.8)
-    proc = subprocess.run(
+    offset_s = (
+        max(0.0, float(start_offset_s))
+        if start_offset_s is not None
+        else find_best_music_offset(src_mp3, window_seconds=max_seconds)
+    )
+    track_dur = _probe_audio_duration_s(src_mp3)
+    effective_dur = (
+        min(float(max_seconds), max(1.0, track_dur - offset_s))
+        if track_dur > 0.0
+        else float(max_seconds)
+    )
+    fade_out_start = max(1.0, effective_dur - 0.8)
+    cmd = [ffmpeg_bin, "-y"]
+    if offset_s > 0.25:
+        cmd.extend(["-ss", f"{offset_s:.2f}"])
+    cmd.extend(
         [
-            ffmpeg_bin,
-            "-y",
             "-i",
             str(src_mp3),
             "-t",
@@ -70,12 +190,13 @@ def _normalize_music_ffmpeg(src_mp3: Path, out_wav: Path, *, max_seconds: int = 
             "-ac",
             "2",
             str(out_wav),
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
+        ]
     )
-    return proc.returncode == 0 and out_wav.exists() and out_wav.stat().st_size > 100_000
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    ok = proc.returncode == 0 and out_wav.exists() and out_wav.stat().st_size > 100_000
+    if ok and offset_s > 0.25:
+        print(f"[music] Selected peak-energy window starting at {offset_s:.1f}s ({effective_dur:.1f}s slice)")
+    return ok
 
 
 def _pick_safe_track(results: list[dict[str, Any]], seed_key: str) -> dict[str, Any] | None:

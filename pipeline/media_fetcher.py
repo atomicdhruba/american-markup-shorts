@@ -16,7 +16,13 @@ from .models import RemotionProps
 
 PEXELS_VIDEO_URL = "https://api.pexels.com/videos/search"
 PEXELS_PHOTO_URL = "https://api.pexels.com/v1/search"
+PIXABAY_VIDEO_URL = "https://pixabay.com/api/videos/"
+PIXABAY_PHOTO_URL = "https://pixabay.com/api/"
 OPENVERSE_IMAGE_URL = "https://api.openverse.org/v1/images/"
+WIKIMEDIA_API_URL = "https://commons.wikimedia.org/w/api.php"
+ARCHIVE_ORG_SEARCH_URL = "https://archive.org/advancedsearch.php"
+ARCHIVE_ORG_METADATA_URL = "https://archive.org/metadata"
+ARCHIVE_ORG_DOWNLOAD_URL = "https://archive.org/download"
 
 FALLBACK_QUERIES: tuple[str, ...] = (
     "dark moody credit card payment",
@@ -490,6 +496,256 @@ def _fetch_openverse_photo(
     return False
 
 
+def _is_commercial_safe_license_text(license_text: str) -> bool:
+    """Allow Public Domain / CC0 / CC-BY licenses while rejecting NC/ND/SA/restricted terms."""
+    lower = (license_text or "").strip().lower()
+    if not lower:
+        return False
+    if any(bad in lower for bad in ("-nc", "noncommercial", "non-commercial", "-nd", "noderiv", "-sa", "sharealike", "share-alike", "fair use", "copyright")):
+        return False
+    return (
+        "publicdomain" in lower
+        or "public domain" in lower
+        or "cc0" in lower
+        or "cc-by" in lower
+        or "cc by" in lower
+        or "/licenses/by/" in lower
+        or lower in {"pdm", "pd"}
+    )
+
+
+def _fetch_pixabay_video(
+    client: httpx.Client,
+    api_key: str,
+    query: str,
+    duration_s: float,
+    out_mp4: Path,
+    used_ids: set[str],
+    *,
+    target_w: int = 1080,
+    target_h: int = 1920,
+) -> bool:
+    resp = client.get(
+        PIXABAY_VIDEO_URL,
+        params={"key": api_key, "q": query, "per_page": 10, "safesearch": "true"},
+    )
+    if resp.status_code != 200:
+        return False
+    hits = resp.json().get("hits") or []
+    prefer_landscape = target_w > target_h
+    for hit in hits:
+        key = f"pxbv:{hit.get('id')}"
+        if key in used_ids:
+            continue
+        if not _is_clean_broll_metadata(f"{hit.get('tags', '')} {hit.get('pageURL', '')}"):
+            continue
+        videos = hit.get("videos") or {}
+        chosen = None
+        for tier in ("large", "medium", "small"):
+            cand = videos.get(tier) or {}
+            url = str(cand.get("url") or "").strip()
+            cw = int(cand.get("width") or 0)
+            ch = int(cand.get("height") or 0)
+            if not url or min(cw, ch) < 500:
+                continue
+            if prefer_landscape and cw >= ch:
+                chosen = url
+                break
+            if not prefer_landscape and ch >= cw:
+                chosen = url
+                break
+            if chosen is None:
+                chosen = url
+        if not chosen:
+            continue
+        raw_mp4 = out_mp4.with_suffix(".raw.mp4")
+        try:
+            dl = client.get(chosen, timeout=25.0)
+            if dl.status_code != 200 or len(dl.content) < 50_000:
+                continue
+            raw_mp4.write_bytes(dl.content)
+            if _trim_and_crop_video(raw_mp4, out_mp4, duration_s, target_w=target_w, target_h=target_h):
+                used_ids.add(key)
+                return True
+        finally:
+            raw_mp4.unlink(missing_ok=True)
+    return False
+
+
+def _fetch_pixabay_photo(
+    client: httpx.Client,
+    api_key: str,
+    query: str,
+    out_jpg: Path,
+    used_ids: set[str],
+    *,
+    target_w: int = 1080,
+    target_h: int = 1920,
+) -> bool:
+    orientation = "horizontal" if target_w > target_h else "vertical"
+    resp = client.get(
+        PIXABAY_PHOTO_URL,
+        params={
+            "key": api_key,
+            "q": query,
+            "image_type": "photo",
+            "orientation": orientation,
+            "safesearch": "true",
+            "per_page": 10,
+        },
+    )
+    if resp.status_code != 200:
+        return False
+    for hit in resp.json().get("hits") or []:
+        key = f"pxbp:{hit.get('id')}"
+        if key in used_ids:
+            continue
+        if not _is_clean_broll_metadata(f"{hit.get('tags', '')} {hit.get('pageURL', '')}"):
+            continue
+        src = str(hit.get("largeImageURL") or hit.get("webformatURL") or "").strip()
+        if not src:
+            continue
+        dl = client.get(src, timeout=18.0)
+        if dl.status_code == 200 and _save_cropped_photo(dl.content, out_jpg, target_w=target_w, target_h=target_h):
+            used_ids.add(key)
+            return True
+    return False
+
+
+def _fetch_wikimedia_photo(
+    client: httpx.Client,
+    query: str,
+    out_jpg: Path,
+    used_ids: set[str],
+    *,
+    target_w: int = 1080,
+    target_h: int = 1920,
+) -> bool:
+    """Fetch commercial-safe (PD/CC0/CC-BY) photo from Wikimedia Commons API (no key needed)."""
+    resp = client.get(
+        WIKIMEDIA_API_URL,
+        params={
+            "action": "query",
+            "generator": "search",
+            "gsrsearch": f"{query} filetype:bitmap",
+            "gsrnamespace": 6,
+            "gsrlimit": 12,
+            "prop": "imageinfo",
+            "iiprop": "url|size|mime|extmetadata",
+            "iiurlwidth": 1280,
+            "format": "json",
+        },
+        headers={"User-Agent": "AmericanMarkupStudio/1.0"},
+    )
+    if resp.status_code != 200:
+        return False
+    pages = (resp.json().get("query") or {}).get("pages") or {}
+    for page_id, page in pages.items():
+        key = f"wm:{page_id}"
+        if key in used_ids:
+            continue
+        title = str(page.get("title") or "")
+        info_list = page.get("imageinfo") or []
+        if not info_list:
+            continue
+        info = info_list[0]
+        mime = str(info.get("mime") or "").lower()
+        if mime not in {"image/jpeg", "image/png", "image/webp"}:
+            continue
+        if int(info.get("width") or 0) < 550 or int(info.get("height") or 0) < 400:
+            continue
+        ext = info.get("extmetadata") or {}
+        lic_str = " ".join(
+            str((ext.get(field) or {}).get("value") or "")
+            for field in ("LicenseShortName", "License", "LicenseUrl", "UsageTerms")
+        )
+        if not _is_commercial_safe_license_text(lic_str):
+            continue
+        desc_str = str((ext.get("ImageDescription") or {}).get("value") or "")
+        if not _is_clean_broll_metadata(f"{title} {desc_str}"):
+            continue
+        dl_url = str(info.get("thumburl") or info.get("url") or "").strip()
+        if not dl_url:
+            continue
+        try:
+            dl = client.get(dl_url, timeout=18.0, headers={"User-Agent": "AmericanMarkupStudio/1.0"})
+            if dl.status_code == 200 and _save_cropped_photo(dl.content, out_jpg, target_w=target_w, target_h=target_h):
+                used_ids.add(key)
+                return True
+        except Exception:
+            continue
+    return False
+
+
+def _fetch_archive_org_photo(
+    client: httpx.Client,
+    query: str,
+    out_jpg: Path,
+    used_ids: set[str],
+    *,
+    target_w: int = 1080,
+    target_h: int = 1920,
+) -> bool:
+    """Fetch archival commercial-safe (PD/CC0/CC-BY) still image from Internet Archive."""
+    resp = client.get(
+        ARCHIVE_ORG_SEARCH_URL,
+        params={
+            "q": f"({query}) AND mediatype:image",
+            "fl[]": ["identifier", "title", "licenseurl"],
+            "rows": 8,
+            "page": 1,
+            "output": "json",
+        },
+        headers={"User-Agent": "AmericanMarkupStudio/1.0"},
+    )
+    if resp.status_code != 200:
+        return False
+    docs = (resp.json().get("response") or {}).get("docs") or []
+    for doc in docs:
+        ident = str(doc.get("identifier") or "").strip()
+        if not ident:
+            continue
+        key = f"ia:{ident}"
+        if key in used_ids:
+            continue
+        lic_url = str(doc.get("licenseurl") or "")
+        if not _is_commercial_safe_license_text(lic_url):
+            continue
+        if not _is_clean_broll_metadata(f"{doc.get('title') or ''} {ident}"):
+            continue
+        try:
+            meta_resp = client.get(f"{ARCHIVE_ORG_METADATA_URL}/{ident}/files", timeout=15.0)
+            if meta_resp.status_code != 200:
+                continue
+            files = meta_resp.json().get("result") or []
+            img_name = ""
+            for f in files:
+                fname = str(f.get("name") or "")
+                low = fname.lower()
+                if not low.endswith((".jpg", ".jpeg", ".png")):
+                    continue
+                if "_thumb" in low or "ia_thumb" in low:
+                    continue
+                if int(str(f.get("size") or "0") or 0) < 25_000:
+                    continue
+                img_name = fname
+                break
+            if not img_name:
+                continue
+            dl = client.get(f"{ARCHIVE_ORG_DOWNLOAD_URL}/{ident}/{img_name}", timeout=20.0)
+            if dl.status_code != 200:
+                continue
+            with Image.open(BytesIO(dl.content)) as probe_im:
+                if probe_im.width < 550 or probe_im.height < 400:
+                    continue
+            if _save_cropped_photo(dl.content, out_jpg, target_w=target_w, target_h=target_h):
+                used_ids.add(key)
+                return True
+        except Exception:
+            continue
+    return False
+
+
 def _assign_scene_clip(
     *,
     client: httpx.Client,
@@ -499,6 +755,7 @@ def _assign_scene_clip(
     out_stem: Path,
     rel_stem: str,
     used_ids: set[str],
+    pixabay_api_key: str = "",
     target_w: int = 1080,
     target_h: int = 1920,
 ) -> tuple[str, str] | None:
@@ -516,6 +773,11 @@ def _assign_scene_clip(
                 )
                 if ok_vid:
                     return f"{rel_stem}.mp4", "video"
+            if pixabay_api_key and _fetch_pixabay_video(
+                client, pixabay_api_key, q, duration_s, out_mp4, used_ids, target_w=target_w, target_h=target_h
+            ):
+                return f"{rel_stem}.mp4", "video"
+            if pexels_api_key:
                 ok_photo = (
                     _fetch_pexels_photo(client, pexels_api_key, q, out_jpg, used_ids)
                     if is_portrait_default
@@ -523,7 +785,15 @@ def _assign_scene_clip(
                 )
                 if ok_photo:
                     return f"{rel_stem}.jpg", "image"
+            if pixabay_api_key and _fetch_pixabay_photo(
+                client, pixabay_api_key, q, out_jpg, used_ids, target_w=target_w, target_h=target_h
+            ):
+                return f"{rel_stem}.jpg", "image"
             if _fetch_openverse_photo(client, q, out_jpg, used_ids, target_w=target_w, target_h=target_h):
+                return f"{rel_stem}.jpg", "image"
+            if _fetch_wikimedia_photo(client, q, out_jpg, used_ids, target_w=target_w, target_h=target_h):
+                return f"{rel_stem}.jpg", "image"
+            if _fetch_archive_org_photo(client, q, out_jpg, used_ids, target_w=target_w, target_h=target_h):
                 return f"{rel_stem}.jpg", "image"
         except Exception as exc:
             print(f"[media] Warning for query='{q}': {exc}")
@@ -535,6 +805,7 @@ def populate_scene_broll(
     props: RemotionProps,
     broll_dir: Path,
     pexels_api_key: str = "",
+    pixabay_api_key: str = "",
     topic_title: str = "",
     vision_selector: Callable[[list[bytes], str, str], int] | None = None,
 ) -> RemotionProps:
@@ -579,6 +850,7 @@ def populate_scene_broll(
                 res = _assign_scene_clip(
                     client=client,
                     pexels_api_key=pexels_api_key,
+                    pixabay_api_key=pixabay_api_key,
                     queries=primary_queries,
                     duration_s=primary_dur,
                     out_stem=broll_dir / f"scene_{idx}",
@@ -606,6 +878,7 @@ def populate_scene_broll(
                     alt_res = _assign_scene_clip(
                         client=client,
                         pexels_api_key=pexels_api_key,
+                        pixabay_api_key=pixabay_api_key,
                         queries=alt_queries,
                         duration_s=dur_s * 0.56,
                         out_stem=broll_dir / f"scene_{idx}_b",

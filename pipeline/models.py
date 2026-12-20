@@ -256,6 +256,44 @@ class DotGridScene(BaseModel):
     sfx: SfxName = "pop"
 
 
+class LineChartPoint(BaseModel):
+    """Single chronological data point in a LineChartScene."""
+
+    label: str = Field(..., max_length=12)
+    value: float
+    display_value: str = Field(..., max_length=14)
+    highlight: bool = False
+
+
+class LineChartScene(BaseModel):
+    """Animated SVG trend line showing multi-year price, margin, or inflation moves."""
+
+    scene_type: Literal["line_chart"] = "line_chart"
+    chart_title: str = Field(..., max_length=44)
+    points: list[LineChartPoint] = Field(..., min_length=3, max_length=6)
+    trend_badge: str = Field(default="", max_length=18)
+    footnote: str = Field(default="", max_length=48)
+    broll_query: str = Field(default="us dollar bills dark table", max_length=60)
+    narration: str = Field(..., min_length=15, max_length=260)
+    sfx: SfxName = "tick"
+
+
+class DocumentZoomScene(BaseModel):
+    """SEC filing, FTC notice, or policy excerpt with animated highlighter sweep."""
+
+    scene_type: Literal["document_zoom"] = "document_zoom"
+    source_header: str = Field(..., max_length=36)
+    doc_date: str = Field(default="", max_length=16)
+    excerpt_before: str = Field(default="", max_length=60)
+    highlight_text: str = Field(..., max_length=90)
+    excerpt_after: str = Field(default="", max_length=60)
+    stamp_text: str = Field(default="", max_length=20)
+    footnote: str = Field(default="", max_length=48)
+    broll_query: str = Field(default="newspaper financial documents", max_length=60)
+    narration: str = Field(..., min_length=15, max_length=260)
+    sfx: SfxName = "stamp"
+
+
 SceneInput = Annotated[
     Union[
         HookSplitScene,
@@ -270,6 +308,8 @@ SceneInput = Annotated[
         ReceiptBreakdownScene,
         DollarSplitScene,
         DotGridScene,
+        LineChartScene,
+        DocumentZoomScene,
     ],
     Field(discriminator="scene_type"),
 ]

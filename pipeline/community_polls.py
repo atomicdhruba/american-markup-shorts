@@ -113,7 +113,7 @@ def generate_community_pack(
     seed_key: str = "",
     api_keys: list[str] | None = None,
     nvidia_api_keys: list[str] | None = None,
-    nvidia_model: str = "minimaxai/minimax-m3.1-flash",
+    nvidia_model: str = "qwen/qwen4-35b-a3b",
 ) -> CommunityPollPayload:
     """Create a 1-tap YouTube Community Poll + Companion Post tied to channel content."""
     if youtube_video_id:

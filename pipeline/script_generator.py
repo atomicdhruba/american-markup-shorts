@@ -6,6 +6,7 @@ import contextvars
 import hashlib
 import json
 import re
+import time
 from typing import Any, Callable, Optional, TypeVar
 
 import httpx
@@ -52,8 +53,18 @@ _NVIDIA_KEYS_CTX: contextvars.ContextVar[list[str]] = contextvars.ContextVar(
     "_nvidia_failover_keys", default=[]
 )
 _NVIDIA_MODEL_CTX: contextvars.ContextVar[str] = contextvars.ContextVar(
-    "_nvidia_failover_model", default="minimaxai/minimax-m3.1-flash"
+    "_nvidia_failover_model", default="qwen/qwen4-35b-a3b"
 )
+_CIRCUIT_BREAKER_FORCE_CTX: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "_llm_circuit_breaker_force", default=False
+)
+
+_REAL_HTTPX_CLIENT = httpx.Client
+LLM_MODEL_COOLDOWN_SECONDS = 600.0
+_DEAD_GEMINI_MODELS: dict[str, float] = {}
+_DEAD_GEMINI_KEY_MODELS: dict[tuple[str, str], float] = {}
+_DEAD_NVIDIA_MODELS: dict[str, float] = {}
+_DEAD_NVIDIA_KEYS: dict[str, float] = {}
 
 FALLBACK_FLASH_MODELS: tuple[str, ...] = (
     "gemini-3.6-flash",
@@ -64,9 +75,29 @@ FALLBACK_FLASH_MODELS: tuple[str, ...] = (
 
 NVIDIA_NIM_CHAT_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
 NVIDIA_FALLBACK_MODELS: tuple[str, ...] = (
-    "minimaxai/minimax-m3.1-flash",
-    "google/gemma-3-12b-it",
+    "qwen/qwen4-35b-a3b",
+    "nvidia/nemotron-3.5-lightning-30b-a3b",
 )
+
+
+def reset_llm_circuit_breakers() -> None:
+    """Clear process-wide Gemini/NIM cooldown caches (used between isolated test runs)."""
+    _DEAD_GEMINI_MODELS.clear()
+    _DEAD_GEMINI_KEY_MODELS.clear()
+    _DEAD_NVIDIA_MODELS.clear()
+    _DEAD_NVIDIA_KEYS.clear()
+
+
+def _client_key_tag(cli: Any) -> str:
+    api_client = getattr(cli, "_api_client", None)
+    key = getattr(api_client, "api_key", None)
+    if isinstance(key, str) and key:
+        return hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
+    return ""
+
+
+def _should_track_gemini_circuit(clients: list[Any]) -> bool:
+    return bool(_CIRCUIT_BREAKER_FORCE_CTX.get() or any(isinstance(c, genai.Client) for c in clients))
 
 RETRIABLE_HTTP_CODES = {403, 404, 429, 500, 503, 504}
 
@@ -82,6 +113,8 @@ SCENE_FIELD_SPECS = """SCENE FIELD ENUM & STRICT LENGTH CONTRACT (every scene se
 - `comparison_table` (`table_title`<=44, `left_header`/`right_header`<=18, 2-4 `rows` with `feature`<=22, `left_value`/`right_value`<=14, `winner`: "left"|"right"|"tie")
 - `timeline_stack` (`timeline_title`<=44, 3-5 `events` with `year`<=12 like "1993" or "Stage 1", `event`<=36, `detail`<=48)
 - `quote_highlight` (`quote`<=120, `attribution`<=36, `context`<=80)
+- `line_chart` (`chart_title`<=44, 3-6 chronological `points` with `label`<=12 like "2020", `value` float, `display_value`<=14 like "$3.20", `highlight` bool; `trend_badge`<=18 like "+41% JUMP"; `footnote`<=48 — ideal for multi-year inflation/rent/price trends)
+- `document_zoom` (`source_header`<=36 like "SEC 10-K FILING" or "FTC RULING", `doc_date`<=16, `excerpt_before`<=60, `highlight_text`<=90 key clause, `excerpt_after`<=60, `stamp_text`<=20 like "VERIFIED", `footnote`<=48 — ideal for official filings, fee disclosures, or ruling clauses)
 - `loop_closer` (`takeaway_label`<=28, `payoff_headline`<=56, `loop_prompt`<=46 concise CTA like "FOLLOW THE MATH ->")"""
 
 
@@ -268,6 +301,30 @@ class DotGridPayload(BaseModel):
     subtext: str
 
 
+class LineChartPointPayload(BaseModel):
+    label: str
+    value: float
+    display_value: str
+    highlight: bool
+
+
+class LineChartPayload(BaseModel):
+    chart_title: str
+    points: list[LineChartPointPayload]
+    trend_badge: str
+    footnote: str
+
+
+class DocumentZoomPayload(BaseModel):
+    source_header: str
+    doc_date: str
+    excerpt_before: str
+    highlight_text: str
+    excerpt_after: str
+    stamp_text: str
+    footnote: str
+
+
 class GeminiSceneDTO(BaseModel):
     scene_type: str
     narration: str
@@ -285,6 +342,8 @@ class GeminiSceneDTO(BaseModel):
     receipt_breakdown: Optional[ReceiptBreakdownPayload] = None
     dollar_split: Optional[DollarSplitPayload] = None
     dot_grid: Optional[DotGridPayload] = None
+    line_chart: Optional[LineChartPayload] = None
+    document_zoom: Optional[DocumentZoomPayload] = None
 
 
 class StoryLoopPlanDTO(BaseModel):
@@ -473,12 +532,34 @@ def _generate_structured(
     *,
     backup_clients: list[genai.Client] | None = None,
 ) -> TModel:
-    """Call Gemini structured JSON generation with key-pool rotation and Flash model fallback."""
+    """Call Gemini structured JSON generation with circuit-broken model & key failover."""
     all_clients = [client, *(backup_clients if backup_clients is not None else _BACKUP_CLIENTS_CTX.get())]
+    track_circuit = _should_track_gemini_circuit(all_clients)
+    now = time.monotonic()
+
+    candidate_models = _candidate_model_chain(primary_model)
+    if track_circuit:
+        healthy_models = [m for m in candidate_models if _DEAD_GEMINI_MODELS.get(m, 0.0) <= now]
+        if healthy_models:
+            candidate_models = healthy_models
+        elif "gemini-2.5-flash" in candidate_models:
+            candidate_models = ["gemini-2.5-flash", *[m for m in candidate_models if m != "gemini-2.5-flash"]]
+
     last_exc: Exception | None = None
-    for m_idx, model_name in enumerate(_candidate_model_chain(primary_model)):
-        clients_for_model = all_clients if m_idx == 0 else all_clients[:2]
+    for m_idx, model_name in enumerate(candidate_models):
+        base_clients = all_clients if m_idx == 0 else all_clients[:2]
+        if track_circuit:
+            live_clients = [
+                c for c in base_clients
+                if _DEAD_GEMINI_KEY_MODELS.get((_client_key_tag(c) or f"idx:{id(c)}", model_name), 0.0) <= now
+            ]
+            clients_for_model = live_clients or base_clients[:1]
+        else:
+            clients_for_model = base_clients
+
+        model_wide_failures = 0
         for k_idx, cli in enumerate(clients_for_model):
+            key_tag = _client_key_tag(cli) or f"idx:{id(cli)}"
             try:
                 resp = cli.models.generate_content(
                     model=model_name,
@@ -499,8 +580,21 @@ def _generate_structured(
                     raise
                 if code == 404:
                     print(f"[gemini] Model {model_name} unavailable (404); trying fallback model...")
+                    if track_circuit:
+                        _DEAD_GEMINI_MODELS[model_name] = time.monotonic() + LLM_MODEL_COOLDOWN_SECONDS
                     break
+                if code in {403, 429}:
+                    print(f"[gemini] Key#{k_idx + 1} model {model_name} hit HTTP {code}; rotating...")
+                    if track_circuit:
+                        _DEAD_GEMINI_KEY_MODELS[(key_tag, model_name)] = time.monotonic() + LLM_MODEL_COOLDOWN_SECONDS
+                    continue
+                model_wide_failures += 1
                 print(f"[gemini] Key#{k_idx + 1} model {model_name} hit HTTP {code}; rotating...")
+                if model_wide_failures >= 2 or model_wide_failures >= len(clients_for_model):
+                    if track_circuit:
+                        _DEAD_GEMINI_MODELS[model_name] = time.monotonic() + LLM_MODEL_COOLDOWN_SECONDS
+                        print(f"[gemini] Tripped circuit breaker for {model_name}; switching model.")
+                    break
             except Exception as exc:
                 # Catch httpx/httpcore/SSL transport drops and fail over cleanly across keys/models
                 err_name = type(exc).__name__
@@ -511,7 +605,13 @@ def _generate_structured(
                 if not is_transient:
                     raise
                 last_exc = exc
+                model_wide_failures += 1
                 print(f"[gemini] Key#{k_idx + 1} model {model_name} transport error ({err_name}); rotating...")
+                if model_wide_failures >= 2 or model_wide_failures >= len(clients_for_model):
+                    if track_circuit:
+                        _DEAD_GEMINI_MODELS[model_name] = time.monotonic() + LLM_MODEL_COOLDOWN_SECONDS
+                        print(f"[gemini] Tripped circuit breaker for {model_name}; switching model.")
+                    break
     nvidia_keys = _NVIDIA_KEYS_CTX.get()
     if nvidia_keys and isinstance(contents, str):
         print(f"[gemini] Flash pool exhausted ({type(last_exc).__name__}); failing over to NVIDIA NIM...")
@@ -570,11 +670,26 @@ def _nvidia_generate_structured(
             models.append(clean)
 
     dead_keys: set[str] = set()
-    with httpx.Client(timeout=30.0) as http:
-        for model_name in models:
+    now = time.monotonic()
+    with httpx.Client(timeout=15.0) as http:
+        track_circuit = bool(_CIRCUIT_BREAKER_FORCE_CTX.get() or isinstance(http, _REAL_HTTPX_CLIENT))
+        active_models = (
+            [m for m in models if _DEAD_NVIDIA_MODELS.get(m, 0.0) <= now]
+            if track_circuit
+            else models
+        )
+        if not active_models:
+            return None
+        effective_max_tokens = max(900, int(max_tokens))
+        for model_name in active_models:
+            model_failures = 0
+            attempted_any = False
             for key_idx, api_key in enumerate(nvidia_keys, 1):
                 if not api_key or api_key in dead_keys:
                     continue
+                if track_circuit and _DEAD_NVIDIA_KEYS.get(api_key, 0.0) > now:
+                    continue
+                attempted_any = True
                 try:
                     resp = http.post(
                         NVIDIA_NIM_CHAT_URL,
@@ -585,16 +700,25 @@ def _nvidia_generate_structured(
                                 {"role": "system", "content": system_prompt},
                                 {"role": "user", "content": user_prompt},
                             ],
-                            "max_tokens": max_tokens,
+                            "max_tokens": effective_max_tokens,
                             "temperature": temperature,
                         },
                     )
                     if resp.status_code in {401, 403}:
                         dead_keys.add(api_key)
+                        if track_circuit:
+                            _DEAD_NVIDIA_KEYS[api_key] = time.monotonic() + LLM_MODEL_COOLDOWN_SECONDS
                         continue
                     if resp.status_code in {404, 410}:
+                        if track_circuit:
+                            _DEAD_NVIDIA_MODELS[model_name] = time.monotonic() + LLM_MODEL_COOLDOWN_SECONDS
                         break
                     if resp.status_code >= 400:
+                        model_failures += 1
+                        if model_failures >= 2:
+                            if track_circuit and resp.status_code >= 500:
+                                _DEAD_NVIDIA_MODELS[model_name] = time.monotonic() + LLM_MODEL_COOLDOWN_SECONDS
+                            break
                         continue
                     content = (resp.json().get("choices") or [{}])[0].get("message", {}).get("content")
                     if not content:
@@ -603,7 +727,14 @@ def _nvidia_generate_structured(
                     return schema.model_validate(obj)
                 except Exception as exc:
                     print(f"[nvidia] Key#{key_idx} ({model_name}) skipped: {type(exc).__name__}")
-                    continue
+                    model_failures += 1
+                    if model_failures >= 2 or model_failures >= len(nvidia_keys):
+                        if track_circuit:
+                            _DEAD_NVIDIA_MODELS[model_name] = time.monotonic() + LLM_MODEL_COOLDOWN_SECONDS
+                        break
+            else:
+                if track_circuit and attempted_any and model_failures > 0:
+                    _DEAD_NVIDIA_MODELS[model_name] = time.monotonic() + LLM_MODEL_COOLDOWN_SECONDS
     return None
 
 
@@ -790,6 +921,16 @@ _SCENE_TOP_LIMITS: dict[str, dict[str, int]] = {
     "receipt_breakdown": {"receipt_title": 34, "total_label": 20, "total_value": 14, "stamp_text": 20},
     "dollar_split": {"split_title": 40, "total_bill": 18, "footnote": 48},
     "dot_grid": {"grid_title": 42, "stat_headline": 16, "stat_label": 34, "subtext": 72},
+    "line_chart": {"chart_title": 44, "trend_badge": 18, "footnote": 48},
+    "document_zoom": {
+        "source_header": 36,
+        "doc_date": 16,
+        "excerpt_before": 60,
+        "highlight_text": 90,
+        "excerpt_after": 60,
+        "stamp_text": 20,
+        "footnote": 48,
+    },
 }
 
 _SCENE_NESTED_LIMITS: dict[str, tuple[str, dict[str, int]]] = {
@@ -799,6 +940,7 @@ _SCENE_NESTED_LIMITS: dict[str, tuple[str, dict[str, int]]] = {
     "timeline_stack": ("events", {"year": 12, "event": 36, "detail": 48}),
     "receipt_breakdown": ("items", {"label": 26, "amount": 14, "tag": 14}),
     "dollar_split": ("segments", {"label": 20, "display_amount": 14}),
+    "line_chart": ("points", {"label": 12, "display_value": 14}),
 }
 
 
@@ -1024,14 +1166,14 @@ STORYTELLING & RETENTION ARCHITECTURE (CRITICAL — 4-BEAT STORY LOOP):
 2. PERSONAL WALLET STAKES & VOICE vs. VISUAL SYNC:
    - Frame the opening around an everyday US shopper's receipt, bill, or habit—NOT dry corporate MBA jargon. Pull concrete figures, dates, and company names from the Verified Source Excerpt when present.
    - Spoken `narration` tells the story in punchy, natural spoken American English (use contractions like "you're", "doesn't", "that's", short active sentences). Never use stiff academic filler ("Examining...", "demonstrates how", "command astonishing", "scales seamlessly") or leaky dead-air transitions ("Moving on to...", "Another factor is...", "So anyway, the next...").
-   - On-screen visuals show PROOF ONLY (receipt line items, dollar splits, numbers, 2-5 word labels). Walk listeners directly through at least 1-2 numbers visible on-screen on `receipt_breakdown`, `dollar_split`, `bar_chart`, and `stat_counter` rather than speaking abstractly!
+   - On-screen visuals show PROOF ONLY (receipt line items, dollar splits, trend curves, filing clauses, numbers, 2-5 word labels). Walk listeners directly through at least 1-2 numbers visible on-screen on `receipt_breakdown`, `dollar_split`, `bar_chart`, `line_chart`, and `stat_counter` rather than speaking abstractly!
 3. EXACT NUMBER PARITY & VERIFIABLE QUOTES:
    - Every spoken number MUST match the on-screen visual number (if screen shows "$1.6B", narration MUST say "$1.6 billion", NEVER "over one billion").
    - Use `quote_highlight` ONLY when attributing a real named person, agency, or filing from the brief—NEVER fake `"Leading financial analysts"` attributions.
    - Never insert unnatural hyphens (write "unregulated", not "un-regulated").
 4. FAST VISUAL PACING & HEAD FAKE BEAT (7 to 9 scenes, 75 to 115 words total, ~23-32 seconds):
    - Scene 0 (`hook_split`): 5 to 9 spoken words (~1.6-2.1s) in punchy 2nd-person shock/warning ("You're paying $38 extra...", "Never trust a $79 printer...") sparking Stakes + Big Question immediately — NEVER echo `headline` words (Show X on screen, Say Y in audio) and NEVER use calm 3rd-person corporate statements ("Amazon removes friction..."). Set `sfx="hook_hit"`, pick matching `hook_variant` (`price_shock`, `receipt_zoom`, `split_stack`, `spotlight_stat`), and set `broll_query` to a tangible physical object/retail scene, NEVER "phone", "app", "screen", or "analytics".
-   - Alternate heavy data cards (`receipt_breakdown`, `bar_chart`, `comparison_table`, `dot_grid`) with open visual breathers (`stat_counter`, `callout_card`, `flow_diagram`) so two dense boxed cards never sit back-to-back.
+   - Alternate heavy data cards (`receipt_breakdown`, `bar_chart`, `line_chart`, `comparison_table`, `dot_grid`, `document_zoom`) with open visual breathers (`stat_counter`, `callout_card`, `flow_diagram`) so two dense boxed cards never sit back-to-back.
    - Scenes 1-2: Build expected path (`A`) + plant concrete receipt context WITHOUT giving away the full twist yet.
    - Scenes 3-5: Snap into the **Earned Head Fake (`A -> B`)** using stark data contrast (`dollar_split`, `receipt_breakdown`, `bar_chart`, `callout_card`).
    - Keep each middle scene ultra-crisp (8 to 15 spoken words, ~1.8-3.0s).
@@ -1108,7 +1250,7 @@ def review_blueprint(
     *,
     backup_clients: list[genai.Client] | None = None,
     nvidia_keys: list[str] | None = None,
-    nvidia_model: str = "minimaxai/minimax-m3.1-flash",
+    nvidia_model: str = "qwen/qwen4-35b-a3b",
 ) -> CriticVerdict:
     """Run deterministic policy checks plus Gemini QA (and optional NVIDIA cross-check)."""
     det_issues = _deterministic_policy_check(blueprint)
@@ -1522,7 +1664,7 @@ def _draft_and_review_topic(
     preferred_hook_variant: str | None = None,
     backup_clients: list[genai.Client] | None = None,
     nvidia_keys: list[str] | None = None,
-    nvidia_model: str = "minimaxai/minimax-m3.1-flash",
+    nvidia_model: str = "qwen/qwen4-35b-a3b",
 ) -> tuple[ShortBlueprint | None, CriticVerdict | None, Exception | None]:
     feedback: list[str] | None = None
     last_blueprint: ShortBlueprint | None = None
@@ -1579,7 +1721,7 @@ def _build_rotating_gemini_clients(
     api_key: str,
     api_keys: list[str] | None,
     seed_key: str,
-    timeout_ms: int = 45_000,
+    timeout_ms: int = 20_000,
 ) -> list[genai.Client]:
     pool: list[str] = []
     for raw in [*(api_keys or []), api_key]:
@@ -1609,7 +1751,7 @@ def synthesize_dynamic_topics(
     seed_key: str = "",
     api_keys: list[str] | None = None,
     nvidia_api_keys: list[str] | None = None,
-    nvidia_model: str = "minimaxai/minimax-m3.1-flash",
+    nvidia_model: str = "qwen/qwen4-35b-a3b",
 ) -> list[TopicCandidate]:
     """Generate fresh, verifiable US business/consumer-markup topics when evergreen pool runs low."""
     clients = _build_rotating_gemini_clients(api_key, api_keys, seed_key)
@@ -1692,7 +1834,7 @@ def create_verified_blueprint(
     seed_key: str = "",
     api_keys: list[str] | None = None,
     nvidia_api_keys: list[str] | None = None,
-    nvidia_model: str = "minimaxai/minimax-m3.1-flash",
+    nvidia_model: str = "qwen/qwen4-35b-a3b",
 ) -> tuple[TopicCandidate, ShortBlueprint, CriticVerdict]:
     """Select best topic, run 3-Hook Shootout, draft blueprint, and pass multi-LLM Critic QA."""
     clients = _build_rotating_gemini_clients(api_key, api_keys, seed_key)

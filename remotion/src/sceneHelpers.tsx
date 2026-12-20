@@ -3,9 +3,11 @@ import { BarChartScene } from "./scenes/BarChartScene";
 import { CalloutCardScene } from "./scenes/CalloutCardScene";
 import { ComparisonTableScene } from "./scenes/ComparisonTableScene";
 import { DollarSplitScene } from "./scenes/DollarSplitScene";
+import { DocumentZoomScene } from "./scenes/DocumentZoomScene";
 import { DotGridScene } from "./scenes/DotGridScene";
 import { FlowDiagramScene } from "./scenes/FlowDiagramScene";
 import { HookSplitScene } from "./scenes/HookSplitScene";
+import { LineChartScene } from "./scenes/LineChartScene";
 import { LoopCloserScene } from "./scenes/LoopCloserScene";
 import { QuoteHighlightScene } from "./scenes/QuoteHighlightScene";
 import { ReceiptBreakdownScene } from "./scenes/ReceiptBreakdownScene";
@@ -44,6 +46,10 @@ export const SceneBody: React.FC<{
       return <DollarSplitScene data={scene.data} accentColor={accentColor} theme={theme} />;
     case "dot_grid":
       return <DotGridScene data={scene.data} accentColor={accentColor} theme={theme} />;
+    case "line_chart":
+      return <LineChartScene data={scene.data} accentColor={accentColor} theme={theme} />;
+    case "document_zoom":
+      return <DocumentZoomScene data={scene.data} accentColor={accentColor} theme={theme} />;
     default:
       return null;
   }
@@ -127,6 +133,14 @@ export function getBeatSfxFrames(
   } else if (scene.scene_type === "stat_counter") {
     if (scene.durationInFrames > 30) {
       events.push({ frame: 26, file: "sfx/pop.wav", vol: 0.22 });
+    }
+  } else if (scene.scene_type === "line_chart") {
+    if (scene.durationInFrames > 26) {
+      events.push({ frame: 22, file: "sfx/pop.wav", vol: 0.2 });
+    }
+  } else if (scene.scene_type === "document_zoom") {
+    if (scene.durationInFrames > 24 && d.stamp_text) {
+      events.push({ frame: 20, file: "sfx/stamp.wav", vol: 0.28 });
     }
   }
   return events.filter((e) => e.frame > 0 && e.frame < scene.durationInFrames - 1);

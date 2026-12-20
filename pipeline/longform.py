@@ -13,6 +13,8 @@ from .discovery import enrich_topic_context, format_topic_brief
 from .models import CriticVerdict, LongFormBlueprint, RenderedSceneProps, TopicCandidate
 from .script_generator import (
     _BACKUP_CLIENTS_CTX,
+    _NVIDIA_KEYS_CTX,
+    _NVIDIA_MODEL_CTX,
     SCENE_FIELD_SPECS,
     STALE_OPENER_PATTERNS,
     GeminiCriticDTO,
@@ -267,13 +269,15 @@ def create_verified_longform_blueprint(
     seed_key: str = "",
     api_keys: list[str] | None = None,
     nvidia_api_keys: list[str] | None = None,
-    nvidia_model: str = "minimaxai/minimax-m3.1-flash",
+    nvidia_model: str = "qwen/qwen4-35b-a3b",
 ) -> tuple[TopicCandidate, LongFormBlueprint, CriticVerdict]:
     """Generate and verify a 3-5 min multi-chapter 16:9 Deep Dive script."""
-    clients = _build_rotating_gemini_clients(api_key, api_keys, seed_key, timeout_ms=70_000)
+    clients = _build_rotating_gemini_clients(api_key, api_keys, seed_key, timeout_ms=30_000)
     client, backup_clients = clients[0], clients[1:]
 
     ctx_token = _BACKUP_CLIENTS_CTX.set(backup_clients)
+    nim_keys_token = _NVIDIA_KEYS_CTX.set(nvidia_api_keys or [])
+    nim_model_token = _NVIDIA_MODEL_CTX.set(nvidia_model)
     try:
         primary = select_best_topic(client, model, candidates)
         ordered = [primary] + [c for c in candidates if c.slug != primary.slug]
@@ -341,3 +345,5 @@ def create_verified_longform_blueprint(
         raise last_error
     finally:
         _BACKUP_CLIENTS_CTX.reset(ctx_token)
+        _NVIDIA_KEYS_CTX.reset(nim_keys_token)
+        _NVIDIA_MODEL_CTX.reset(nim_model_token)

@@ -53,6 +53,7 @@ class Settings:
     remotion_concurrency: int
     fps: int
     dry_run: bool
+    pixabay_api_key: str = ""
 
 
 def _parse_csv_secrets(*raw_values: str) -> list[str]:
@@ -97,9 +98,9 @@ def load_settings() -> Settings:
         database_url=os.getenv("DATABASE_URL", "").strip(),
         gemini_api_key=gemini_pool[0] if gemini_pool else "",
         gemini_api_keys=gemini_pool,
-        gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.6-flash").strip(),
+        gemini_model=os.getenv("GEMINI_MODEL", "gemini-2.5-flash").strip(),
         nvidia_api_keys=nvidia_pool,
-        nvidia_model=os.getenv("NVIDIA_MODEL", "minimaxai/minimax-m3.1-flash").strip(),
+        nvidia_model=os.getenv("NVIDIA_MODEL", "qwen/qwen4-35b-a3b").strip(),
         jamendo_client_id=os.getenv("JAMENDO_CLIENT_ID", "").strip(),
         kokoro_model_path=kokoro_model,
         kokoro_voices_path=kokoro_voices,
@@ -116,6 +117,7 @@ def load_settings() -> Settings:
         telegram_bot_token=os.getenv("TELEGRAM_BOT_TOKEN", "").strip(),
         telegram_chat_id=os.getenv("TELEGRAM_CHAT_ID", "").strip(),
         pexels_api_key=os.getenv("PEXELS_API_KEY", "").strip(),
+        pixabay_api_key=os.getenv("PIXABAY_API_KEY", "").strip(),
         kokoro_voice_pool=[
             v.strip()
             for v in os.getenv(

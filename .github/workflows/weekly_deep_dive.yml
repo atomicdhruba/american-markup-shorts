@@ -136,9 +136,9 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_API_KEYS: ${{ secrets.GEMINI_API_KEYS }}
-          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.6-flash' }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-2.5-flash' }}
           NVIDIA_API_KEYS: ${{ secrets.NVIDIA_API_KEYS }}
-          NVIDIA_MODEL: ${{ vars.NVIDIA_MODEL || 'minimaxai/minimax-m3.1-flash' }}
+          NVIDIA_MODEL: ${{ vars.NVIDIA_MODEL || 'qwen/qwen4-35b-a3b' }}
           JAMENDO_CLIENT_ID: ${{ secrets.JAMENDO_CLIENT_ID }}
           KOKORO_VOICE: ${{ vars.KOKORO_VOICE || 'am_michael' }}
           KOKORO_VOICE_POOL: ${{ vars.KOKORO_VOICE_POOL || 'am_michael' }}
@@ -166,7 +166,7 @@ jobs:
           if [ "${{ github.event.inputs.force }}" = "true" ]; then
             ARGS="$ARGS --force"
           fi
-          python -m pipeline.main $ARGS
+          python -u -m pipeline.main $ARGS
 
       - name: Commit updated newsroom wire and feeds to main
         id: commit_site
@@ -198,7 +198,7 @@ jobs:
           fi
 
       - name: Alert on failure via Telegram
-        if: failure()
+        if: failure() || cancelled()
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

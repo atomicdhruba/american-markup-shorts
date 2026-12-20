@@ -24,6 +24,8 @@ export const RenderedSceneSchema = z.object({
     "receipt_breakdown",
     "dollar_split",
     "dot_grid",
+    "line_chart",
+    "document_zoom",
   ]),
   durationInFrames: z.number().int().positive(),
   startFrame: z.number().int().nonnegative(),

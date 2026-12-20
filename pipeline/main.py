@@ -19,7 +19,7 @@ from .longform import build_youtube_chapters_block, create_verified_longform_blu
 from .media_fetcher import populate_scene_broll
 from .models import RemotionProps, ShortBlueprint
 from .music_fetcher import fetch_commercial_music_bed
-from .renderer import prepare_remotion_public, render_short_mp4
+from .renderer import prepare_remotion_public, render_short_mp4, verify_rendered_mp4
 from .script_generator import (
     build_broll_vision_selector,
     create_verified_blueprint,
@@ -188,6 +188,7 @@ def run_daily(args: argparse.Namespace) -> int:
             props=props,
             broll_dir=broll_dir,
             pexels_api_key=settings.pexels_api_key,
+            pixabay_api_key=getattr(settings, "pixabay_api_key", ""),
             topic_title=blueprint.title,
             vision_selector=vision_selector,
         )
@@ -213,6 +214,12 @@ def run_daily(args: argparse.Namespace) -> int:
             props_path=props_path,
             output_mp4=out_mp4,
             concurrency=settings.remotion_concurrency,
+        )
+        verify_rendered_mp4(
+            out_mp4,
+            expected_duration_s=props.totalDurationInFrames / float(props.fps),
+            expected_width=int(props.width or 1080),
+            expected_height=int(props.height or 1920),
         )
         print(f"[main] Demo render succeeded: {out_mp4}")
         return 0
@@ -250,7 +257,7 @@ def run_daily(args: argparse.Namespace) -> int:
                 seed_key=run_id,
                 api_keys=getattr(settings, "gemini_api_keys", None),
                 nvidia_api_keys=getattr(settings, "nvidia_api_keys", None),
-                nvidia_model=getattr(settings, "nvidia_model", "minimaxai/minimax-m3.1-flash"),
+                nvidia_model=getattr(settings, "nvidia_model", "qwen/qwen4-35b-a3b"),
             )
             fresh_candidates.extend(dynamic_topics)
         except Exception as exc:
@@ -274,7 +281,7 @@ def run_daily(args: argparse.Namespace) -> int:
         seed_key=run_id,
         api_keys=getattr(settings, "gemini_api_keys", None),
         nvidia_api_keys=getattr(settings, "nvidia_api_keys", None),
-        nvidia_model=getattr(settings, "nvidia_model", "minimaxai/minimax-m3.1-flash"),
+        nvidia_model=getattr(settings, "nvidia_model", "qwen/qwen4-35b-a3b"),
     )
     topic_id = db.insert_topic_if_new(topic, status="used" if verdict.approved else "rejected")
     if not verdict.approved:
@@ -341,6 +348,7 @@ def run_daily(args: argparse.Namespace) -> int:
         props=props,
         broll_dir=broll_dir,
         pexels_api_key=settings.pexels_api_key,
+        pixabay_api_key=getattr(settings, "pixabay_api_key", ""),
         topic_title=topic.title,
         vision_selector=vision_selector,
     )
@@ -358,6 +366,12 @@ def run_daily(args: argparse.Namespace) -> int:
         output_mp4=out_mp4,
         concurrency=settings.remotion_concurrency,
         **render_kwargs,
+    )
+    verify_rendered_mp4(
+        out_mp4,
+        expected_duration_s=duration_seconds,
+        expected_width=int(props.width or (1920 if is_longform else 1080)),
+        expected_height=int(props.height or (1080 if is_longform else 1920)),
     )
 
     kicker_text = getattr(blueprint.scenes[0], "kicker", "AMERICAN MARKUP")
@@ -479,7 +493,7 @@ def run_daily(args: argparse.Namespace) -> int:
                 seed_key=run_id,
                 api_keys=getattr(settings, "gemini_api_keys", None),
                 nvidia_api_keys=getattr(settings, "nvidia_api_keys", None),
-                nvidia_model=getattr(settings, "nvidia_model", "minimaxai/minimax-m3.1-flash"),
+                nvidia_model=getattr(settings, "nvidia_model", "qwen/qwen4-35b-a3b"),
             )
             send_community_pack(
                 bot_token=settings.telegram_bot_token,
@@ -668,7 +682,7 @@ def run_community_posts() -> int:
         seed_key=datetime.now(timezone.utc).strftime("%Y-%m-%d"),
         api_keys=getattr(settings, "gemini_api_keys", None),
         nvidia_api_keys=getattr(settings, "nvidia_api_keys", None),
-        nvidia_model=getattr(settings, "nvidia_model", "minimaxai/minimax-m3.1-flash"),
+        nvidia_model=getattr(settings, "nvidia_model", "qwen/qwen4-35b-a3b"),
     )
     send_community_pack(
         bot_token=settings.telegram_bot_token,
