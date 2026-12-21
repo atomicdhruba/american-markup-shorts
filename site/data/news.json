@@ -1,7 +1,23 @@
 {
   "brand": "The American Markup",
-  "updated_at": "2026-12-20T12:39:21Z",
+  "updated_at": "2026-12-21T06:27:33Z",
   "items": [
+    {
+      "slug": "my-son-will-receive-a-300-000-settlement-from-a-lawsuit-how-do-we-protect-it-fro-3c1f8f",
+      "published_at": "2026-12-21",
+      "format": "short",
+      "category": "Consumer Econ",
+      "category_slug": "consumer-econ",
+      "headline": "$300,000 lawsuit payout taxes",
+      "dek": "Discover how lawsuit settlements are taxed by the IRS and what you need to know about protecting a 300,000 dollar payout. \ud83d\udd14 New US money breakdowns daily at 3 PM ET \u2014 Subscribe on @americanmarkup",
+      "key_stat": "$30,000",
+      "takeaway": "Check the settlement category before filing",
+      "source_name": "MarketWatch Top",
+      "source_url": "https://www.marketwatch.com/story/we-want-to-avoid-any-costly-mistakes-my-son-will-receive-300-000-from-a-lawsuit-how-can-he-minimize-his-taxes-13852aef?mod=mw_rss_topstories",
+      "youtube_video_id": "7DICS3qhfmM",
+      "hook_style": "shock_metric",
+      "issue_no": "EX-20"
+    },
     {
       "slug": "where-did-nike-go-wrong-retail-analyst-matt-powell-on-how-it-lost-its-footing-c30084",
       "published_at": "2026-12-20",
