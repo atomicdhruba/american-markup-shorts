@@ -1,7 +1,23 @@
 {
   "brand": "The American Markup",
-  "updated_at": "2026-12-21T06:27:33Z",
+  "updated_at": "2026-12-22T06:30:09Z",
   "items": [
+    {
+      "slug": "evergreen-self-checkout-tip-screens",
+      "published_at": "2026-12-22",
+      "format": "short",
+      "category": "US Business",
+      "category_slug": "us-business",
+      "headline": "Why Coffee Counters Force 20 Percent Tips Instantly",
+      "dek": "Discover how modern checkout tablets default to pre-selected tip prompts to quietly shift labor costs onto everyday US shoppers. \ud83d\udd14 New US money breakdowns daily at 3 PM ET \u2014 Subscribe on @americanmarkup",
+      "key_stat": "25%",
+      "takeaway": "DEFAULT TIPS FUND LABOR",
+      "source_name": "US Business Case Bank",
+      "source_url": "https://www.consumerfinance.gov/",
+      "youtube_video_id": "iM8T1vSztQM",
+      "hook_style": "shock_metric",
+      "issue_no": "EX-21"
+    },
     {
       "slug": "my-son-will-receive-a-300-000-settlement-from-a-lawsuit-how-do-we-protect-it-fro-3c1f8f",
       "published_at": "2026-12-21",
