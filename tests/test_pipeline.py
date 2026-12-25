@@ -4238,6 +4238,198 @@ def test_dto_clamps_dot_grid_and_array_bounds_plus_topic_filters() -> None:
     assert score_us_money_appeal(good_consumer) > score_us_money_appeal(disaster)
 
 
+def test_longform_allows_280_plus_char_middle_scenes_while_shorts_enforce_caps(monkeypatch) -> None:
+    import pytest
+    from pipeline import longform as lf
+    from pipeline import main as pm
+    from pipeline import script_generator as sg
+    from pipeline.models import LongFormBlueprint, ShortBlueprint
+
+    long_scene_text = (
+        "When everyday American families compare a flat monthly bill against the real cumulative checkout cost "
+        "over twelve months of silent fees, the retail company pockets far more margin from renewal friction than "
+        "any shopper expects from the front sticker price on the store wall."
+    )
+    assert 265 < len(long_scene_text) <= 420
+
+    # ShortBlueprint must still reject >260 char middle scenes
+    short_raw = pm._demo_blueprint().model_dump()
+    short_raw["scenes"][1]["narration"] = long_scene_text
+    with pytest.raises(Exception, match="Shorts cap"):
+        ShortBlueprint.model_validate(short_raw)
+
+    # LongFormBlueprint validates cleanly with 275-char middle scenes (above old 260-char trap)
+    lf_bp = LongFormBlueprint.model_validate(
+        {
+            "hook_style": "contrarian_myth",
+            "sub_niche": "consumer_economics",
+            "accent_color": "#22C55E",
+            "title": "Why Retail Protection Plans Profit When You Forget",
+            "description": "Breaking down why store protection plans quietly outperform hardware profits for US electronics retailers.",
+            "tags": ["extended warranty", "retail margin", "consumer economics", "checkout markup", "american markup"],
+            "pinned_comment": "Do you ever buy the extended protection plan at checkout?",
+            "chapters": [
+                {
+                    "chapter_title": "1. The Checkout Question",
+                    "scenes": [
+                        {
+                            "scene_type": "hook_split",
+                            "kicker": "CHECKOUT MATH",
+                            "headline": "Half The Price Stays Profit",
+                            "left_label": "Hardware",
+                            "left_value": "5% Margin",
+                            "right_label": "Warranty",
+                            "right_value": "50%+ Margin",
+                            "narration": "Every time a cashier asks you to add forty-dollar coverage, the store earns more from the plan than the gadget.",
+                        },
+                        {
+                            "scene_type": "stat_counter",
+                            "eyebrow": "PURE MARGIN",
+                            "number_prefix": "",
+                            "target_number": 50,
+                            "number_suffix": "%+",
+                            "decimals": 0,
+                            "caption": "Share of protection premiums retained by retailers",
+                            "narration": long_scene_text,
+                        },
+                    ],
+                },
+                {
+                    "chapter_title": "2. Failure Rate Reality",
+                    "scenes": [
+                        {
+                            "scene_type": "bar_chart",
+                            "chart_title": "2-YEAR DEFECT VS FEAR",
+                            "bars": [
+                                {"label": "Early Defect", "value": 8, "display_value": "8%", "highlight": False},
+                                {"label": "Claim Paid", "value": 4, "display_value": "4%", "highlight": True},
+                            ],
+                            "footnote": "Most failures happen after coverage expires",
+                            "narration": long_scene_text,
+                        },
+                        {
+                            "scene_type": "flow_diagram",
+                            "diagram_title": "WARRANTY PROFIT ENGINE",
+                            "steps": [
+                                {"title": "Checkout Fear", "detail": "Buyers overpay for worst-case risk"},
+                                {"title": "Redemption Friction", "detail": "Receipt & claim steps deter payouts"},
+                                {"title": "Store Split", "detail": "Retailer keeps unused premium pool"},
+                            ],
+                            "narration": long_scene_text,
+                        },
+                        {
+                            "scene_type": "comparison_table",
+                            "table_title": "HARDWARE VS PROTECTION",
+                            "left_header": "Laptop",
+                            "right_header": "Plan",
+                            "rows": [
+                                {"feature": "Gross Margin", "left_value": "8%", "right_value": "55%", "winner": "right"},
+                                {"feature": "Inventory", "left_value": "Heavy", "right_value": "Zero", "winner": "right"},
+                            ],
+                            "narration": long_scene_text,
+                        },
+                    ],
+                },
+                {
+                    "chapter_title": "3. Who Actually Wins",
+                    "scenes": [
+                        {
+                            "scene_type": "dollar_split",
+                            "split_title": "WHERE YOUR $40 PLAN GOES",
+                            "total_bill": "$40.00",
+                            "segments": [
+                                {"label": "Retailer Cut", "share_pct": 55, "display_amount": "$22.00", "highlight": True},
+                                {"label": "Admin & Claims", "share_pct": 45, "display_amount": "$18.00", "highlight": False},
+                            ],
+                            "footnote": "Breakage turns low claim rates into store profit",
+                            "narration": long_scene_text,
+                        },
+                        {
+                            "scene_type": "dot_grid",
+                            "grid_title": "UNUSED PLANS",
+                            "highlighted_count": 78,
+                            "extra_count": 0,
+                            "stat_headline": "78% Unclaimed",
+                            "stat_label": "Plans never claimed on time",
+                            "subtext": "Retailers price policies around short replacement cycles",
+                            "narration": long_scene_text,
+                        },
+                        {
+                            "scene_type": "receipt_breakdown",
+                            "receipt_title": "CHECKOUT TOTAL",
+                            "items": [
+                                {"label": "TV Hardware", "amount": "$500", "highlight": False, "tag": "LOW MARGIN"},
+                                {"label": "2-Yr Plan", "amount": "$75", "highlight": True, "tag": "HIGH MARGIN"},
+                            ],
+                            "total_label": "Margin Boost",
+                            "total_value": "+$40 Net",
+                            "stamp_text": "PROFIT DRIVER",
+                            "narration": long_scene_text,
+                        },
+                    ],
+                },
+                {
+                    "chapter_title": "4. Smarter Alternative",
+                    "scenes": [
+                        {
+                            "scene_type": "timeline_stack",
+                            "timeline_title": "WARRANTY TIMELINE",
+                            "events": [
+                                {"year": "Year 1", "event": "Maker Coverage", "detail": "Already free from brand"},
+                                {"year": "Year 2", "event": "Overlap Window", "detail": "Duplicate coverage expires"},
+                                {"year": "Year 3+", "event": "Wear & Tear", "detail": "Most claims denied anyway"},
+                            ],
+                            "narration": long_scene_text,
+                        },
+                        {
+                            "scene_type": "loop_closer",
+                            "takeaway_label": "CHECKOUT REALITY",
+                            "payoff_headline": "Extended Plans Fund Retail Discounts",
+                            "loop_prompt": "SKIP THE UPSELL ->",
+                            "narration": "Once you realize how much duplicate Year One overlap sits inside that fee, declining the counter upsell protects your wallet every trip.",
+                        },
+                    ],
+                },
+            ],
+        }
+    )
+    assert len(lf_bp.scenes) == 10
+    assert sum(len(s.narration.split()) for s in lf_bp.scenes) >= 350
+
+    # Validation-only failures must NOT poison good topics via on_topic_rejected
+    rejected_slugs: list[str] = []
+    short_dto = lf.LongFormBlueprintDTO(
+        hook_style="contrarian_myth",
+        sub_niche="consumer_economics",
+        accent_color="#22C55E",
+        title="Bad Short Draft",
+        description="Too short.",
+        tags=["a", "b", "c", "d", "e"],
+        pinned_comment="Question?",
+        chapters=[
+            lf.LongFormChapterDTO(
+                chapter_title="1. Too Short",
+                scenes=[sg.GeminiSceneDTO(scene_type="hook_split", narration="Way too short.", sfx="hook_hit", hook_split=sg.HookSplitPayload(kicker="A", headline="B", left_label="C", left_value="1", right_label="D", right_value="2"))],
+            )
+        ],
+    )
+    monkeypatch.setattr(lf, "_generate_structured", lambda *a, **kw: short_dto)
+    monkeypatch.setattr(lf, "_generate_winning_hook", lambda **kw: None)
+    t1 = TopicCandidate(slug="good-evergreen-1", title="Topic One", source_name="FTC", source_url="https://www.ftc.gov/", summary="Real business breakdown summary.")
+    t2 = TopicCandidate(slug="good-evergreen-2", title="Topic Two", source_name="CFPB", source_url="https://www.consumerfinance.gov/", summary="Real fintech breakdown summary.")
+    with pytest.raises(Exception):
+        lf.create_verified_longform_blueprint(
+            api_key="dummy-key",
+            model="gemini-2.5-flash",
+            candidates=[t1, t2],
+            weights={},
+            max_attempts=1,
+            max_topic_fallbacks=2,
+            on_topic_rejected=lambda cand, r: rejected_slugs.append(cand.slug),
+        )
+    assert rejected_slugs == []
+
+
 
 
 

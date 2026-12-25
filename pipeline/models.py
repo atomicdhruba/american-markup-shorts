@@ -60,7 +60,7 @@ class HookSplitScene(BaseModel):
     right_label: str = Field(..., max_length=22)
     right_value: str = Field(..., max_length=18)
     broll_query: str = Field(default="american retail checkout", max_length=60)
-    narration: str = Field(..., min_length=15, max_length=220)
+    narration: str = Field(..., min_length=15, max_length=260)
     sfx: SfxName = "hook_hit"
 
 
@@ -75,7 +75,7 @@ class StatCounterScene(BaseModel):
     decimals: int = Field(default=0, ge=0, le=2)
     caption: str = Field(..., max_length=70)
     broll_query: str = Field(default="us dollar cash money", max_length=60)
-    narration: str = Field(..., min_length=15, max_length=260)
+    narration: str = Field(..., min_length=15, max_length=420)
     sfx: SfxName = "pop"
 
 
@@ -96,7 +96,7 @@ class BarChartScene(BaseModel):
     bars: list[BarDatum] = Field(..., min_length=2, max_length=4)
     footnote: str = Field(default="", max_length=48)
     broll_query: str = Field(default="retail shopping aisle", max_length=60)
-    narration: str = Field(..., min_length=15, max_length=260)
+    narration: str = Field(..., min_length=15, max_length=420)
     sfx: SfxName = "tick"
 
 
@@ -114,7 +114,7 @@ class FlowDiagramScene(BaseModel):
     diagram_title: str = Field(..., max_length=44)
     steps: list[FlowStep] = Field(..., min_length=3, max_length=3)
     broll_query: str = Field(default="credit card terminal payment", max_length=60)
-    narration: str = Field(..., min_length=20, max_length=280)
+    narration: str = Field(..., min_length=20, max_length=420)
     sfx: SfxName = "whoosh"
 
 
@@ -127,7 +127,7 @@ class CalloutCardScene(BaseModel):
     highlight_phrase: str = Field(..., max_length=42)
     subtext: str = Field(..., max_length=80)
     broll_query: str = Field(default="person checking receipt", max_length=60)
-    narration: str = Field(..., min_length=15, max_length=260)
+    narration: str = Field(..., min_length=15, max_length=420)
     sfx: SfxName = "pop"
 
 
@@ -139,7 +139,7 @@ class LoopCloserScene(BaseModel):
     payoff_headline: str = Field(..., max_length=58)
     loop_prompt: str = Field(..., max_length=48, description="Short editorial loop cue like FOLLOW THE DOLLAR ->")
     broll_query: str = Field(default="cash register checkout store", max_length=60)
-    narration: str = Field(..., min_length=15, max_length=220)
+    narration: str = Field(..., min_length=15, max_length=260)
     sfx: SfxName = "whoosh"
 
 
@@ -161,7 +161,7 @@ class ComparisonTableScene(BaseModel):
     right_header: str = Field(..., max_length=18)
     rows: list[ComparisonRow] = Field(..., min_length=2, max_length=4)
     broll_query: str = Field(default="american consumer shopping", max_length=60)
-    narration: str = Field(..., min_length=15, max_length=260)
+    narration: str = Field(..., min_length=15, max_length=420)
     sfx: SfxName = "tick"
 
 
@@ -180,7 +180,7 @@ class TimelineStackScene(BaseModel):
     timeline_title: str = Field(..., max_length=44)
     events: list[TimelineEvent] = Field(..., min_length=3, max_length=5)
     broll_query: str = Field(default="wall street city skyline", max_length=60)
-    narration: str = Field(..., min_length=15, max_length=280)
+    narration: str = Field(..., min_length=15, max_length=420)
     sfx: SfxName = "tick"
 
 
@@ -192,7 +192,7 @@ class QuoteHighlightScene(BaseModel):
     attribution: str = Field(..., max_length=36)
     context: str = Field(default="", max_length=80)
     broll_query: str = Field(default="newspaper financial documents", max_length=60)
-    narration: str = Field(..., min_length=15, max_length=260)
+    narration: str = Field(..., min_length=15, max_length=420)
     sfx: SfxName = "pop"
 
 
@@ -215,7 +215,7 @@ class ReceiptBreakdownScene(BaseModel):
     total_value: str = Field(..., max_length=14)
     stamp_text: str = Field(..., max_length=20)
     broll_query: str = Field(default="grocery store checkout receipt", max_length=60)
-    narration: str = Field(..., min_length=15, max_length=260)
+    narration: str = Field(..., min_length=15, max_length=420)
     sfx: SfxName = "stamp"
 
 
@@ -237,7 +237,7 @@ class DollarSplitScene(BaseModel):
     segments: list[DollarSplitSegment] = Field(..., min_length=2, max_length=4)
     footnote: str = Field(default="", max_length=48)
     broll_query: str = Field(default="counting dollar bills cash", max_length=60)
-    narration: str = Field(..., min_length=15, max_length=260)
+    narration: str = Field(..., min_length=15, max_length=420)
     sfx: SfxName = "cash"
 
 
@@ -252,7 +252,7 @@ class DotGridScene(BaseModel):
     stat_label: str = Field(..., max_length=34)
     subtext: str = Field(default="", max_length=72)
     broll_query: str = Field(default="crowded american supermarket", max_length=60)
-    narration: str = Field(..., min_length=15, max_length=260)
+    narration: str = Field(..., min_length=15, max_length=420)
     sfx: SfxName = "pop"
 
 
@@ -274,7 +274,7 @@ class LineChartScene(BaseModel):
     trend_badge: str = Field(default="", max_length=18)
     footnote: str = Field(default="", max_length=48)
     broll_query: str = Field(default="us dollar bills dark table", max_length=60)
-    narration: str = Field(..., min_length=15, max_length=260)
+    narration: str = Field(..., min_length=15, max_length=420)
     sfx: SfxName = "tick"
 
 
@@ -290,7 +290,7 @@ class DocumentZoomScene(BaseModel):
     stamp_text: str = Field(default="", max_length=20)
     footnote: str = Field(default="", max_length=48)
     broll_query: str = Field(default="newspaper financial documents", max_length=60)
-    narration: str = Field(..., min_length=15, max_length=260)
+    narration: str = Field(..., min_length=15, max_length=420)
     sfx: SfxName = "stamp"
 
 
@@ -358,6 +358,16 @@ class ShortBlueprint(BaseModel):
             raise ValueError("First scene must be hook_split for strong 0-2s retention")
         if self.scenes[-1].scene_type != "loop_closer":
             raise ValueError("Last scene must be loop_closer for replay retention")
+        for idx, sc in enumerate(self.scenes):
+            limit = (
+                220
+                if sc.scene_type in {"hook_split", "loop_closer"}
+                else (280 if sc.scene_type in {"flow_diagram", "timeline_stack"} else 260)
+            )
+            if len(sc.narration) > limit:
+                raise ValueError(
+                    f"Short scene {idx} ({sc.scene_type}) narration {len(sc.narration)} chars exceeds {limit}-char Shorts cap"
+                )
         total_words = sum(len(s.narration.split()) for s in self.scenes)
         if not (55 <= total_words <= 155):
             raise ValueError(

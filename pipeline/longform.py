@@ -189,15 +189,15 @@ SPOKEN DOCUMENTARY VOICE & CASCADING STORY LOOP PLAYBOOK (CRITICAL):
    STRICTLY FORBIDDEN PHRASES & LEAKY TRANSITIONS: "Examining a simple...", "demonstrates how", "command astonishing", "negligible additional cost", "scales seamlessly", "frequently observe", "in today's economy", "furthermore", "delve into", "Moving on to...", "Another factor is...", "So anyway, the next...".
 3. CO-DESIGNED PACKAGING (NO 3X PARAPHRASE): Title sets the intrigue, `thumbnail_hook` poses the visual mystery, and Scene 0 immediately drops viewers into the conflict in <=20 words WITHOUT repeating `title` verbatim.
 4. CASCADING CHAPTER LOOPS & ZERO-DEAD-AIR RE-HOOKS (4 chapters, `chapter_title` 4-36 chars each):
-   - Chapter 1 ("Stakes & Macro Big Question"): 3 scenes opening with `hook_split` (<=200 chars) landing real consumer stakes + planting `callback_detail` WITHOUT giving away the answer yet. End with an urgent unresolved question jumping directly into Chapter 2.
+   - Chapter 1 ("Stakes & Macro Big Question"): 3 scenes opening with `hook_split` (<=240 chars) landing real consumer stakes + planting `callback_detail` WITHOUT giving away the answer yet. End with an urgent unresolved question jumping directly into Chapter 2.
    - Chapter 2 ("Assumption A vs. Twist B"): 3-4 scenes contrasting what buyers assume (`expected_path_a`) before snapping into the earned dollar split/receipt breakdown (`actual_twist_b` via `receipt_breakdown`, `dollar_split`, `flow_diagram`). End immediately with a sharp escalation Re-Hook (e.g., "If stores hate losing that cut, why don't they just refuse it?").
    - Chapter 3 ("Escalated Micro-Loop & Moat"): 3-4 scenes revealing margins, moats, and leverage (`bar_chart`, `comparison_table`, `timeline_stack`). End on a curiosity bridge straight into Chapter 4.
-   - Chapter 4 ("Callback Payoff & Takeaway"): 3 scenes ending with `loop_closer` (<=200 chars) resolving `callback_detail` cleanly and delivering a fresh consumer insight (never repeating Scene 0 verbatim).
+   - Chapter 4 ("Callback Payoff & Takeaway"): 3 scenes ending with `loop_closer` (<=240 chars) resolving `callback_detail` cleanly and delivering a fresh consumer insight (never repeating Scene 0 verbatim).
 5. EXHIBIT WALKTHROUGH & REAL QUOTES: On data visuals (`receipt_breakdown`, `dollar_split`, `bar_chart`, `stat_counter`), explicitly walk viewers through at least 1-2 numbers visible on screen rather than summarizing vaguely. Only use `quote_highlight` for a real named person, company filing, or agency from the brief—NEVER write `"Leading financial analysts"` or `"Experts say"`.
 6. SCENES & TIMING (3-TO-4 MINUTE DOCUMENTARY — NOT A SHORT):
    - Total 12 to 15 scenes across 4 chapters (`3-4` scenes per chapter). NEVER repeat adjacent `scene_type`; use >=5 distinct visual templates.
-   - CRITICAL WORD BUDGET: Total spoken words MUST be 340 to 540 words (under 280 words fails validation automatically). Write 13-20 words on `hook_split`, 18-28 words on `loop_closer`, and 26-38 spoken words (~165-235 chars, two tight punchy sentences walking through exact numbers) on EVERY middle scene. NEVER write short 10-word Shorts lines!
-   - Character caps per `narration`: <= 200 chars on `hook_split`/`loop_closer`, <= 245 chars on middle scenes.
+   - CRITICAL WORD BUDGET: Total spoken words MUST be 340 to 540 words (under 280 words fails validation automatically). Write 13-20 words on `hook_split`, 18-28 words on `loop_closer`, and 26-38 spoken words (~170-260 chars, two tight punchy sentences walking through exact numbers) on EVERY middle scene. NEVER write short 10-word Shorts lines!
+   - Character caps per `narration`: <= 250 chars on `hook_split`/`loop_closer`, <= 380 chars on middle scenes.
 - `story_loop`: object with `consumer_stakes`, `big_question`, `expected_path_a`, `actual_twist_b`, `callback_detail` (internal plan only)
 - `hook_style`: one of "shock_metric", "contrarian_myth", "hidden_mechanism", "costly_mistake".
 - `sub_niche`: one of "us_business_money", "consumer_economics", "fintech_and_cards", "ai_business_models", "big_tech_money".
@@ -270,7 +270,7 @@ def create_verified_longform_blueprint(
     candidates: list[TopicCandidate],
     weights: dict[str, dict[str, float]],
     max_attempts: int = 3,
-    max_topic_fallbacks: int = 2,
+    max_topic_fallbacks: int = 3,
     on_topic_rejected: Callable[[TopicCandidate, list[str]], None] | None = None,
     seed_key: str = "",
     api_keys: list[str] | None = None,
@@ -348,7 +348,8 @@ def create_verified_longform_blueprint(
             reasons = (topic_verdict.reasons if topic_verdict else None) or (
                 [_format_validation_feedback(topic_error, is_longform=True)] if topic_error else ["QA rejected"]
             )
-            if on_topic_rejected is not None:
+            # Only record content/policy rejections; do not blacklist valid evergreen topics on internal schema/API retries.
+            if on_topic_rejected is not None and topic_verdict is not None:
                 on_topic_rejected(topic, reasons)
             if idx + 1 < len(topic_pool):
                 print(f"[longform] Topic '{topic.slug}' rejected; retrying '{topic_pool[idx + 1].slug}'...")

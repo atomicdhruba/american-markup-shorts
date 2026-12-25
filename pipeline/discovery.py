@@ -403,6 +403,8 @@ LOW_US_FIT_TERMS = {
     "charity", "philanthropy", "humanitarian", "aid", "grant", "grants",
     "earthquake", "earthquakes", "wildfire", "tornado", "hurricane", "flooding",
     "moneyist", "horoscope", "murder", "homicide", "divorce", "wedding",
+    "blue-collar", "career", "careers", "resumes", "hiring", "psychedelic",
+    "celebrity", "celebrities", "dunesday", "movie",
 }
 
 PERSONAL_ADVICE_LETTER_RE = re.compile(

@@ -971,7 +971,7 @@ def _format_validation_feedback(exc: Exception, *, is_longform: bool = False) ->
     summary = "; ".join(clean_lines[:4]) if clean_lines else re.sub(r"\s+", " ", str(exc))[:260]
     if is_longform and "word count" in summary.lower():
         summary += (
-            " -> EXPAND EVERY SCENE: write 26-38 spoken words (~170-235 chars) per middle scene "
+            " -> EXPAND EVERY SCENE: write 26-40 spoken words (~175-280 chars) per middle scene "
             "across 12-15 scenes so total spoken words reach 340-520 (minimum 280)."
         )
     return summary[:520]
