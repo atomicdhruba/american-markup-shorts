@@ -956,6 +956,75 @@ def _clip_ui_text(value: Any, max_len: int) -> str:
     return cut if len(cut) >= max(4, max_len // 3) else txt[:max_len].rstrip()
 
 
+def _format_validation_feedback(exc: Exception, *, is_longform: bool = False) -> str:
+    """Summarize Pydantic/value errors concisely for LLM retries without dumping raw dicts."""
+    clean_lines: list[str] = []
+    for raw_line in str(exc).splitlines():
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("For further information visit"):
+            continue
+        if stripped.startswith(("1 validation error", "2 validation errors", "3 validation errors")):
+            continue
+        stripped = re.sub(r"\s*\[type=[^\]]*input_value=.*$", "", stripped).strip()
+        if stripped:
+            clean_lines.append(stripped)
+    summary = "; ".join(clean_lines[:4]) if clean_lines else re.sub(r"\s+", " ", str(exc))[:260]
+    if is_longform and "word count" in summary.lower():
+        summary += (
+            " -> EXPAND EVERY SCENE: write 26-38 spoken words (~170-235 chars) per middle scene "
+            "across 12-15 scenes so total spoken words reach 340-520 (minimum 280)."
+        )
+    return summary[:520]
+
+
+def _coerce_float(raw: Any, default: float) -> float:
+    if raw is None or raw == "":
+        return default
+    try:
+        return float(raw)
+    except (TypeError, ValueError):
+        return default
+
+
+def _clamp_scene_payload_bounds(st: str, payload: dict[str, Any]) -> None:
+    """Clamp numeric, enum, and array bounds on scene payloads before strict validation."""
+    if st == "dot_grid":
+        hl = int(round(_coerce_float(payload.get("highlighted_count"), 1.0)))
+        ex = int(round(_coerce_float(payload.get("extra_count"), 0.0)))
+        if hl > 100 and ex == 0:
+            ex = hl - 100
+        payload["highlighted_count"] = max(1, min(100, hl))
+        payload["extra_count"] = max(0, min(20, ex))
+    elif st == "stat_counter":
+        dec = int(round(_coerce_float(payload.get("decimals"), 0.0)))
+        payload["decimals"] = max(0, min(2, dec))
+    elif st == "bar_chart":
+        bars = list(payload.get("bars") or [])[:4]
+        for b in bars:
+            if isinstance(b, dict):
+                b["value"] = max(0.01, _coerce_float(b.get("value"), 1.0))
+        payload["bars"] = bars
+    elif st == "comparison_table":
+        rows = list(payload.get("rows") or [])[:4]
+        for r in rows:
+            if isinstance(r, dict):
+                w = str(r.get("winner") or "tie").strip().lower()
+                r["winner"] = w if w in {"left", "right", "tie"} else "tie"
+        payload["rows"] = rows
+    elif st == "dollar_split":
+        segs = list(payload.get("segments") or [])[:4]
+        for seg in segs:
+            if isinstance(seg, dict):
+                seg["share_pct"] = max(0.5, min(100.0, _coerce_float(seg.get("share_pct"), 10.0)))
+        payload["segments"] = segs
+    elif st == "timeline_stack":
+        payload["events"] = list(payload.get("events") or [])[:5]
+    elif st == "receipt_breakdown":
+        payload["items"] = list(payload.get("items") or [])[:4]
+    elif st == "line_chart":
+        payload["points"] = list(payload.get("points") or [])[:6]
+
+
 def _dto_scene_to_dict(sc: GeminiSceneDTO) -> dict[str, Any]:
     """Convert a single LLM scene DTO into a strict SceneInput dict payload."""
     st = (sc.scene_type or "").strip()
@@ -985,6 +1054,7 @@ def _dto_scene_to_dict(sc: GeminiSceneDTO) -> dict[str, Any]:
                 for field, max_len in item_limits.items():
                     if field in item:
                         item[field] = _clip_ui_text(item[field], max_len)
+    _clamp_scene_payload_bounds(st, payload)
     payload["scene_type"] = st
     if st == "hook_split":
         hv = str(payload.get("hook_variant") or "spotlight_stat").strip()
@@ -1008,14 +1078,14 @@ def _dto_to_blueprint(dto: GeminiBlueprintDTO) -> ShortBlueprint:
             "hook_style": dto.hook_style.strip(),
             "sub_niche": dto.sub_niche.strip(),
             "accent_color": dto.accent_color.strip(),
-            "title": dto.title.strip(),
-            "description": dto.description.strip(),
-            "tags": [t.strip() for t in dto.tags if t.strip()],
-            "pinned_comment": dto.pinned_comment.strip(),
+            "title": _clip_ui_text(dto.title, 65),
+            "description": _clip_ui_text(dto.description, 1480),
+            "tags": [t.strip() for t in dto.tags if t.strip()][:15],
+            "pinned_comment": _clip_ui_text(dto.pinned_comment, 220),
             "instagram_caption": (dto.instagram_caption or "").strip(),
             "facebook_caption": (dto.facebook_caption or "").strip(),
-            "thumbnail_stat": (dto.thumbnail_stat or "").strip(),
-            "thumbnail_hook": (dto.thumbnail_hook or "").strip(),
+            "thumbnail_stat": (dto.thumbnail_stat or "").strip()[:18],
+            "thumbnail_hook": (dto.thumbnail_hook or "").strip()[:36],
             "synthetic_media_disclosure": False,
             "scenes": scenes,
         }
@@ -1712,7 +1782,7 @@ def _draft_and_review_topic(
             )
         except (ValidationError, ValueError) as exc:
             last_error = exc
-            feedback = [f"Schema/length validation failed: {exc}"]
+            feedback = [f"Schema/length validation failed: {_format_validation_feedback(exc)}"]
             continue
 
         verdict = review_blueprint(client, model, topic, blueprint)

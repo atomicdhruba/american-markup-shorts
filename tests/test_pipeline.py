@@ -4164,6 +4164,80 @@ def test_dto_scene_to_dict_guards_str_attribute_collision_and_longform_retries(m
     assert len(bp.scenes) == 11
 
 
+def test_dto_clamps_dot_grid_and_array_bounds_plus_topic_filters() -> None:
+    from pipeline import script_generator as sg
+
+    oversized_dot = sg.GeminiSceneDTO(
+        scene_type="dot_grid",
+        narration="Costs jumped past one hundred percent across nearly every household utility bill nationwide.",
+        sfx="pop",
+        dot_grid=sg.DotGridPayload(
+            grid_title="SURGE SHARE",
+            highlighted_count=100,
+            extra_count=35,
+            stat_headline="135%",
+            stat_label="Cost surge vs baseline",
+            subtext="Clamped safely to grid display limits",
+        ),
+    )
+    dot_out = sg._dto_scene_to_dict(oversized_dot)
+    assert dot_out["highlighted_count"] == 100
+    assert dot_out["extra_count"] == 20
+
+    oversized_split = sg.GeminiSceneDTO(
+        scene_type="dollar_split",
+        narration="Every charge splits across network fees and store margin at checkout.",
+        sfx="cash",
+        dollar_split=sg.DollarSplitPayload(
+            split_title="FEE SPLIT",
+            total_bill="$100",
+            segments=[
+                sg.DollarSplitSegmentPayload(label="Core Cost", share_pct=110.0, display_amount="$110", highlight=True),
+                sg.DollarSplitSegmentPayload(label="Tiny Cut", share_pct=0.0, display_amount="$0", highlight=False),
+                sg.DollarSplitSegmentPayload(label="Fee 3", share_pct=5.0, display_amount="$5", highlight=False),
+                sg.DollarSplitSegmentPayload(label="Fee 4", share_pct=5.0, display_amount="$5", highlight=False),
+                sg.DollarSplitSegmentPayload(label="Extra 5", share_pct=5.0, display_amount="$5", highlight=False),
+            ],
+            footnote="Clamps to 4 segments and valid pct range",
+        ),
+    )
+    split_out = sg._dto_scene_to_dict(oversized_split)
+    assert len(split_out["segments"]) == 4
+    assert split_out["segments"][0]["share_pct"] == 100.0
+    assert split_out["segments"][1]["share_pct"] == 0.5
+
+    fb = sg._format_validation_feedback(
+        ValueError("1 validation error for LongFormBlueprint\n  Value error, Long-form narration word count 155 outside 280-980 [type=value_error, input_value={'huge': 1}]"),
+        is_longform=True,
+    )
+    assert "input_value" not in fb
+    assert "EXPAND EVERY SCENE" in fb
+
+    good_consumer = TopicCandidate(
+        slug="extended-warranty",
+        title="Why Cashiers Always Push the $40 Extended Protection Plan",
+        source_name="US Business Case Bank",
+        source_url="https://www.ftc.gov/",
+        summary="Retailers keep roughly 50% of extended warranty premiums as pure profit.",
+    )
+    moneyist = TopicCandidate(
+        slug="moneyist-son",
+        title="My son will receive $300,000 from a lawsuit — the Moneyist explains",
+        source_name="MarketWatch Top",
+        source_url="https://example.com/m",
+        summary="How should we protect this money for my son?",
+    )
+    disaster = TopicCandidate(
+        slug="quake-us",
+        title="For residents living in the US, June's earthquakes still reverberate",
+        source_name="NPR",
+        source_url="https://example.com/q",
+        summary="Families recount how the earthquake shook homes.",
+    )
+    assert score_us_money_appeal(good_consumer) > score_us_money_appeal(moneyist)
+    assert score_us_money_appeal(good_consumer) > score_us_money_appeal(disaster)
+
+
 
 
 

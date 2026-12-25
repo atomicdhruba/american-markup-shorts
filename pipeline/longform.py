@@ -23,7 +23,9 @@ from .script_generator import (
     StoryLoopPlanDTO,
     _apply_nvidia_cross_critic,
     _build_rotating_gemini_clients,
+    _clip_ui_text,
     _dto_scene_to_dict,
+    _format_validation_feedback,
     _generate_structured,
     _generate_winning_hook,
     _pick_weighted_guidance,
@@ -84,11 +86,12 @@ def build_youtube_chapters_block(scenes: list[RenderedSceneProps], fps: int = 30
 
 def _dto_to_longform_blueprint(dto: LongFormBlueprintDTO) -> LongFormBlueprint:
     chapters: list[dict[str, Any]] = []
-    for ch in dto.chapters:
+    for ch in dto.chapters[:6]:
+        scenes = [_dto_scene_to_dict(sc) for sc in ch.scenes]
         chapters.append(
             {
-                "chapter_title": ch.chapter_title.strip()[:48],
-                "scenes": [_dto_scene_to_dict(sc) for sc in ch.scenes],
+                "chapter_title": _clip_ui_text(ch.chapter_title, 48),
+                "scenes": scenes[:4],
             }
         )
     return LongFormBlueprint.model_validate(
@@ -96,12 +99,12 @@ def _dto_to_longform_blueprint(dto: LongFormBlueprintDTO) -> LongFormBlueprint:
             "hook_style": dto.hook_style.strip(),
             "sub_niche": dto.sub_niche.strip(),
             "accent_color": dto.accent_color.strip(),
-            "title": dto.title.strip(),
-            "description": dto.description.strip(),
-            "tags": [t.strip() for t in dto.tags if t.strip()],
-            "pinned_comment": dto.pinned_comment.strip(),
-            "thumbnail_stat": (dto.thumbnail_stat or "").strip(),
-            "thumbnail_hook": (dto.thumbnail_hook or "").strip(),
+            "title": _clip_ui_text(dto.title, 85),
+            "description": _clip_ui_text(dto.description, 4480),
+            "tags": [t.strip() for t in dto.tags if t.strip()][:15],
+            "pinned_comment": _clip_ui_text(dto.pinned_comment, 240),
+            "thumbnail_stat": (dto.thumbnail_stat or "").strip()[:18],
+            "thumbnail_hook": (dto.thumbnail_hook or "").strip()[:36],
             "synthetic_media_disclosure": False,
             "chapters": chapters,
         }
@@ -191,7 +194,10 @@ SPOKEN DOCUMENTARY VOICE & CASCADING STORY LOOP PLAYBOOK (CRITICAL):
    - Chapter 3 ("Escalated Micro-Loop & Moat"): 3-4 scenes revealing margins, moats, and leverage (`bar_chart`, `comparison_table`, `timeline_stack`). End on a curiosity bridge straight into Chapter 4.
    - Chapter 4 ("Callback Payoff & Takeaway"): 3 scenes ending with `loop_closer` (<=200 chars) resolving `callback_detail` cleanly and delivering a fresh consumer insight (never repeating Scene 0 verbatim).
 5. EXHIBIT WALKTHROUGH & REAL QUOTES: On data visuals (`receipt_breakdown`, `dollar_split`, `bar_chart`, `stat_counter`), explicitly walk viewers through at least 1-2 numbers visible on screen rather than summarizing vaguely. Only use `quote_highlight` for a real named person, company filing, or agency from the brief—NEVER write `"Leading financial analysts"` or `"Experts say"`.
-6. SCENES & TIMING: Total 12 to 15 scenes (`24-36` spoken words per middle scene; STRICTLY <= 200 chars on hook_split/loop_closer and <= 240 chars on middle scenes), totaling 360 to 540 words. NEVER repeat adjacent `scene_type`. Use >=5 distinct visual templates.
+6. SCENES & TIMING (3-TO-4 MINUTE DOCUMENTARY — NOT A SHORT):
+   - Total 12 to 15 scenes across 4 chapters (`3-4` scenes per chapter). NEVER repeat adjacent `scene_type`; use >=5 distinct visual templates.
+   - CRITICAL WORD BUDGET: Total spoken words MUST be 340 to 540 words (under 280 words fails validation automatically). Write 13-20 words on `hook_split`, 18-28 words on `loop_closer`, and 26-38 spoken words (~165-235 chars, two tight punchy sentences walking through exact numbers) on EVERY middle scene. NEVER write short 10-word Shorts lines!
+   - Character caps per `narration`: <= 200 chars on `hook_split`/`loop_closer`, <= 245 chars on middle scenes.
 - `story_loop`: object with `consumer_stakes`, `big_question`, `expected_path_a`, `actual_twist_b`, `callback_detail` (internal plan only)
 - `hook_style`: one of "shock_metric", "contrarian_myth", "hidden_mechanism", "costly_mistake".
 - `sub_niche`: one of "us_business_money", "consumer_economics", "fintech_and_cards", "ai_business_models", "big_tech_money".
@@ -301,6 +307,8 @@ def create_verified_longform_blueprint(
                 mode="longform",
             )
             feedback: list[str] | None = None
+            topic_verdict: CriticVerdict | None = None
+            topic_error: Exception | None = None
             for _ in range(max_attempts):
                 try:
                     bp = _generate_longform_draft(
@@ -313,8 +321,11 @@ def create_verified_longform_blueprint(
                         winning_hook=winning_hook,
                     )
                 except (ValidationError, ValueError) as exc:
+                    topic_error = exc
                     last_error = exc
-                    feedback = [f"Schema/structure validation failed: {exc}"]
+                    feedback = [
+                        f"Schema/structure validation failed: {_format_validation_feedback(exc, is_longform=True)}"
+                    ]
                     continue
 
                 verdict = _review_longform_draft(
@@ -328,12 +339,15 @@ def create_verified_longform_blueprint(
                 last_topic = topic
                 last_bp = bp
                 last_verdict = verdict
+                topic_verdict = verdict
                 if verdict.approved:
                     bp = apply_packaging_upgrades(bp, topic, is_longform=True)
                     return topic, bp, verdict
                 feedback = verdict.reasons or ["Tighten narrative flow and factual precision."]
 
-            reasons = (last_verdict.reasons if last_verdict else None) or ([str(last_error)] if last_error else ["QA rejected"])
+            reasons = (topic_verdict.reasons if topic_verdict else None) or (
+                [_format_validation_feedback(topic_error, is_longform=True)] if topic_error else ["QA rejected"]
+            )
             if on_topic_rejected is not None:
                 on_topic_rejected(topic, reasons)
             if idx + 1 < len(topic_pool):

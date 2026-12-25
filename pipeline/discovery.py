@@ -401,7 +401,15 @@ LOW_US_FIT_TERMS = {
     "cricket", "bollywood", "rupee", "lakh", "crore", "kernel", "rust", "linux",
     "compiler", "kubernetes", "debian", "donor", "donation", "nonprofit",
     "charity", "philanthropy", "humanitarian", "aid", "grant", "grants",
+    "earthquake", "earthquakes", "wildfire", "tornado", "hurricane", "flooding",
+    "moneyist", "horoscope", "murder", "homicide", "divorce", "wedding",
 }
+
+PERSONAL_ADVICE_LETTER_RE = re.compile(
+    r"\b(?:moneyist|my\s+(?:son|daughter|wife|husband|mother|father|nephew|niece)|"
+    r"i\s+just\s+sold|i\s+put\s+\$[\d,]+|should\s+we\s+protect|we\s+inherited)\b",
+    flags=re.IGNORECASE,
+)
 
 DRY_CORPORATE_TERMS = {
     "treasury", "yield", "appoints", "board", "ebitda", "dividend", "guidance",
@@ -460,6 +468,8 @@ def score_us_money_appeal(candidate: TopicCandidate) -> float:
     score -= 2.5 * len(tokens & DRY_CORPORATE_TERMS)
     if (tokens & OBSCURE_ENFORCEMENT_TERMS) and not has_famous_brand:
         score -= 5.0 * len(tokens & OBSCURE_ENFORCEMENT_TERMS)
+    if PERSONAL_ADVICE_LETTER_RE.search(blob):
+        score -= 10.0
 
     dollar_hits = re.findall(r"\$\s?\d+", blob)
     pct_hit = re.search(r"\b\d+(\.\d+)?%\b", blob)
