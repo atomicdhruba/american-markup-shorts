@@ -54,6 +54,7 @@ class Settings:
     fps: int
     dry_run: bool
     pixabay_api_key: str = ""
+    telegram_extra_chat_ids: tuple[str, ...] = ()
 
 
 def _parse_csv_secrets(*raw_values: str) -> list[str]:
@@ -88,6 +89,12 @@ def load_settings() -> Settings:
         os.getenv("NVIDIA_API_KEYS", ""),
         os.getenv("NVIDIA_API_KEY", ""),
     )
+    primary_telegram_chat = os.getenv("TELEGRAM_CHAT_ID", "").strip()
+    extra_telegram_chats = tuple(
+        cid
+        for cid in _parse_csv_secrets(os.getenv("TELEGRAM_EXTRA_CHAT_IDS", ""))
+        if cid != primary_telegram_chat
+    )
 
     return Settings(
         root_dir=ROOT_DIR,
@@ -115,7 +122,8 @@ def load_settings() -> Settings:
         youtube_synthetic_media=os.getenv("YOUTUBE_SYNTHETIC_MEDIA", "false").strip().lower() in {"1", "true", "yes"},
         youtube_public_stats_viewable=os.getenv("YOUTUBE_PUBLIC_STATS_VIEWABLE", "false").strip().lower() in {"1", "true", "yes"},
         telegram_bot_token=os.getenv("TELEGRAM_BOT_TOKEN", "").strip(),
-        telegram_chat_id=os.getenv("TELEGRAM_CHAT_ID", "").strip(),
+        telegram_chat_id=primary_telegram_chat,
+        telegram_extra_chat_ids=extra_telegram_chats,
         pexels_api_key=os.getenv("PEXELS_API_KEY", "").strip(),
         pixabay_api_key=os.getenv("PIXABAY_API_KEY", "").strip(),
         kokoro_voice_pool=[

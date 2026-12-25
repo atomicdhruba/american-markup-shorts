@@ -4430,6 +4430,107 @@ def test_longform_allows_280_plus_char_middle_scenes_while_shorts_enforce_caps(m
     assert rejected_slugs == []
 
 
+def test_telegram_multi_recipient_broadcast_file_id_reuse_and_isolation(tmp_path, monkeypatch) -> None:
+    import pipeline.config as cfg
+    import pipeline.telegram_notifier as tn
+    from pipeline.community_polls import CommunityPollPayload
+    from pipeline.main import _demo_blueprint
+
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "5184285124")
+    monkeypatch.setenv("TELEGRAM_EXTRA_CHAT_IDS", "1903435221, 5184285124, 1903435221")
+    loaded = cfg.load_settings()
+    assert loaded.telegram_chat_id == "5184285124"
+    assert loaded.telegram_extra_chat_ids == ("1903435221",)
+
+    mp4_path = tmp_path / "preview.mp4"
+    mp4_path.write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 256)
+    cover_path = tmp_path / "cover.jpg"
+    cover_path.write_bytes(b"\xff\xd8\xff\xe0" + b"\x00" * 64)
+    bp = _demo_blueprint()
+
+    posts: list[dict] = []
+
+    class _FakeResp:
+        def __init__(self, payload: dict, status_code: int = 200) -> None:
+            self._payload = payload
+            self.status_code = status_code
+
+        def json(self) -> dict:
+            return self._payload
+
+        def raise_for_status(self) -> None:
+            if self.status_code >= 400:
+                raise tn.httpx.HTTPStatusError("err", request=None, response=None)  # type: ignore[arg-type]
+
+    class _FakeClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args) -> bool:
+            return False
+
+        def post(self, url: str, **kwargs):
+            posts.append({"url": url, **kwargs})
+            target_chat = (kwargs.get("data") or kwargs.get("json") or {}).get("chat_id")
+            if target_chat == "bad-chat":
+                return _FakeResp({}, status_code=403)
+            if url.endswith("/sendVideo") and "files" in kwargs:
+                return _FakeResp({"ok": True, "result": {"video": {"file_id": "vid_file_cached"}}})
+            if url.endswith("/sendPhoto") and "files" in kwargs:
+                return _FakeResp({"ok": True, "result": {"photo": [{"file_id": "ph_sm"}, {"file_id": "ph_cached"}]}})
+            return _FakeResp({"ok": True, "result": {}})
+
+    monkeypatch.setattr(tn.httpx, "Client", _FakeClient)
+
+    tn.send_short_preview(
+        bot_token="bot-token",
+        chat_id="5184285124",
+        extra_chat_ids=("1903435221",),
+        mp4_path=mp4_path,
+        blueprint=bp,
+        youtube_video_id=None,
+        duration_seconds=27.3,
+        source_url="https://example.com",
+        publish_status="rendered",
+        thumb_path=cover_path,
+    )
+
+    video_calls = [p for p in posts if p["url"].endswith("/sendVideo")]
+    assert [c["data"]["chat_id"] for c in video_calls] == ["5184285124", "1903435221"]
+    assert "files" in video_calls[0]
+    assert "files" not in video_calls[1] and video_calls[1]["data"]["video"] == "vid_file_cached"
+
+    photo_calls = [p for p in posts if p["url"].endswith("/sendPhoto")]
+    assert [c["data"]["chat_id"] for c in photo_calls] == ["5184285124", "1903435221"]
+    assert "files" in photo_calls[0]
+    assert "files" not in photo_calls[1] and photo_calls[1]["data"]["photo"] == "ph_cached"
+
+    # Recipient isolation: bad first recipient must not block second recipient
+    posts.clear()
+    pack = CommunityPollPayload(
+        poll_question="Who pays the 3% rewards fee?",
+        poll_options=["Everyone", "Banks only", "Visa", "Nobody"],
+        poll_follow_up_reply="Built into prices.",
+        image_post_caption="Merchants pass interchange fees to every checkout buyer.",
+        best_post_window="4:00 PM EST",
+    )
+    tn.send_community_pack(
+        bot_token="bot-token",
+        chat_id="bad-chat",
+        extra_chat_ids=("1903435221",),
+        pack=pack,
+    )
+    delivered_chats = {
+        (p.get("json") or {}).get("chat_id")
+        for p in posts
+        if p["url"].endswith("/sendMessage")
+    }
+    assert "1903435221" in delivered_chats
+
+
 
 
 

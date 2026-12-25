@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import html
+import re
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -138,6 +140,49 @@ def _pack_html_sections(
     return messages
 
 
+def _resolve_chat_ids(
+    chat_id: str | Iterable[str] | None,
+    extra_chat_ids: str | Iterable[str] | None = None,
+) -> list[str]:
+    """Build an ordered, deduplicated list of Telegram recipient chat IDs."""
+    sources = (chat_id, extra_chat_ids)
+    resolved: list[str] = []
+    for src in sources:
+        if not src:
+            continue
+        items = [src] if isinstance(src, str) else list(src)
+        for item in items:
+            for part in re.split(r"[\s,;]+", str(item or "")):
+                clean = part.strip()
+                if clean and clean not in resolved:
+                    resolved.append(clean)
+    return resolved
+
+
+def _extract_media_file_id(resp: Any, media_key: str) -> str:
+    """Safely extract Telegram file_id from an upload response to avoid re-uploading large files."""
+    json_fn = getattr(resp, "json", None)
+    if not callable(json_fn):
+        return ""
+    try:
+        data = json_fn()
+    except Exception:
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    result = data.get("result")
+    if not isinstance(result, dict):
+        return ""
+    media = result.get(media_key)
+    if isinstance(media, list) and media:
+        last = media[-1]
+        if isinstance(last, dict):
+            return str(last.get("file_id") or "").strip()
+    elif isinstance(media, dict):
+        return str(media.get("file_id") or "").strip()
+    return ""
+
+
 def _post_telegram_text(
     client: httpx.Client,
     base_url: str,
@@ -164,12 +209,17 @@ def _send_telegram_photo(
     caption: str,
     *,
     parse_mode: str = "HTML",
-) -> None:
+    photo_file_id: str = "",
+) -> str:
     data: dict[str, str] = {
         "chat_id": chat_id,
         "caption": caption,
         "parse_mode": parse_mode,
     }
+    if photo_file_id:
+        resp = client.post(f"{base_url}/sendPhoto", data={**data, "photo": photo_file_id})
+        resp.raise_for_status()
+        return _extract_media_file_id(resp, "photo") or photo_file_id
     with photo_path.open("rb") as fh:
         photo_resp = client.post(
             f"{base_url}/sendPhoto",
@@ -177,18 +227,21 @@ def _send_telegram_photo(
             files={"photo": (photo_path.name, fh, "image/jpeg")},
         )
         photo_resp.raise_for_status()
+        return _extract_media_file_id(photo_resp, "photo")
 
 
 def send_community_pack(
     *,
     bot_token: str,
-    chat_id: str,
+    chat_id: str | Iterable[str],
     pack: CommunityPollPayload,
     thumb_path: Path | None = None,
     video_title: str = "",
+    extra_chat_ids: str | Iterable[str] | None = None,
 ) -> None:
     """Deliver 1-click copyable YouTube Community Poll + Companion Post (+ optional thumbnail) to Telegram."""
-    if not bot_token or not chat_id:
+    recipients = _resolve_chat_ids(chat_id, extra_chat_ids)
+    if not bot_token or not recipients:
         print("[telegram] Skipping community pack (TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID missing)")
         return
 
@@ -217,27 +270,34 @@ def send_community_pack(
     ]
 
     messages = _pack_html_sections(sections, header=header)
+    cached_photo_id = ""
 
-    for attempt in range(2):
-        try:
-            with httpx.Client(timeout=60.0) as client:
-                if thumb_path is not None and thumb_path.exists():
-                    thumb_caption = _format_titled_caption("<b>Community Post Poster</b> — ", video_title)
-                    _send_telegram_photo(
-                        client,
-                        base_url,
-                        chat_id,
-                        thumb_path,
-                        thumb_caption,
-                    )
-                for msg in messages:
-                    _post_telegram_text(client, base_url, chat_id, msg)
-            return
-        except httpx.HTTPError as exc:
-            if attempt == 0:
-                print(f"[telegram] Community pack retrying after {type(exc).__name__}...")
-                continue
-            print(f"[telegram] Warning: community pack failed ({type(exc).__name__}: {exc})")
+    with httpx.Client(timeout=60.0) as client:
+        for cid in recipients:
+            for attempt in range(2):
+                try:
+                    if thumb_path is not None and thumb_path.exists():
+                        thumb_caption = _format_titled_caption("<b>Community Post Poster</b> — ", video_title)
+                        cached_photo_id = (
+                            _send_telegram_photo(
+                                client,
+                                base_url,
+                                cid,
+                                thumb_path,
+                                thumb_caption,
+                                photo_file_id=cached_photo_id,
+                            )
+                            or cached_photo_id
+                        )
+                    for msg in messages:
+                        _post_telegram_text(client, base_url, cid, msg)
+                    break
+                except httpx.HTTPError as exc:
+                    if attempt == 0:
+                        cached_photo_id = ""
+                        print(f"[telegram] Community pack retrying for {cid} after {type(exc).__name__}...")
+                        continue
+                    print(f"[telegram] Warning: community pack failed for {cid} ({type(exc).__name__}: {exc})")
 
 
 def _build_meta_reels_messages(
@@ -272,7 +332,7 @@ def _build_meta_reels_pack(blueprint: ShortBlueprint, duration_seconds: float) -
 def send_short_preview(
     *,
     bot_token: str,
-    chat_id: str,
+    chat_id: str | Iterable[str],
     mp4_path: Path,
     blueprint: ShortBlueprint | LongFormBlueprint,
     youtube_video_id: str | None,
@@ -283,9 +343,11 @@ def send_short_preview(
     voice_id: str = "af_heart",
     thumb_path: Path | None = None,
     is_longform: bool = False,
+    extra_chat_ids: str | Iterable[str] | None = None,
 ) -> None:
     """Send rendered MP4 (<48 MB), cover poster, 1-click copyable metadata, and Meta Reels pack."""
-    if not bot_token or not chat_id:
+    recipients = _resolve_chat_ids(chat_id, extra_chat_ids)
+    if not bot_token or not recipients:
         print("[telegram] Skipping notification (TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID missing)")
         return
 
@@ -348,69 +410,89 @@ def send_short_preview(
 
     file_size_mb = mp4_path.stat().st_size / (1024 * 1024)
 
-    for attempt in range(2):
-        try:
-            with httpx.Client(timeout=120.0) as client:
-                if file_size_mb <= 48.0:
-                    video_data: dict[str, str] = {
-                        "chat_id": chat_id,
-                        "caption": caption,
-                        "parse_mode": "HTML",
-                        "supports_streaming": "true",
-                    }
-                    with mp4_path.open("rb") as f:
-                        resp = client.post(
-                            f"{base_url}/sendVideo",
-                            data=video_data,
-                            files={"video": (mp4_path.name, f, "video/mp4")},
+    cached_video_id = ""
+    cached_photo_id = ""
+
+    with httpx.Client(timeout=120.0) as client:
+        for cid in recipients:
+            for attempt in range(2):
+                try:
+                    if file_size_mb <= 48.0:
+                        video_data: dict[str, str] = {
+                            "chat_id": cid,
+                            "caption": caption,
+                            "parse_mode": "HTML",
+                            "supports_streaming": "true",
+                        }
+                        if cached_video_id:
+                            resp = client.post(
+                                f"{base_url}/sendVideo",
+                                data={**video_data, "video": cached_video_id},
+                            )
+                            resp.raise_for_status()
+                        else:
+                            with mp4_path.open("rb") as f:
+                                resp = client.post(
+                                    f"{base_url}/sendVideo",
+                                    data=video_data,
+                                    files={"video": (mp4_path.name, f, "video/mp4")},
+                                )
+                                resp.raise_for_status()
+                            cached_video_id = _extract_media_file_id(resp, "video") or cached_video_id
+                    else:
+                        _post_telegram_text(
+                            client,
+                            base_url,
+                            cid,
+                            f"{caption}\n(MP4 {file_size_mb:.1f} MB &gt; 48 MB limit)",
                         )
-                        resp.raise_for_status()
-                else:
-                    _post_telegram_text(
-                        client,
-                        base_url,
-                        chat_id,
-                        f"{caption}\n(MP4 {file_size_mb:.1f} MB &gt; 48 MB limit)",
-                    )
 
-                if not is_longform and thumb_path is not None and thumb_path.exists():
-                    cover_caption = _format_titled_caption(
-                        "<b>Reels Cover (9:16 + 4:5 Grid Safe)</b>\n",
-                        blueprint.title,
-                    )
-                    _send_telegram_photo(
-                        client,
-                        base_url,
-                        chat_id,
-                        thumb_path,
-                        cover_caption,
-                    )
+                    if not is_longform and thumb_path is not None and thumb_path.exists():
+                        cover_caption = _format_titled_caption(
+                            "<b>Reels Cover (9:16 + 4:5 Grid Safe)</b>\n",
+                            blueprint.title,
+                        )
+                        cached_photo_id = (
+                            _send_telegram_photo(
+                                client,
+                                base_url,
+                                cid,
+                                thumb_path,
+                                cover_caption,
+                                photo_file_id=cached_photo_id,
+                            )
+                            or cached_photo_id
+                        )
 
-                for msg in checklist_messages:
-                    _post_telegram_text(client, base_url, chat_id, msg)
+                    for msg in checklist_messages:
+                        _post_telegram_text(client, base_url, cid, msg)
 
-                for msg in meta_messages:
-                    _post_telegram_text(client, base_url, chat_id, msg)
-                return
-        except httpx.HTTPError as exc:
-            if attempt == 0:
-                print(f"[telegram] Preview upload retrying after {type(exc).__name__}...")
-                continue
-            print(f"[telegram] Warning: preview skipped after retry ({type(exc).__name__}: {exc})")
+                    for msg in meta_messages:
+                        _post_telegram_text(client, base_url, cid, msg)
+                    break
+                except httpx.HTTPError as exc:
+                    if attempt == 0:
+                        cached_video_id = ""
+                        cached_photo_id = ""
+                        print(f"[telegram] Preview upload retrying for {cid} after {type(exc).__name__}...")
+                        continue
+                    print(f"[telegram] Warning: preview failed for {cid} ({type(exc).__name__}: {exc})")
 
 
 def send_weekly_summary(
     *,
     bot_token: str,
-    chat_id: str,
+    chat_id: str | Iterable[str],
     videos_synced: int,
     weights_updated: int,
     pruned_topics: int,
     backup_filename: str,
     retention_notes: list[str] | None = None,
+    extra_chat_ids: str | Iterable[str] | None = None,
 ) -> None:
     """Send weekly analytics sync & Neon maintenance digest to Telegram."""
-    if not bot_token or not chat_id:
+    recipients = _resolve_chat_ids(chat_id, extra_chat_ids)
+    if not bot_token or not recipients:
         return
     base_url = f"https://api.telegram.org/bot{bot_token}"
     notes_block = ""
@@ -426,8 +508,8 @@ def send_weekly_summary(
         f"{notes_block}"
     )
     with httpx.Client(timeout=30.0) as client:
-        resp = client.post(
-            f"{base_url}/sendMessage",
-            json={"chat_id": chat_id, "text": text, "parse_mode": "HTML"},
-        )
-        resp.raise_for_status()
+        for cid in recipients:
+            try:
+                _post_telegram_text(client, base_url, cid, text)
+            except httpx.HTTPError as exc:
+                print(f"[telegram] Warning: weekly summary failed for {cid} ({type(exc).__name__}: {exc})")

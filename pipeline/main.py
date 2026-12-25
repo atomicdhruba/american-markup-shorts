@@ -467,9 +467,11 @@ def run_daily(args: argparse.Namespace) -> int:
         )
         print(f"[site] Updated newsroom wire + RSS/sitemap for run_id={run_id}")
 
+    extra_chats = getattr(settings, "telegram_extra_chat_ids", ())
     send_short_preview(
         bot_token=settings.telegram_bot_token,
         chat_id=settings.telegram_chat_id,
+        extra_chat_ids=extra_chats,
         mp4_path=out_mp4,
         blueprint=blueprint,
         youtube_video_id=youtube_video_id,
@@ -498,6 +500,7 @@ def run_daily(args: argparse.Namespace) -> int:
             send_community_pack(
                 bot_token=settings.telegram_bot_token,
                 chat_id=settings.telegram_chat_id,
+                extra_chat_ids=extra_chats,
                 pack=pack,
                 thumb_path=out_thumb,
                 video_title=blueprint.title,
@@ -687,6 +690,7 @@ def run_community_posts() -> int:
     send_community_pack(
         bot_token=settings.telegram_bot_token,
         chat_id=settings.telegram_chat_id,
+        extra_chat_ids=getattr(settings, "telegram_extra_chat_ids", ()),
         pack=pack,
         video_title=latest_title,
     )

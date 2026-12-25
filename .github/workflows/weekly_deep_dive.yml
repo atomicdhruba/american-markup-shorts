@@ -155,6 +155,7 @@ jobs:
           YOUTUBE_PUBLIC_STATS_VIEWABLE: ${{ vars.YOUTUBE_PUBLIC_STATS_VIEWABLE || 'false' }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TELEGRAM_EXTRA_CHAT_IDS: ${{ secrets.TELEGRAM_EXTRA_CHAT_IDS || vars.TELEGRAM_EXTRA_CHAT_IDS }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
           REMOTION_CONCURRENCY: "2"
         run: |
