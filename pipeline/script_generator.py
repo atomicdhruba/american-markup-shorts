@@ -944,6 +944,10 @@ _SCENE_NESTED_LIMITS: dict[str, tuple[str, dict[str, int]]] = {
 }
 
 
+VALID_SCENE_TYPES: tuple[str, ...] = tuple(_SCENE_TOP_LIMITS.keys())
+VALID_SCENE_TYPE_SET = frozenset(VALID_SCENE_TYPES)
+
+
 def _clip_ui_text(value: Any, max_len: int) -> str:
     txt = re.sub(r"\s+", " ", str(value or "")).strip()
     if len(txt) <= max_len:
@@ -954,10 +958,22 @@ def _clip_ui_text(value: Any, max_len: int) -> str:
 
 def _dto_scene_to_dict(sc: GeminiSceneDTO) -> dict[str, Any]:
     """Convert a single LLM scene DTO into a strict SceneInput dict payload."""
-    st = sc.scene_type.strip()
-    payload_obj = getattr(sc, st, None)
-    if payload_obj is None:
-        raise ValueError(f"Scene with scene_type='{st}' is missing its '{st}' payload object")
+    st = (sc.scene_type or "").strip()
+    payload_obj = getattr(sc, st, None) if st in VALID_SCENE_TYPE_SET else None
+    if not isinstance(payload_obj, BaseModel):
+        # Recover when the LLM set scene_type to a field name/typo but filled one valid payload.
+        populated = [
+            name
+            for name in VALID_SCENE_TYPES
+            if isinstance(getattr(sc, name, None), BaseModel)
+        ]
+        if len(populated) == 1:
+            st = populated[0]
+            payload_obj = getattr(sc, st)
+        else:
+            raise ValueError(
+                f"Scene with scene_type='{st}' is missing its '{st}' payload object"
+            )
     payload = payload_obj.model_dump()
     for field, max_len in _SCENE_TOP_LIMITS.get(st, {}).items():
         if field in payload:
@@ -973,10 +989,10 @@ def _dto_scene_to_dict(sc: GeminiSceneDTO) -> dict[str, Any]:
     if st == "hook_split":
         hv = str(payload.get("hook_variant") or "spotlight_stat").strip()
         payload["hook_variant"] = hv if hv in VALID_HOOK_VARIANTS else "spotlight_stat"
-    payload["narration"] = _soften_stiff_phrases(sc.narration.strip())
+    payload["narration"] = _soften_stiff_phrases((sc.narration or "").strip())
     if sc.broll_query and sc.broll_query.strip():
         payload["broll_query"] = sc.broll_query.strip()[:60]
-    clean_sfx = sc.sfx.strip()
+    clean_sfx = (sc.sfx or "").strip()
     if st == "hook_split" and clean_sfx == "whoosh":
         clean_sfx = "hook_hit"
     payload["sfx"] = clean_sfx if clean_sfx in VALID_SFX else ("hook_hit" if st == "hook_split" else "whoosh")

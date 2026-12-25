@@ -3901,6 +3901,279 @@ def test_llm_circuit_breaker_skips_overloaded_models_after_fast_failover(monkeyp
         sg.reset_llm_circuit_breakers()
 
 
+def test_dto_scene_to_dict_guards_str_attribute_collision_and_longform_retries(monkeypatch) -> None:
+    import pytest
+    from types import SimpleNamespace
+    from pipeline import longform as lf
+    from pipeline import script_generator as sg
+
+    # Case 1: scene_type collides with a str attribute ('narration'), but one valid payload exists -> recover cleanly
+    recoverable = sg.GeminiSceneDTO(
+        scene_type="narration",
+        narration="Stores bake the extra card swipe fee straight into checkout prices.",
+        sfx="pop",
+        callout_card=sg.CalloutCardPayload(
+            badge="HIDDEN FEE",
+            headline="Every Tag Includes Swipe Fees",
+            highlight_phrase="Swipe Fees",
+            subtext="Cash buyers subsidize rewards cards daily",
+        ),
+    )
+    recovered_dict = sg._dto_scene_to_dict(recoverable)
+    assert recovered_dict["scene_type"] == "callout_card"
+    assert recovered_dict["headline"] == "Every Tag Includes Swipe Fees"
+
+    # Case 2: scene_type collides with str attributes and has no payload -> raises ValueError (never AttributeError)
+    for bad_st in ("narration", "sfx", "scene_type", "broll_query", "__module__"):
+        broken = sg.GeminiSceneDTO(
+            scene_type=bad_st,
+            narration="Broken scene output without payload.",
+            sfx="whoosh",
+            broll_query="store shelf checkout",
+        )
+        with pytest.raises(ValueError, match="missing its"):
+            sg._dto_scene_to_dict(broken)
+
+    pad_long = " across suburban markets nationwide while billing systems draft accounts automatically without active gym visits each calendar month"
+    # Case 3: create_verified_longform_blueprint retries cleanly after ValueError and succeeds on attempt 2
+    good_chapters = [
+        lf.LongFormChapterDTO(
+            chapter_title="1. The $0 Gym Trap",
+            scenes=[
+                sg.GeminiSceneDTO(
+                    scene_type="hook_split",
+                    narration="Every January millions of shoppers sign ten-dollar gym memberships they will barely visit all year long.",
+                    sfx="hook_hit",
+                    hook_split=sg.HookSplitPayload(
+                        kicker="GYM MATH",
+                        headline="Built For Absent Members",
+                        left_label="Active Check-ins",
+                        left_value="18%",
+                        right_label="Rarely Visit",
+                        right_value="82%",
+                    ),
+                ),
+                sg.GeminiSceneDTO(
+                    scene_type="stat_counter",
+                    narration=f"Nearly eighty percent of active accounts pay every single month without setting foot inside the building{pad_long}.",
+                    sfx="pop",
+                    stat_counter=sg.StatCounterPayload(
+                        eyebrow="ABSENT PAYERS",
+                        number_prefix="",
+                        target_number=80,
+                        number_suffix="%",
+                        decimals=0,
+                        caption="Members who rarely or never visit monthly",
+                    ),
+                ),
+                sg.GeminiSceneDTO(
+                    scene_type="callout_card",
+                    narration="So how does a bright purple fitness club afford thousands of prime retail locations on just ten bucks a month while keeping equipment new?",
+                    sfx="pop",
+                    callout_card=sg.CalloutCardPayload(
+                        badge="BIG QUESTION",
+                        headline="10 Dollars Covers Rent How",
+                        highlight_phrase="Rent And Gear",
+                        subtext="Overselling works only when buyers stay home",
+                    ),
+                ),
+            ],
+        ),
+        lf.LongFormChapterDTO(
+            chapter_title="2. Overselling Capacity",
+            scenes=[
+                sg.GeminiSceneDTO(
+                    scene_type="bar_chart",
+                    narration=f"You assume every buyer fits inside at six PM, yet clubs sign up six thousand members for three hundred lockers{pad_long}.",
+                    sfx="tick",
+                    bar_chart=sg.BarChartPayload(
+                        chart_title="MEMBERS VS CAPACITY",
+                        bars=[
+                            sg.BarItemPayload(label="Active Lockers", value=300, display_value="300", highlight=False),
+                            sg.BarItemPayload(label="Paying Cards", value=6000, display_value="6,000", highlight=True),
+                        ],
+                        footnote="Typical suburban club capacity gap",
+                    ),
+                ),
+                sg.GeminiSceneDTO(
+                    scene_type="dollar_split",
+                    narration=f"Out of each ten-dollar monthly charge, absent payers fund nearly eighty percent of equipment leases and storefront rent{pad_long}.",
+                    sfx="cash",
+                    dollar_split=sg.DollarSplitPayload(
+                        split_title="WHERE $10 GOES",
+                        total_bill="$10.00/mo",
+                        segments=[
+                            sg.DollarSplitSegmentPayload(label="Absent Float", share_pct=80.0, display_amount="$8.00", highlight=True),
+                            sg.DollarSplitSegmentPayload(label="Active Visits", share_pct=20.0, display_amount="$2.00", highlight=False),
+                        ],
+                        footnote="Breakage pays for active members",
+                    ),
+                ),
+                sg.GeminiSceneDTO(
+                    scene_type="flow_diagram",
+                    narration=f"Wait—if members know they rarely go, why don't millions simply tap cancel inside their phone app right away?",
+                    sfx="whoosh",
+                    flow_diagram=sg.FlowDiagramPayload(
+                        diagram_title="THE FRICTION LOOP",
+                        steps=[
+                            sg.FlowStepPayload(title="Low Stake", detail="$10 feels harmless monthly"),
+                            sg.FlowStepPayload(title="Desk Rule", detail="In-person cancel required"),
+                            sg.FlowStepPayload(title="Auto Renew", detail="ACH drafts keep billing"),
+                        ],
+                    ),
+                ),
+            ],
+        ),
+        lf.LongFormChapterDTO(
+            chapter_title="3. Cancellation Friction",
+            scenes=[
+                sg.GeminiSceneDTO(
+                    scene_type="comparison_table",
+                    narration=f"Signing up takes under sixty seconds online, whereas canceling often demands certified mail or standing at the front counter{pad_long}.",
+                    sfx="tick",
+                    comparison_table=sg.ComparisonTablePayload(
+                        table_title="SIGNUP VS CANCEL",
+                        left_header="Join Online",
+                        right_header="Cancel",
+                        rows=[
+                            sg.ComparisonRowPayload(feature="Time", left_value="60 sec", right_value="In person", winner="left"),
+                            sg.ComparisonRowPayload(feature="Payment", left_value="ACH Bank", right_value="Notice Req", winner="left"),
+                        ],
+                    ),
+                ),
+                sg.GeminiSceneDTO(
+                    scene_type="dot_grid",
+                    narration=f"Because a single missed month costs barely two cups of coffee, forty-two percent keep paying out of pure guilt{pad_long}.",
+                    sfx="pop",
+                    dot_grid=sg.DotGridPayload(
+                        grid_title="GUILT RETENTION SHARE",
+                        highlighted_count=42,
+                        extra_count=0,
+                        stat_headline="42% Inactive",
+                        stat_label="Still billed monthly via ACH",
+                        subtext="Low ticket price numbs cancellation urgency",
+                    ),
+                ),
+                sg.GeminiSceneDTO(
+                    scene_type="timeline_stack",
+                    narration=f"Even Federal Trade Commission click-to-cancel rules targeted that exact billing gap across nationwide gym chains{pad_long}.",
+                    sfx="tick",
+                    timeline_stack=sg.TimelineStackPayload(
+                        timeline_title="BILLING SCRUTINY",
+                        events=[
+                            sg.TimelineEventPayload(year="2010s", event="Low-Cost Boom", detail="ACH billing replaced annual contracts"),
+                            sg.TimelineEventPayload(year="2024", event="FTC Rule Push", detail="Targeted in-person cancel rules"),
+                            sg.TimelineEventPayload(year="Today", event="Breakage Model", detail="Absent fees still drive scale"),
+                        ],
+                    ),
+                ),
+            ],
+        ),
+        lf.LongFormChapterDTO(
+            chapter_title="4. What Keeps Doors Open",
+            scenes=[
+                sg.GeminiSceneDTO(
+                    scene_type="receipt_breakdown",
+                    narration=f"Add that fifty-nine-dollar annual fee onto ten bucks a month and unused accounts still net huge yearly margin{pad_long}.",
+                    sfx="stamp",
+                    receipt_breakdown=sg.ReceiptBreakdownPayload(
+                        receipt_title="ANNUAL BILL CHECK",
+                        items=[
+                            sg.ReceiptLineItemPayload(label="12x $10 Monthly", amount="$120", highlight=False, tag="BASE"),
+                            sg.ReceiptLineItemPayload(label="Annual Club Fee", amount="$59", highlight=True, tag="AUTO FEE"),
+                        ],
+                        total_label="Quiet Cost",
+                        total_value="$179/yr",
+                        stamp_text="BREAKAGE PROFIT",
+                    ),
+                ),
+                sg.GeminiSceneDTO(
+                    scene_type="loop_closer",
+                    narration="That ten-dollar membership only stays cheap because millions of absent subscribers quietly subsidize every barbell on the floor.",
+                    sfx="whoosh",
+                    loop_closer=sg.LoopCloserPayload(
+                        takeaway_label="SUBSIDY REALITY",
+                        payoff_headline="Absent Members Fund The Gym Floor",
+                        loop_prompt="CHECK YOUR STATEMENT ->",
+                    ),
+                ),
+            ],
+        ),
+    ]
+    bad_first = lf.LongFormBlueprintDTO(
+        hook_style="contrarian_myth",
+        sub_niche="consumer_economics",
+        accent_color="#22C55E",
+        title="The 2,900 Gyms Built For Absent Members",
+        description="A source-backed breakdown of how low-cost US gyms rely on inactive memberships to cover rent and equipment.",
+        tags=["gym business model", "hidden fees", "planet fitness", "consumer economics", "subscription trap"],
+        pinned_comment="Would you keep a $10 gym plan or cancel today?",
+        thumbnail_stat="82%",
+        thumbnail_hook="ABSENT PAYERS",
+        chapters=[
+            lf.LongFormChapterDTO(
+                chapter_title="1. Broken Scene",
+                scenes=[
+                    sg.GeminiSceneDTO(scene_type="narration", narration="Broken first draft scene.", sfx="sfx"),
+                ],
+            )
+        ],
+    )
+    good_second = lf.LongFormBlueprintDTO(
+        hook_style="contrarian_myth",
+        sub_niche="consumer_economics",
+        accent_color="#22C55E",
+        title="The 2,900 Gyms Built For Absent Members",
+        description="A source-backed breakdown of how low-cost US gyms rely on inactive memberships to cover rent and equipment.",
+        tags=["gym business model", "hidden fees", "planet fitness", "consumer economics", "subscription trap"],
+        pinned_comment="Would you keep a $10 gym plan or cancel today?",
+        thumbnail_stat="82%",
+        thumbnail_hook="ABSENT PAYERS",
+        chapters=good_chapters,
+    )
+
+    draft_calls = {"n": 0}
+
+    def fake_gen(client, model, contents, schema, temperature, *, backup_clients=None):
+        if schema is lf.LongFormBlueprintDTO:
+            draft_calls["n"] += 1
+            return bad_first if draft_calls["n"] == 1 else good_second
+        return sg.GeminiCriticDTO(approved=True, factual_score=9, retention_score=9, policy_safe=True, reasons=[])
+
+    monkeypatch.setattr(lf, "_generate_structured", fake_gen)
+    monkeypatch.setattr(lf, "_generate_winning_hook", lambda **kw: None)
+    monkeypatch.setattr(lf, "_apply_nvidia_cross_critic", lambda **kw: kw["verdict"])
+
+    topic = TopicCandidate(
+        slug="gym-breakage",
+        title="Why Budget Gyms Need Members Who Never Show Up",
+        source_name="US Business Case Bank",
+        source_url="https://www.ftc.gov/",
+        summary="Low-cost US gyms price memberships at $10 knowing most buyers rarely visit.",
+    )
+    _, bp, verdict = lf.create_verified_longform_blueprint(
+        api_key="dummy-key",
+        model="gemini-2.5-flash",
+        candidates=[topic],
+        weights={},
+        max_attempts=3,
+        max_topic_fallbacks=1,
+    )
+    assert draft_calls["n"] == 2
+    assert verdict.approved is True
+    assert len(bp.scenes) == 11
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
