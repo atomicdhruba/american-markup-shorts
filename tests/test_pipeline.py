@@ -1307,6 +1307,8 @@ def test_renderer_retries_at_concurrency_one_on_crash(tmp_path, monkeypatch) -> 
     assert len(calls) == 2
     assert "--concurrency=2" in calls[0]
     assert "--concurrency=1" in calls[1]
+    assert "--gl=swangle" in calls[0]
+    assert "--gl=swangle" in calls[1]
 
 
 def test_broll_metadata_filter_rejects_foreign_signage_and_clutter() -> None:
