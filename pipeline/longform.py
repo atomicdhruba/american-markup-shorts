@@ -29,6 +29,8 @@ from .script_generator import (
     _generate_structured,
     _generate_winning_hook,
     _pick_weighted_guidance,
+    _resolve_zackd_fields,
+    _strip_dashes,
     apply_packaging_upgrades,
     pick_preferred_hook_style,
     select_best_topic,
@@ -52,6 +54,9 @@ class LongFormBlueprintDTO(BaseModel):
     pinned_comment: str
     thumbnail_stat: str | None = None
     thumbnail_hook: str | None = None
+    visual_mode: str | None = None
+    visual_rig: str | None = None
+    xray_focus: str | None = None
     chapters: list[LongFormChapterDTO]
 
 
@@ -84,27 +89,40 @@ def build_youtube_chapters_block(scenes: list[RenderedSceneProps], fps: int = 30
     return "\n".join(lines)
 
 
-def _dto_to_longform_blueprint(dto: LongFormBlueprintDTO) -> LongFormBlueprint:
+def _dto_to_longform_blueprint(dto: LongFormBlueprintDTO, *, topic_slug: str = "") -> LongFormBlueprint:
     chapters: list[dict[str, Any]] = []
     for ch in dto.chapters[:6]:
         scenes = [_dto_scene_to_dict(sc) for sc in ch.scenes]
         chapters.append(
             {
-                "chapter_title": _clip_ui_text(ch.chapter_title, 48),
+                "chapter_title": _clip_ui_text(_strip_dashes(ch.chapter_title), 48),
                 "scenes": scenes[:4],
             }
         )
+    clean_title = _clip_ui_text(_strip_dashes(dto.title), 85)
+    visual = _resolve_zackd_fields(
+        dto.visual_mode,
+        dto.visual_rig,
+        dto.xray_focus,
+        title=clean_title,
+        topic_slug=topic_slug,
+        sub_niche=dto.sub_niche.strip(),
+        hook_style=dto.hook_style.strip(),
+    )
     return LongFormBlueprint.model_validate(
         {
             "hook_style": dto.hook_style.strip(),
             "sub_niche": dto.sub_niche.strip(),
             "accent_color": dto.accent_color.strip(),
-            "title": _clip_ui_text(dto.title, 85),
+            "title": clean_title,
             "description": _clip_ui_text(dto.description, 4480),
             "tags": [t.strip() for t in dto.tags if t.strip()][:15],
             "pinned_comment": _clip_ui_text(dto.pinned_comment, 240),
             "thumbnail_stat": (dto.thumbnail_stat or "").strip()[:18],
             "thumbnail_hook": (dto.thumbnail_hook or "").strip()[:36],
+            "visual_mode": visual["visual_mode"],
+            "visual_rig": visual["visual_rig"],
+            "xray_focus": visual["xray_focus"],
             "synthetic_media_disclosure": False,
             "chapters": chapters,
         }
@@ -188,9 +206,10 @@ SPOKEN DOCUMENTARY VOICE & CASCADING STORY LOOP PLAYBOOK (CRITICAL):
 2. SOUND HUMAN, NEVER LIKE AN ESSAY: Write for the ear using spoken American English, natural contractions ("you're", "doesn't", "won't", "here's"), short active sentences (8-18 words), and second-person wallet stakes ("Next time you spend $100 at Target...").
    STRICTLY FORBIDDEN PHRASES & LEAKY TRANSITIONS: "Examining a simple...", "demonstrates how", "command astonishing", "negligible additional cost", "scales seamlessly", "frequently observe", "in today's economy", "furthermore", "delve into", "Moving on to...", "Another factor is...", "So anyway, the next...".
 3. CO-DESIGNED PACKAGING (NO 3X PARAPHRASE): Title sets the intrigue, `thumbnail_hook` poses the visual mystery, and Scene 0 immediately drops viewers into the conflict in <=20 words WITHOUT repeating `title` verbatim.
-4. CASCADING CHAPTER LOOPS & ZERO-DEAD-AIR RE-HOOKS (4 chapters, `chapter_title` 4-36 chars each):
+4. CASCADING CHAPTER LOOPS, ZACK D CAUSE-AND-EFFECT & ZERO-DEAD-AIR RE-HOOKS (4 chapters, `chapter_title` 4-36 chars each, NO em-dashes or en-dashes on-screen):
+   - Follow ONE cause-and-effect chain: `"what happens when..."` physical action -> hidden internal X-ray mechanism (`sfx="xray_scan"` on the mechanism reveal) -> real economic result -> clean callback payoff.
    - Chapter 1 ("Stakes & Macro Big Question"): 3 scenes opening with `hook_split` (<=240 chars) landing real consumer stakes + planting `callback_detail` WITHOUT giving away the answer yet. End with an urgent unresolved question jumping directly into Chapter 2.
-   - Chapter 2 ("Assumption A vs. Twist B"): 3-4 scenes contrasting what buyers assume (`expected_path_a`) before snapping into the earned dollar split/receipt breakdown (`actual_twist_b` via `receipt_breakdown`, `dollar_split`, `flow_diagram`). End immediately with a sharp escalation Re-Hook (e.g., "If stores hate losing that cut, why don't they just refuse it?").
+   - Chapter 2 ("Assumption A vs. Twist B"): 3-4 scenes contrasting what buyers assume (`expected_path_a`) before dissolving into the earned dollar split/receipt breakdown (`actual_twist_b` via `receipt_breakdown`, `dollar_split`, `flow_diagram`, using `sfx="xray_scan"` on the reveal). End immediately with a sharp escalation Re-Hook (e.g., "If stores hate losing that cut, why don't they just refuse it?").
    - Chapter 3 ("Escalated Micro-Loop & Moat"): 3-4 scenes revealing margins, moats, and leverage (`bar_chart`, `comparison_table`, `timeline_stack`). End on a curiosity bridge straight into Chapter 4.
    - Chapter 4 ("Callback Payoff & Takeaway"): 3 scenes ending with `loop_closer` (<=240 chars) resolving `callback_detail` cleanly and delivering a fresh consumer insight (never repeating Scene 0 verbatim).
 5. EXHIBIT WALKTHROUGH & REAL QUOTES: On data visuals (`receipt_breakdown`, `dollar_split`, `bar_chart`, `stat_counter`), explicitly walk viewers through at least 1-2 numbers visible on screen rather than summarizing vaguely. Only use `quote_highlight` for a real named person, company filing, or agency from the brief—NEVER write `"Leading financial analysts"` or `"Experts say"`.
@@ -201,6 +220,9 @@ SPOKEN DOCUMENTARY VOICE & CASCADING STORY LOOP PLAYBOOK (CRITICAL):
 - `story_loop`: object with `consumer_stakes`, `big_question`, `expected_path_a`, `actual_twist_b`, `callback_detail` (internal plan only)
 - `hook_style`: one of "shock_metric", "contrarian_myth", "hidden_mechanism", "costly_mistake".
 - `sub_niche`: one of "us_business_money", "consumer_economics", "fintech_and_cards", "ai_business_models", "big_tech_money".
+- `visual_mode`: `"clay_cartoon"` or `"macro_object"`.
+- `visual_rig`: one of `"card_terminal"`, `"shrink_package"`, `"receipt_printer"`, `"ai_chip_server"`, `"plane_cabin"`, `"ink_cartridge"`, `"subscription_vault"`, `"money_flow_scale"`.
+- `xray_focus`: concise 3 to 6 word internal mechanism label <=48 chars with NO em-dashes (e.g. `"per-swipe toll, zero loans"`).
 - `accent_color`: hex like "#38BDF8", "#22C55E", "#F59E0B", "#A855F7", or "#F43F5E".
 - `title`: crisp 28-72 chars US Deep Dive curiosity title (front-load entity + stakes in first 45 chars; avoid `#shorts`, quotes, or flat news ticker phrasing).
 - `description`: 100-420 chars clean 1-2 sentence investigation summary (NO `#shorts`, NO inline `#hashtags` or `Source:` duplicates).
@@ -211,7 +233,7 @@ SPOKEN DOCUMENTARY VOICE & CASCADING STORY LOOP PLAYBOOK (CRITICAL):
 {SCENE_FIELD_SPECS}{feedback_block}"""
 
     dto = _generate_structured(client, model, prompt, LongFormBlueprintDTO, temperature=0.55)
-    return _dto_to_longform_blueprint(dto)
+    return _dto_to_longform_blueprint(dto, topic_slug=topic.slug)
 
 
 def _review_longform_draft(

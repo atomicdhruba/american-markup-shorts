@@ -644,6 +644,8 @@ def test_dry_run_pipeline_e2e_mocked(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(pm, "render_short_mp4", fake_render)
     monkeypatch.setattr(pm, "verify_rendered_mp4", lambda *a, **kw: {"ok": True, "errors": [], "warnings": [], "metrics": {}})
     monkeypatch.setattr(pm, "send_short_preview", lambda **kw: sent_previews.append(kw))
+    monkeypatch.setattr(pm, "generate_community_pack", lambda **kw: object())
+    monkeypatch.setattr(pm, "send_community_pack", lambda **kw: None)
     monkeypatch.setattr(sys, "argv", ["pipeline.main", "--dry-run", "--run-id=test-e2e-01"])
 
     rc = pm.run_daily(pm.parse_args(["--dry-run", "--run-id=test-e2e-01"]))
@@ -1256,8 +1258,11 @@ def test_group_sentence_indices_and_flowing_tts_split(tmp_path, monkeypatch) -> 
     # Scene 1 and Scene 2 should be synthesized in a single combined pass
     assert len(tts_calls) == 2
     assert len(props.scenes) == 3
-    assert [c.text.strip() for c in props.scenes[1].captions] == ["Every", "time", "a", "card", "swipes,"]
-    assert props.scenes[2].captions[0].text.strip() == "stores"
+    assert [c.text.strip() for c in props.scenes[1].captions] == [
+        "Slide", "inside", "the", "terminal", "and", "every", "swipe", "pulls", "three", "dollars",
+        "from", "a", "hundred", "dollar", "sale,",
+    ]
+    assert props.scenes[2].captions[0].text.strip() == "routing"
     assert props.scenes[2].captions[0].startMs < 500
 
 
@@ -4529,6 +4534,88 @@ def test_telegram_multi_recipient_broadcast_file_id_reuse_and_isolation(tmp_path
         if p["url"].endswith("/sendMessage")
     }
     assert "1903435221" in delivered_chats
+
+
+def test_zackd_visual_resolver_dto_and_xray_sfx(tmp_path) -> None:
+    import soundfile as sf
+    from pipeline.discovery import EVERGREEN_BANK
+    from pipeline.main import _apply_zackd_props, _demo_blueprint
+    from pipeline.models import (
+        RemotionProps,
+        RenderedSceneProps,
+        _ZACKD_EVERGREEN_SPECS,
+        resolve_zackd_visual_spec,
+    )
+    from pipeline.script_generator import _resolve_zackd_fields
+    from scripts.generate_audio_assets import make_xray_scan
+
+    bank_slugs = {t.slug for t in EVERGREEN_BANK}
+    assert bank_slugs == set(_ZACKD_EVERGREEN_SPECS.keys())
+    for t in EVERGREEN_BANK:
+        spec = resolve_zackd_visual_spec(t.title, slug=t.slug)
+        assert spec["visual_mode"] in {"clay_cartoon", "macro_object"}
+        assert spec["visual_rig"] in {
+            "card_terminal", "shrink_package", "receipt_printer", "ai_chip_server",
+            "plane_cabin", "ink_cartridge", "subscription_vault", "money_flow_scale",
+        }
+        assert "\u2014" not in spec["xray_focus"]
+        assert "\u2013" not in spec["xray_focus"]
+
+    assert resolve_zackd_visual_spec("Cereal Boxes Shrink 12% While Price Stays $6")["visual_rig"] == "shrink_package"
+    assert resolve_zackd_visual_spec("Why Chip Bags Keep Getting Lighter")["visual_rig"] == "shrink_package"
+    assert resolve_zackd_visual_spec("Delta Carry-On Baggage Fees Jump")["visual_rig"] == "plane_cabin"
+    assert resolve_zackd_visual_spec("Nvidia H200 Chip Margins Hit 75%")["visual_rig"] == "ai_chip_server"
+
+    clamped = _resolve_zackd_fields(
+        "invalid_mode",
+        "bad_rig",
+        "5\u201315% hidden fee \u2014 inside",
+        title="Why Printers Lock $3,000 Ink Cartridges",
+    )
+    assert clamped["visual_mode"] == "macro_object"
+    assert clamped["visual_rig"] == "ink_cartridge"
+    assert "\u2014" not in clamped["xray_focus"]
+    assert "\u2013" not in clamped["xray_focus"]
+
+    bp = _demo_blueprint()
+    assert bp.visual_mode == "macro_object"
+    assert bp.visual_rig == "card_terminal"
+    assert bp.scenes[1].sfx == "xray_scan"
+    base_props = RemotionProps(
+        runId="zackd-test",
+        fps=30,
+        totalDurationInFrames=270,
+        accentColor="#22C55E",
+        seriesBadge="AMERICAN MARKUP",
+        musicFile="sfx/ambient_pulse.wav",
+        scenes=[
+            RenderedSceneProps(
+                scene_type=s.scene_type,
+                durationInFrames=90,
+                startFrame=i * 90,
+                audioFile=f"render_audio/scene_{i}.wav",
+                sfx=s.sfx,
+                captions=[],
+                data=s.model_dump(exclude={"scene_type", "sfx"}),
+            )
+            for i, s in enumerate(bp.scenes[:3])
+        ],
+    )
+    upgraded = _apply_zackd_props(base_props, bp, topic_slug="evergreen-credit-card-interchange-fees")
+    assert upgraded.visualStyle == "zackd_3d"
+    assert upgraded.visualMode == "macro_object"
+    assert upgraded.visualRig == "card_terminal"
+    assert upgraded.xrayFocus == "3% hidden swipe toll"
+    assert [s.cameraBeat for s in upgraded.scenes] == ["establishing", "xray", "aftermath"]
+    assert upgraded.scenes[0].calloutMetric == "+3% TOLL"
+
+    xray_wav = tmp_path / "xray_scan.wav"
+    make_xray_scan(xray_wav)
+    assert xray_wav.exists()
+    info = sf.info(str(xray_wav))
+    assert info.samplerate == 44100
+    assert info.channels == 2
+    assert info.duration > 0.25
 
 
 

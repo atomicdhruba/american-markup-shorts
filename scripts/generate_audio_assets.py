@@ -110,6 +110,24 @@ def make_cash(out_path: Path) -> None:
     sf.write(str(out_path), _stereo(wave), SR)
 
 
+def make_xray_scan(out_path: Path) -> None:
+    """Procedural CC0 X-ray dissolve sweep + harmonic pulse for internal reveal beats."""
+    dur = 0.34
+    t = np.linspace(0, dur, int(SR * dur), endpoint=False)
+    rng = np.random.default_rng(108)
+    freq = np.linspace(260.0, 1180.0, len(t))
+    phase = 2.0 * np.pi * np.cumsum(freq) / SR
+    sweep = np.sin(phase) * np.sin(np.pi * t / dur) ** 0.9 * 0.28
+    sub_hum = np.sin(2.0 * np.pi * 110.0 * t) * np.exp(-6.5 * t) * 0.24
+    ping_t = np.maximum(0.0, t - 0.14)
+    ping_gate = (t >= 0.14).astype(np.float64)
+    ping = np.sin(2.0 * np.pi * 1480.0 * ping_t) * np.exp(-26.0 * ping_t) * ping_gate * 0.22
+    air = np.convolve(rng.normal(0, 1, len(t)), np.ones(16) / 16.0, mode="same")
+    air *= np.sin(np.pi * t / dur) ** 1.4 * 0.16
+    wave = np.clip(sweep + sub_hum + ping + air, -0.85, 0.85)
+    sf.write(str(out_path), _stereo(wave), SR)
+
+
 def _write_rhythmic_bed(
     out_path: Path,
     *,
@@ -251,6 +269,7 @@ def ensure_audio_assets(sfx_dir: Path, *, force: bool = False) -> None:
         "tick.wav": make_tick,
         "stamp.wav": make_stamp,
         "cash.wav": make_cash,
+        "xray_scan.wav": make_xray_scan,
         "ambient_bed.wav": make_ambient_bed,
         "ambient_warm.wav": make_ambient_warm,
         "ambient_pulse.wav": make_ambient_pulse,

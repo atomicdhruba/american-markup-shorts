@@ -17,7 +17,7 @@ from .db import NeonDB
 from .discovery import fetch_candidate_topics, is_similar_to_recent
 from .longform import build_youtube_chapters_block, create_verified_longform_blueprint
 from .media_fetcher import populate_scene_broll
-from .models import RemotionProps, ShortBlueprint
+from .models import RemotionProps, ShortBlueprint, resolve_zackd_visual_spec
 from .music_fetcher import fetch_commercial_music_bed
 from .renderer import prepare_remotion_public, render_short_mp4, verify_rendered_mp4
 from .script_generator import (
@@ -43,32 +43,86 @@ from .youtube_client import (
 )
 
 
+def _apply_zackd_props(
+    props: RemotionProps,
+    blueprint: object,
+    *,
+    topic_slug: str = "",
+    topic_title: str = "",
+) -> RemotionProps:
+    """Populate Zack D 3D studio directive, camera beats, and floating callout metrics."""
+    resolved = resolve_zackd_visual_spec(
+        title=topic_title or str(getattr(blueprint, "title", "")),
+        slug=topic_slug,
+        sub_niche=str(getattr(blueprint, "sub_niche", "consumer_economics")),
+        hook_style=str(getattr(blueprint, "hook_style", "hidden_mechanism")),
+    )
+    visual_mode = getattr(blueprint, "visual_mode", None) or resolved["visual_mode"]
+    visual_rig = getattr(blueprint, "visual_rig", None) or resolved["visual_rig"]
+    xray_focus = (getattr(blueprint, "xray_focus", "") or "").strip() or resolved["xray_focus"]
+
+    total = len(props.scenes)
+    updated_scenes = []
+    for idx, sc in enumerate(props.scenes):
+        if idx == 0:
+            beat = "establishing"
+        elif idx == 1 or sc.sfx == "xray_scan":
+            beat = "xray"
+        elif idx == total - 1:
+            beat = "aftermath"
+        else:
+            beat = "result"
+        raw_metric = str(sc.data.get("callout_metric") or "").replace("\u2014", " ").replace("\u2013", " to ").strip()
+        updated_scenes.append(
+            sc.model_copy(
+                update={
+                    "cameraBeat": sc.cameraBeat or beat,
+                    "calloutMetric": sc.calloutMetric or raw_metric[:28],
+                }
+            )
+        )
+
+    return props.model_copy(
+        update={
+            "visualStyle": props.visualStyle or "zackd_3d",
+            "visualMode": visual_mode,
+            "visualRig": visual_rig,
+            "xrayFocus": xray_focus,
+            "scenes": updated_scenes,
+        }
+    )
+
+
 def _demo_blueprint() -> ShortBlueprint:
-    """Deterministic offline blueprint for --demo-render showcasing rapid cuts & flowing TTS."""
+    """Deterministic offline blueprint for --demo-render showcasing Zack D 3D cause-and-effect."""
     return ShortBlueprint(
         hook_style="costly_mistake",
         sub_niche="fintech_and_cards",
         accent_color="#22C55E",
         title="The Hidden 2% Tax Inside Your Cash Purchase",
         description=(
-            "Paying cash at checkout doesn't dodge credit card rewards costs—merchants bake them "
+            "Paying cash at checkout does not dodge credit card rewards costs; merchants bake them "
             "into every shelf tag. #shorts #fintech #cashback #economics"
         ),
         tags=["credit card", "cash back", "american markup", "retail pricing", "economics", "shorts"],
-        pinned_comment="Fair pricing model or hidden tax on cash buyers? Drop your take below",
+        pinned_comment="Fair pricing model or hidden tax on cash buyers?",
+        visual_mode="macro_object",
+        visual_rig="card_terminal",
+        xray_focus="3% hidden swipe toll",
         synthetic_media_disclosure=False,
         scenes=[
             {
                 "scene_type": "hook_split",
                 "hook_variant": "split_stack",
                 "kicker": "CHECKOUT MARKUP",
-                "headline": "CASH PAYS MORE",
+                "headline": "CARD FEES TAX CASH",
                 "left_label": "You Think",
                 "left_value": "$0 Fee",
                 "right_label": "Real Cost",
                 "right_value": "+3% Markup",
+                "callout_metric": "+3% TOLL",
                 "broll_query": "hand paying dollar cash",
-                "narration": "Every swipe quietly taxes your paper bills.",
+                "narration": "What happens when you pay cash at checkout?",
                 "sfx": "hook_hit",
             },
             {
@@ -81,9 +135,10 @@ def _demo_blueprint() -> ShortBlueprint:
                 "total_label": "Shelf Total",
                 "total_value": "$100.00",
                 "stamp_text": "3% BUILT IN",
+                "callout_metric": "$3.00 FEE",
                 "broll_query": "paper receipt close up",
-                "narration": "Every time a card swipes,",
-                "sfx": "tick",
+                "narration": "Slide inside the terminal and every swipe pulls three dollars from a hundred dollar sale,",
+                "sfx": "xray_scan",
             },
             {
                 "scene_type": "dollar_split",
@@ -94,8 +149,9 @@ def _demo_blueprint() -> ShortBlueprint:
                     {"label": "Card Network & Tech", "share_pct": 30, "display_amount": "$0.90", "highlight": False},
                 ],
                 "footnote": "Issuers use that cut to fund 2% cash back",
+                "callout_metric": "70% TO BANK",
                 "broll_query": "hand tapping credit card",
-                "narration": "stores lose up to three percent to banks and card networks.",
+                "narration": "routing two dollars and ten cents to the bank and ninety cents to the network.",
                 "sfx": "cash",
             },
             {
@@ -106,8 +162,9 @@ def _demo_blueprint() -> ShortBlueprint:
                     {"label": "Card Network", "value": 30, "display_value": "30%", "highlight": False},
                 ],
                 "footnote": "Merchant swipe fees fund card perks",
+                "callout_metric": "2% BACK",
                 "broll_query": "credit card chip close up",
-                "narration": "Seventy percent of that fee funds two percent cash back.",
+                "narration": "That seventy percent slice funds two percent cash back rewards on every swipe.",
                 "sfx": "tick",
             },
             {
@@ -118,8 +175,9 @@ def _demo_blueprint() -> ShortBlueprint:
                 "stat_headline": "100%",
                 "stat_label": "Buyers face higher sticker prices",
                 "subtext": "Stores rarely discount cash, so cash buyers subsidize rewards.",
+                "callout_metric": "100% PAY",
                 "broll_query": "us dollar bills table",
-                "narration": "Because stores rarely discount cash, every shopper pays higher shelf prices.",
+                "narration": "So stores raise sticker prices for all one hundred percent of shoppers at the register.",
                 "sfx": "pop",
             },
             {
@@ -130,8 +188,9 @@ def _demo_blueprint() -> ShortBlueprint:
                     {"title": "2. Higher Shelf Tag", "detail": "Retailers bake fees into prices"},
                     {"title": "3. Cash Subsidy", "detail": "Non-card buyers get zero rebate"},
                 ],
+                "callout_metric": "NO REBATE",
                 "broll_query": "wallet counting cash",
-                "narration": "The fee hits stores, raises tags, and skips cash buyers.",
+                "narration": "Without a cash discount, paper bills absorb the markup and collect zero points back.",
                 "sfx": "whoosh",
             },
             {
@@ -139,8 +198,9 @@ def _demo_blueprint() -> ShortBlueprint:
                 "takeaway_label": "CHECK THE RECEIPT",
                 "payoff_headline": "Your Cash Covers Someone Else's Points",
                 "loop_prompt": "FOLLOW THE DOLLAR ->",
+                "callout_metric": "CHECK TAG",
                 "broll_query": "credit card payment terminal dark",
-                "narration": "So every swipe quietly marks up your aisle, which explains why",
+                "narration": "Your paper dollars quietly fund someone else's rewards, which explains",
                 "sfx": "whoosh",
             },
         ],
@@ -179,19 +239,31 @@ def run_daily(args: argparse.Namespace) -> int:
             fps=settings.fps,
             audio_out_dir=audio_dir,
         )
-        vision_selector = build_broll_vision_selector(
-            api_key=settings.gemini_api_key,
-            api_keys=getattr(settings, "gemini_api_keys", None),
-            seed_key=run_id,
-        )
-        props = populate_scene_broll(
-            props=props,
-            broll_dir=broll_dir,
-            pexels_api_key=settings.pexels_api_key,
-            pixabay_api_key=getattr(settings, "pixabay_api_key", ""),
+        props = _apply_zackd_props(
+            props,
+            blueprint,
+            topic_slug="evergreen-credit-card-interchange-fees",
             topic_title=blueprint.title,
-            vision_selector=vision_selector,
         )
+        if props.visualStyle != "zackd_3d":
+            vision_selector = build_broll_vision_selector(
+                api_key=settings.gemini_api_key,
+                api_keys=getattr(settings, "gemini_api_keys", None),
+                seed_key=run_id,
+            )
+            props = populate_scene_broll(
+                props=props,
+                broll_dir=broll_dir,
+                pexels_api_key=settings.pexels_api_key,
+                pixabay_api_key=getattr(settings, "pixabay_api_key", ""),
+                topic_title=blueprint.title,
+                vision_selector=vision_selector,
+            )
+        else:
+            print(
+                f"[main] Skipping stock B-roll for zackd_3d demo Short "
+                f"(mode={props.visualMode}, rig={props.visualRig})."
+            )
         jamendo_id = getattr(settings, "jamendo_client_id", "")
         if jamendo_id:
             music_res = fetch_commercial_music_bed(
@@ -312,6 +384,12 @@ def run_daily(args: argparse.Namespace) -> int:
         audio_out_dir=audio_dir,
         **tts_kwargs,
     )
+    props = _apply_zackd_props(
+        props,
+        blueprint,
+        topic_slug=topic.slug,
+        topic_title=topic.title,
+    )
     if is_longform:
         chapters_block = build_youtube_chapters_block(props.scenes, props.fps)
         if chapters_block and chapters_block not in blueprint.description:
@@ -339,19 +417,25 @@ def run_daily(args: argparse.Namespace) -> int:
                 updated_desc = f"{blueprint.description}\n{attribution}"[:limit]
                 blueprint = blueprint.model_copy(update={"description": updated_desc})
 
-    vision_selector = build_broll_vision_selector(
-        api_key=settings.gemini_api_key,
-        api_keys=getattr(settings, "gemini_api_keys", None),
-        seed_key=run_id,
-    )
-    props = populate_scene_broll(
-        props=props,
-        broll_dir=broll_dir,
-        pexels_api_key=settings.pexels_api_key,
-        pixabay_api_key=getattr(settings, "pixabay_api_key", ""),
-        topic_title=topic.title,
-        vision_selector=vision_selector,
-    )
+    if is_longform or props.visualStyle != "zackd_3d":
+        vision_selector = build_broll_vision_selector(
+            api_key=settings.gemini_api_key,
+            api_keys=getattr(settings, "gemini_api_keys", None),
+            seed_key=run_id,
+        )
+        props = populate_scene_broll(
+            props=props,
+            broll_dir=broll_dir,
+            pexels_api_key=settings.pexels_api_key,
+            pixabay_api_key=getattr(settings, "pixabay_api_key", ""),
+            topic_title=topic.title,
+            vision_selector=vision_selector,
+        )
+    else:
+        print(
+            f"[main] Skipping stock B-roll for zackd_3d Short "
+            f"(mode={props.visualMode}, rig={props.visualRig}, xray={props.xrayFocus!r})."
+        )
     duration_seconds = props.totalDurationInFrames / float(props.fps)
     props_path = prepare_remotion_public(
         props=props,

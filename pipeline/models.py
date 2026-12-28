@@ -27,8 +27,137 @@ SubNiche = Literal[
 ]
 
 
-SfxName = Literal["whoosh", "pop", "tick", "stamp", "cash", "hook_hit", "riser_snap"]
+SfxName = Literal["whoosh", "pop", "tick", "stamp", "cash", "hook_hit", "riser_snap", "xray_scan"]
 HookVariant = Literal["price_shock", "receipt_zoom", "split_stack", "spotlight_stat"]
+VisualMode = Literal["clay_cartoon", "macro_object"]
+VisualRigId = Literal[
+    "card_terminal",
+    "shrink_package",
+    "receipt_printer",
+    "ai_chip_server",
+    "plane_cabin",
+    "ink_cartridge",
+    "subscription_vault",
+    "money_flow_scale",
+]
+
+_ZACKD_VALID_MODES: frozenset[str] = frozenset({"clay_cartoon", "macro_object"})
+_ZACKD_VALID_RIGS: frozenset[str] = frozenset(
+    {
+        "card_terminal",
+        "shrink_package",
+        "receipt_printer",
+        "ai_chip_server",
+        "plane_cabin",
+        "ink_cartridge",
+        "subscription_vault",
+        "money_flow_scale",
+    }
+)
+
+
+def _clean_no_dashes(raw: object, max_len: int) -> str:
+    """Strip em/en-dashes and clamp text cleanly for 3D on-screen labels."""
+    text = str(raw or "").replace("\u2014", " ").replace("\u2013", " to ")
+    text = re.sub(r"\s+", " ", text).strip()
+    return text[:max_len]
+
+
+# Exact deterministic Zack D 3D visual mapping for all 32 evergreen American Markup topics
+_ZACKD_EVERGREEN_SPECS: dict[str, tuple[VisualMode, VisualRigId, str]] = {
+    "evergreen-costco-membership-model": ("clay_cartoon", "subscription_vault", "90% renewal profit vault"),
+    "evergreen-starbucks-stored-float-bank": ("macro_object", "card_terminal", "$1B gift card cash float"),
+    "evergreen-credit-card-interchange-fees": ("macro_object", "card_terminal", "3% hidden swipe toll"),
+    "evergreen-mcdonalds-app-pricing": ("clay_cartoon", "receipt_printer", "30% drive-thru menu markup"),
+    "evergreen-airline-overbooking-math": ("macro_object", "plane_cabin", "no-show seat oversell math"),
+    "evergreen-netflix-churn-price-hikes": ("clay_cartoon", "subscription_vault", "95% subscriber lock-in"),
+    "evergreen-amazon-prime-flywheel": ("clay_cartoon", "subscription_vault", "2.5x Prime member spend"),
+    "evergreen-uber-surge-pricing-algorithm": ("clay_cartoon", "money_flow_scale", "30s surge zone pricing"),
+    "evergreen-apple-services-margin-shift": ("macro_object", "ai_chip_server", "72% services profit margin"),
+    "evergreen-visa-network-economics": ("macro_object", "card_terminal", "per-swipe toll, zero loans"),
+    "evergreen-nvidia-gpu-moat": ("macro_object", "ai_chip_server", "CUDA lock-in chip margin"),
+    "evergreen-walmart-everyday-low-price": ("macro_object", "money_flow_scale", "25% grocery supplier squeeze"),
+    "evergreen-tesla-fsd-deferred-revenue": ("macro_object", "ai_chip_server", "deferred software cash engine"),
+    "evergreen-doordash-unit-economics": ("clay_cartoon", "receipt_printer", "fees offset delivery loss"),
+    "evergreen-chase-sapphire-acquisition-cost": ("macro_object", "card_terminal", "$500 bonus vs $1.2K yield"),
+    "evergreen-self-checkout-tip-screens": ("clay_cartoon", "card_terminal", "20% pre-selected tip prompt"),
+    "evergreen-airbnb-trust-system": ("clay_cartoon", "subscription_vault", "trust unlocks 7.7M homes"),
+    "evergreen-insurance-float-warren-buffett": ("macro_object", "money_flow_scale", "interest-free premium float"),
+    "evergreen-pharmacy-benefit-manager": ("macro_object", "money_flow_scale", "hidden rebate spread"),
+    "evergreen-spotify-royalty-math": ("clay_cartoon", "subscription_vault", "70% pool to $0.003/stream"),
+    "evergreen-openai-compute-cost": ("macro_object", "ai_chip_server", "GPU cost per prompt"),
+    "evergreen-boeing-737-max-cost": ("macro_object", "plane_cabin", "retrofit savings vs $20B cost"),
+    "evergreen-tipping-point-economics": ("clay_cartoon", "receipt_printer", "$2.13 wage shifted to diners"),
+    "evergreen-shrinkflation-hidden-price": ("macro_object", "shrink_package", "5 to 15% smaller package"),
+    "evergreen-hotel-resort-fees": ("macro_object", "receipt_printer", "$45 nightly checkout fee"),
+    "evergreen-concert-service-fees": ("clay_cartoon", "receipt_printer", "25 to 35% ticket fee split"),
+    "evergreen-printer-ink-markup": ("macro_object", "ink_cartridge", "60%+ locked cartridge margin"),
+    "evergreen-gym-membership-math": ("clay_cartoon", "subscription_vault", "two-thirds unused dues"),
+    "evergreen-airport-water-markup": ("macro_object", "plane_cabin", "300%+ post-TSA rent markup"),
+    "evergreen-extended-warranty-margin": ("clay_cartoon", "subscription_vault", "50%+ warranty profit margin"),
+    "evergreen-bnpl-merchant-fees": ("macro_object", "card_terminal", "4 to 6% pay-in-4 toll"),
+    "evergreen-grocery-loyalty-pricing": ("macro_object", "shrink_package", "25% non-app shelf markup"),
+}
+
+_ZACKD_KEYWORD_RULES: tuple[tuple[tuple[str, ...], VisualMode, VisualRigId, str], ...] = (
+    (("shrinkflation", "shrink", "ounce", "ounces", "oz", "package", "packaging", "cereal", "chip bag", "chip bags", "snack bag", "snack bags", "grocery", "supermarket", "shelf"), "macro_object", "shrink_package", "smaller box, same price"),
+    (("printer", "ink", "toner", "cartridge", "coffee pod", "keurig", "razor"), "macro_object", "ink_cartridge", "locked refill margin"),
+    (("airline", "airlines", "flight", "airport", "tsa", "boeing", "plane", "baggage", "carry-on", "delta", "united", "seat"), "macro_object", "plane_cabin", "seat capacity and fee math"),
+    (("nvidia", "gpu", "gpus", "chip", "chips", "semiconductor", "openai", "chatgpt", "ai", "cloud", "server", "compute", "apple", "tesla", "hardware", "data center", "microsoft"), "macro_object", "ai_chip_server", "compute and margin lock-in"),
+    (("card", "swipe", "credit", "debit", "interchange", "visa", "mastercard", "chase", "sapphire", "bnpl", "pay-in-4", "klarna", "affirm", "starbucks", "gift card", "float", "stripe", "fintech", "tip screen"), "macro_object", "card_terminal", "hidden payment toll"),
+    (("receipt", "ticket", "concert", "ticketmaster", "resort", "hotel", "drive-thru", "mcdonald", "mcdonalds", "fast food", "doordash", "delivery", "tipping", "checkout", "junk fee", "service fee", "surcharge"), "clay_cartoon", "receipt_printer", "hidden checkout line items"),
+    (("subscription", "membership", "costco", "prime", "netflix", "spotify", "gym", "warranty", "protection plan", "airbnb", "renewal", "lock-in", "churn", "bundle"), "clay_cartoon", "subscription_vault", "recurring renewal lock-in"),
+    (("uber", "surge", "walmart", "supplier", "insurance", "buffett", "pbm", "pharmacy", "drug", "prescription", "rent", "mortgage", "hospital", "fee", "fees", "price", "markup", "profit", "tax"), "macro_object", "money_flow_scale", "who keeps the dollar"),
+)
+
+
+def _has_keyword(blob: str, keyword: str) -> bool:
+    return bool(re.search(rf"(?<![a-z0-9]){re.escape(keyword.strip().lower())}(?![a-z0-9])", blob))
+
+
+def resolve_zackd_visual_spec(
+    title: str,
+    slug: str = "",
+    sub_niche: str = "consumer_economics",
+    hook_style: str = "hidden_mechanism",
+) -> dict[str, str]:
+    """Deterministically resolve Zack D 3D visual_mode, visual_rig, and xray_focus."""
+    norm_slug = (slug or "").strip().lower()
+    if norm_slug in _ZACKD_EVERGREEN_SPECS:
+        mode, rig, focus = _ZACKD_EVERGREEN_SPECS[norm_slug]
+        return {"visual_mode": mode, "visual_rig": rig, "xray_focus": _clean_no_dashes(focus, 64)}
+
+    blob = f" {title or ''} {norm_slug.replace('-', ' ')} ".lower()
+    for keywords, mode, rig, focus in _ZACKD_KEYWORD_RULES:
+        if any(_has_keyword(blob, kw) for kw in keywords):
+            resolved_mode: VisualMode = mode
+            if rig == "card_terminal" and any(_has_keyword(blob, w) for w in ("tip", "cashier", "shopper")):
+                resolved_mode = "clay_cartoon"
+            return {
+                "visual_mode": resolved_mode,
+                "visual_rig": rig,
+                "xray_focus": _clean_no_dashes(focus, 64),
+            }
+
+    niche = (sub_niche or "").strip().lower()
+    if niche in {"ai_business_models", "big_tech_money", "ai_architecture", "internet_infrastructure", "chip_hardware"}:
+        return {"visual_mode": "macro_object", "visual_rig": "ai_chip_server", "xray_focus": "platform margin engine"}
+    if niche == "fintech_and_cards":
+        return {"visual_mode": "macro_object", "visual_rig": "card_terminal", "xray_focus": "hidden swipe toll"}
+    if hook_style == "costly_mistake":
+        return {"visual_mode": "clay_cartoon", "visual_rig": "receipt_printer", "xray_focus": "hidden checkout markup"}
+    return {"visual_mode": "macro_object", "visual_rig": "money_flow_scale", "xray_focus": "hidden cost split"}
+
+
+class _SceneBase(BaseModel):
+    """Common optional Zack D 3D callout metadata shared across all scene templates."""
+
+    callout_metric: str = Field(default="", max_length=28)
+
+    @field_validator("callout_metric", mode="before")
+    @classmethod
+    def clamp_callout_metric(cls, v: object) -> str:
+        return _clean_no_dashes(v, 28)
 
 
 class TopicCandidate(BaseModel):
@@ -48,7 +177,7 @@ class TopicCandidate(BaseModel):
         return str(v or "").strip()[:3000]
 
 
-class HookSplitScene(BaseModel):
+class HookSplitScene(_SceneBase):
     """Opening 0-3s pattern-interrupt split comparison hook."""
 
     scene_type: Literal["hook_split"] = "hook_split"
@@ -64,7 +193,7 @@ class HookSplitScene(BaseModel):
     sfx: SfxName = "hook_hit"
 
 
-class StatCounterScene(BaseModel):
+class StatCounterScene(_SceneBase):
     """Animated numeric counter scene highlighting one striking metric."""
 
     scene_type: Literal["stat_counter"] = "stat_counter"
@@ -88,7 +217,7 @@ class BarDatum(BaseModel):
     highlight: bool = False
 
 
-class BarChartScene(BaseModel):
+class BarChartScene(_SceneBase):
     """Animated horizontal/vertical comparison bar chart."""
 
     scene_type: Literal["bar_chart"] = "bar_chart"
@@ -107,7 +236,7 @@ class FlowStep(BaseModel):
     detail: str = Field(..., max_length=42)
 
 
-class FlowDiagramScene(BaseModel):
+class FlowDiagramScene(_SceneBase):
     """3-step architectural mechanism flow diagram."""
 
     scene_type: Literal["flow_diagram"] = "flow_diagram"
@@ -118,7 +247,7 @@ class FlowDiagramScene(BaseModel):
     sfx: SfxName = "whoosh"
 
 
-class CalloutCardScene(BaseModel):
+class CalloutCardScene(_SceneBase):
     """High-contrast terminal/highlight card showing a mechanism or twist."""
 
     scene_type: Literal["callout_card"] = "callout_card"
@@ -131,7 +260,7 @@ class CalloutCardScene(BaseModel):
     sfx: SfxName = "pop"
 
 
-class LoopCloserScene(BaseModel):
+class LoopCloserScene(_SceneBase):
     """Final payoff scene designed to loop seamlessly back into Frame 0."""
 
     scene_type: Literal["loop_closer"] = "loop_closer"
@@ -152,7 +281,7 @@ class ComparisonRow(BaseModel):
     winner: Literal["left", "right", "tie"] = "tie"
 
 
-class ComparisonTableScene(BaseModel):
+class ComparisonTableScene(_SceneBase):
     """Side-by-side feature comparison table (e.g., Free vs Premium)."""
 
     scene_type: Literal["comparison_table"] = "comparison_table"
@@ -173,7 +302,7 @@ class TimelineEvent(BaseModel):
     detail: str = Field(..., max_length=48)
 
 
-class TimelineStackScene(BaseModel):
+class TimelineStackScene(_SceneBase):
     """Vertical timeline of key events or milestones."""
 
     scene_type: Literal["timeline_stack"] = "timeline_stack"
@@ -184,7 +313,7 @@ class TimelineStackScene(BaseModel):
     sfx: SfxName = "tick"
 
 
-class QuoteHighlightScene(BaseModel):
+class QuoteHighlightScene(_SceneBase):
     """Large attributed quote with context."""
 
     scene_type: Literal["quote_highlight"] = "quote_highlight"
@@ -205,7 +334,7 @@ class ReceiptLineItem(BaseModel):
     tag: str = Field(default="", max_length=14)
 
 
-class ReceiptBreakdownScene(BaseModel):
+class ReceiptBreakdownScene(_SceneBase):
     """Itemized receipt showing hidden fees, markups, or price splits."""
 
     scene_type: Literal["receipt_breakdown"] = "receipt_breakdown"
@@ -228,7 +357,7 @@ class DollarSplitSegment(BaseModel):
     highlight: bool = False
 
 
-class DollarSplitScene(BaseModel):
+class DollarSplitScene(_SceneBase):
     """Visualizes how $1 or $100 splits across stakeholders."""
 
     scene_type: Literal["dollar_split"] = "dollar_split"
@@ -241,7 +370,7 @@ class DollarSplitScene(BaseModel):
     sfx: SfxName = "cash"
 
 
-class DotGridScene(BaseModel):
+class DotGridScene(_SceneBase):
     """10x10 visual grid turning percentages or ratios into instant visual proof."""
 
     scene_type: Literal["dot_grid"] = "dot_grid"
@@ -265,7 +394,7 @@ class LineChartPoint(BaseModel):
     highlight: bool = False
 
 
-class LineChartScene(BaseModel):
+class LineChartScene(_SceneBase):
     """Animated SVG trend line showing multi-year price, margin, or inflation moves."""
 
     scene_type: Literal["line_chart"] = "line_chart"
@@ -278,7 +407,7 @@ class LineChartScene(BaseModel):
     sfx: SfxName = "tick"
 
 
-class DocumentZoomScene(BaseModel):
+class DocumentZoomScene(_SceneBase):
     """SEC filing, FTC notice, or policy excerpt with animated highlighter sweep."""
 
     scene_type: Literal["document_zoom"] = "document_zoom"
@@ -329,8 +458,28 @@ class ShortBlueprint(BaseModel):
     facebook_caption: str = Field(default="", max_length=2200)
     thumbnail_stat: str = Field(default="", max_length=18)
     thumbnail_hook: str = Field(default="", max_length=36)
+    visual_mode: VisualMode | None = None
+    visual_rig: VisualRigId | None = None
+    xray_focus: str = Field(default="", max_length=64)
     synthetic_media_disclosure: bool = False
     scenes: list[SceneInput] = Field(..., min_length=5, max_length=9)
+
+    @field_validator("xray_focus", mode="before")
+    @classmethod
+    def clamp_xray_focus(cls, v: object) -> str:
+        return _clean_no_dashes(v, 64)
+
+    @field_validator("visual_mode", mode="before")
+    @classmethod
+    def normalize_visual_mode(cls, v: object) -> str | None:
+        clean = str(v or "").strip().lower()
+        return clean if clean in _ZACKD_VALID_MODES else None
+
+    @field_validator("visual_rig", mode="before")
+    @classmethod
+    def normalize_visual_rig(cls, v: object) -> str | None:
+        clean = str(v or "").strip().lower()
+        return clean if clean in _ZACKD_VALID_RIGS else None
 
     @field_validator("instagram_caption", "facebook_caption", mode="before")
     @classmethod
@@ -408,6 +557,8 @@ class RenderedSceneProps(BaseModel):
     mediaFileAlt: str = ""
     mediaTypeAlt: Literal["video", "image", "none"] = "none"
     chapterTitle: str = ""
+    cameraBeat: str | None = None
+    calloutMetric: str = ""
     sfx: str
     captions: list[CaptionWord]
     data: dict
@@ -425,6 +576,10 @@ class RemotionProps(BaseModel):
     hookStyle: str = "hidden_mechanism"
     seriesBadge: str
     musicFile: str
+    visualStyle: str = "zackd_3d"
+    visualMode: VisualMode | None = None
+    visualRig: VisualRigId | None = None
+    xrayFocus: str = ""
     scenes: list[RenderedSceneProps]
 
 
@@ -447,8 +602,28 @@ class LongFormBlueprint(BaseModel):
     pinned_comment: str = Field(..., min_length=10, max_length=240)
     thumbnail_stat: str = Field(default="", max_length=18)
     thumbnail_hook: str = Field(default="", max_length=36)
+    visual_mode: VisualMode | None = None
+    visual_rig: VisualRigId | None = None
+    xray_focus: str = Field(default="", max_length=64)
     synthetic_media_disclosure: bool = False
     chapters: list[LongFormChapter] = Field(..., min_length=3, max_length=6)
+
+    @field_validator("xray_focus", mode="before")
+    @classmethod
+    def clamp_lf_xray_focus(cls, v: object) -> str:
+        return _clean_no_dashes(v, 64)
+
+    @field_validator("visual_mode", mode="before")
+    @classmethod
+    def normalize_lf_visual_mode(cls, v: object) -> str | None:
+        clean = str(v or "").strip().lower()
+        return clean if clean in _ZACKD_VALID_MODES else None
+
+    @field_validator("visual_rig", mode="before")
+    @classmethod
+    def normalize_lf_visual_rig(cls, v: object) -> str | None:
+        clean = str(v or "").strip().lower()
+        return clean if clean in _ZACKD_VALID_RIGS else None
 
     @field_validator("thumbnail_stat", mode="before")
     @classmethod
