@@ -215,13 +215,14 @@ SPOKEN DOCUMENTARY VOICE & CASCADING STORY LOOP PLAYBOOK (CRITICAL):
 5. EXHIBIT WALKTHROUGH & REAL QUOTES: On data visuals (`receipt_breakdown`, `dollar_split`, `bar_chart`, `stat_counter`), explicitly walk viewers through at least 1-2 numbers visible on screen rather than summarizing vaguely. Only use `quote_highlight` for a real named person, company filing, or agency from the brief—NEVER write `"Leading financial analysts"` or `"Experts say"`.
 6. SCENES & TIMING (3-TO-4 MINUTE DOCUMENTARY — NOT A SHORT):
    - Total 12 to 15 scenes across 4 chapters (`3-4` scenes per chapter). NEVER repeat adjacent `scene_type`; use >=5 distinct visual templates.
-   - CRITICAL WORD BUDGET: Total spoken words MUST be 340 to 540 words (under 280 words fails validation automatically). Write 13-20 words on `hook_split`, 18-28 words on `loop_closer`, and 26-38 spoken words (~170-260 chars, two tight punchy sentences walking through exact numbers) on EVERY middle scene. NEVER write short 10-word Shorts lines!
+   - CRITICAL WORD BUDGET: Total spoken words MUST be 340 to 540 words (under 280 words fails validation automatically). Write 13-20 words on `hook_split`, 18-28 words on `loop_closer`, and 26-38 spoken words (~170-260 chars, two tight punchy sentences walking through exact numbers) on EVERY middle scene. NEVER use Shorts pacing (6 to 8 snappy scenes of 8 to 15 words / 55..155 words total) for a Deep Dive!
+   - Rotate distinct `scene_type`s across beats so multi-scene 3D rig transitions keep visuals fresh every beat.
    - Character caps per `narration`: <= 250 chars on `hook_split`/`loop_closer`, <= 380 chars on middle scenes.
 - `story_loop`: object with `consumer_stakes`, `big_question`, `expected_path_a`, `actual_twist_b`, `callback_detail` (internal plan only)
 - `hook_style`: one of "shock_metric", "contrarian_myth", "hidden_mechanism", "costly_mistake".
 - `sub_niche`: one of "us_business_money", "consumer_economics", "fintech_and_cards", "ai_business_models", "big_tech_money".
 - `visual_mode`: `"clay_cartoon"` or `"macro_object"`.
-- `visual_rig`: one of `"card_terminal"`, `"shrink_package"`, `"receipt_printer"`, `"ai_chip_server"`, `"plane_cabin"`, `"ink_cartridge"`, `"subscription_vault"`, `"money_flow_scale"`.
+- `visual_rig`: one of `"card_terminal"`, `"shrink_package"`, `"receipt_printer"`, `"ai_chip_server"`, `"plane_cabin"`, `"ink_cartridge"`, `"subscription_vault"`, `"money_flow_scale"`, `"bar_pillars_3d"`, `"clay_crowd_grid"`, `"wallet_drain_pipe"`.
 - `xray_focus`: concise 3 to 6 word internal mechanism label <=48 chars with NO em-dashes (e.g. `"per-swipe toll, zero loans"`).
 - `accent_color`: hex like "#38BDF8", "#22C55E", "#F59E0B", "#A855F7", or "#F43F5E".
 - `title`: crisp 28-72 chars US Deep Dive curiosity title (front-load entity + stakes in first 45 chars; avoid `#shorts`, quotes, or flat news ticker phrasing).

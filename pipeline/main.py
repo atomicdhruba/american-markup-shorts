@@ -43,6 +43,58 @@ from .youtube_client import (
 )
 
 
+_MULTISCENE_RIG_FALLBACKS: tuple[str, ...] = (
+    "wallet_drain_pipe",
+    "bar_pillars_3d",
+    "clay_crowd_grid",
+    "receipt_printer",
+    "money_flow_scale",
+    "card_terminal",
+    "ai_chip_server",
+    "subscription_vault",
+)
+
+
+def _select_scene_rig(
+    scene_type: str,
+    *,
+    sub_niche: str,
+    prev_rig: str,
+    used_rigs: set[str],
+) -> str:
+    """Pick a scene-appropriate 3D rig without repeating the previous scene's rig."""
+    niche = (sub_niche or "").strip().lower()
+    if scene_type in {"bar_chart", "line_chart"}:
+        preferred = "bar_pillars_3d"
+    elif scene_type == "dollar_split":
+        preferred = "wallet_drain_pipe"
+    elif scene_type in {"dot_grid", "comparison_table"}:
+        preferred = "clay_crowd_grid"
+    elif scene_type == "receipt_breakdown":
+        preferred = "receipt_printer"
+    elif scene_type in {"flow_diagram", "timeline_stack"}:
+        if niche in {"ai_business_models", "big_tech_money", "ai_architecture", "internet_infrastructure", "chip_hardware"}:
+            flow_order = ("ai_chip_server", "card_terminal", "subscription_vault")
+        elif niche in {"consumer_economics", "us_business_money"}:
+            flow_order = ("subscription_vault", "card_terminal", "ai_chip_server")
+        else:
+            flow_order = ("card_terminal", "ai_chip_server", "subscription_vault")
+        preferred = next((r for r in flow_order if r != prev_rig and r not in used_rigs), flow_order[0])
+        if preferred == prev_rig:
+            preferred = next((r for r in flow_order if r != prev_rig), "money_flow_scale")
+    elif scene_type in {"stat_counter", "callout_card", "document_zoom"}:
+        preferred = "money_flow_scale"
+    else:
+        preferred = "money_flow_scale"
+
+    if preferred != prev_rig:
+        return preferred
+    for cand in _MULTISCENE_RIG_FALLBACKS:
+        if cand != prev_rig and cand not in used_rigs:
+            return cand
+    return next((cand for cand in _MULTISCENE_RIG_FALLBACKS if cand != prev_rig), "money_flow_scale")
+
+
 def _apply_zackd_props(
     props: RemotionProps,
     blueprint: object,
@@ -50,11 +102,12 @@ def _apply_zackd_props(
     topic_slug: str = "",
     topic_title: str = "",
 ) -> RemotionProps:
-    """Populate Zack D 3D studio directive, camera beats, and floating callout metrics."""
+    """Populate Zack D 3D studio directive, per-scene multi-rig routing, camera beats, and callout metrics."""
+    sub_niche = str(getattr(blueprint, "sub_niche", "consumer_economics"))
     resolved = resolve_zackd_visual_spec(
         title=topic_title or str(getattr(blueprint, "title", "")),
         slug=topic_slug,
-        sub_niche=str(getattr(blueprint, "sub_niche", "consumer_economics")),
+        sub_niche=sub_niche,
         hook_style=str(getattr(blueprint, "hook_style", "hidden_mechanism")),
     )
     visual_mode = getattr(blueprint, "visual_mode", None) or resolved["visual_mode"]
@@ -63,20 +116,43 @@ def _apply_zackd_props(
 
     total = len(props.scenes)
     updated_scenes = []
+    prev_rig = ""
+    used_rigs: set[str] = set()
     for idx, sc in enumerate(props.scenes):
         if idx == 0:
             beat = "establishing"
-        elif idx == 1 or sc.sfx == "xray_scan":
+            scene_mode = visual_mode
+            scene_rig = visual_rig
+        elif idx == 1:
             beat = "xray"
+            scene_mode = visual_mode
+            scene_rig = visual_rig
         elif idx == total - 1:
             beat = "aftermath"
+            scene_mode = "clay_cartoon"
+            scene_rig = "money_flow_scale" if prev_rig == visual_rig else visual_rig
         else:
-            beat = "result"
+            beat = "xray" if sc.sfx == "xray_scan" else "result"
+            scene_mode = "macro_object"
+            scene_rig = _select_scene_rig(
+                sc.scene_type,
+                sub_niche=sub_niche,
+                prev_rig=prev_rig,
+                used_rigs=used_rigs,
+            )
+
+        effective_mode = sc.visualMode or scene_mode
+        effective_rig = sc.visualRig or scene_rig
+        prev_rig = effective_rig
+        used_rigs.add(effective_rig)
+
         raw_metric = str(sc.data.get("callout_metric") or "").replace("\u2014", " ").replace("\u2013", " to ").strip()
         updated_scenes.append(
             sc.model_copy(
                 update={
                     "cameraBeat": sc.cameraBeat or beat,
+                    "visualMode": effective_mode,
+                    "visualRig": effective_rig,
                     "calloutMetric": sc.calloutMetric or raw_metric[:28],
                 }
             )
@@ -137,7 +213,7 @@ def _demo_blueprint() -> ShortBlueprint:
                 "stamp_text": "3% BUILT IN",
                 "callout_metric": "$3.00 FEE",
                 "broll_query": "paper receipt close up",
-                "narration": "Slide inside the terminal and every swipe pulls three dollars from a hundred dollar sale,",
+                "narration": "Inside the terminal, every swipe pulls three dollars from a hundred dollar sale,",
                 "sfx": "xray_scan",
             },
             {
@@ -151,7 +227,7 @@ def _demo_blueprint() -> ShortBlueprint:
                 "footnote": "Issuers use that cut to fund 2% cash back",
                 "callout_metric": "70% TO BANK",
                 "broll_query": "hand tapping credit card",
-                "narration": "routing two dollars and ten cents to the bank and ninety cents to the network.",
+                "narration": "sending two dollars ten to the bank and ninety cents to networks.",
                 "sfx": "cash",
             },
             {
@@ -164,7 +240,7 @@ def _demo_blueprint() -> ShortBlueprint:
                 "footnote": "Merchant swipe fees fund card perks",
                 "callout_metric": "2% BACK",
                 "broll_query": "credit card chip close up",
-                "narration": "That seventy percent slice funds two percent cash back rewards on every swipe.",
+                "narration": "That seventy percent slice pays for two percent cash back perks.",
                 "sfx": "tick",
             },
             {
@@ -177,7 +253,7 @@ def _demo_blueprint() -> ShortBlueprint:
                 "subtext": "Stores rarely discount cash, so cash buyers subsidize rewards.",
                 "callout_metric": "100% PAY",
                 "broll_query": "us dollar bills table",
-                "narration": "So stores raise sticker prices for all one hundred percent of shoppers at the register.",
+                "narration": "So stores raise shelf tags for one hundred percent of shoppers.",
                 "sfx": "pop",
             },
             {
@@ -190,7 +266,7 @@ def _demo_blueprint() -> ShortBlueprint:
                 ],
                 "callout_metric": "NO REBATE",
                 "broll_query": "wallet counting cash",
-                "narration": "Without a cash discount, paper bills absorb the markup and collect zero points back.",
+                "narration": "Without cash discounts, paper bills pay the markup with zero points back.",
                 "sfx": "whoosh",
             },
             {

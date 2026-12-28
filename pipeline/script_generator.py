@@ -414,6 +414,9 @@ VALID_VISUAL_RIGS = {
     "ink_cartridge",
     "subscription_vault",
     "money_flow_scale",
+    "bar_pillars_3d",
+    "clay_crowd_grid",
+    "wallet_drain_pipe",
 }
 
 
@@ -1327,13 +1330,13 @@ STORYTELLING & RETENTION ARCHITECTURE (CRITICAL — 4-BEAT STORY LOOP):
    - NEVER put em-dashes or en-dashes in on-screen labels, `xray_focus`, `callout_metric`, or captions; write `"to"` for ranges (e.g. `"5 to 15%"`, `"25 to 35%"`).
    - Use `quote_highlight` ONLY when attributing a real named person, agency, or filing from the brief—NEVER fake `"Leading financial analysts"` attributions.
    - Never insert unnatural hyphens (write "unregulated", not "un-regulated").
-4. ZACK D FILMS 3D CAUSE-AND-EFFECT PACING (7 to 9 scenes, 75 to 115 words total, ~23-32 seconds):
+4. ZACK D FILMS 3D CAUSE-AND-EFFECT PACING (6 to 8 snappy scenes, 55 to 155 words total, sweet spot ~75-115 words, ~20-30 seconds):
    - Follow ONE crisp physical-to-economic chain in order: `"what happens when..."` / immediate consumer action (Scene 0) -> hidden internal X-ray mechanism dissolving open (`sfx="xray_scan"` on Scene 1 or 2!) -> exact dollar/percentage flow (`A -> B` twist) -> visible real economic result -> clean seamless loop closer.
    - Scene 0 (`hook_split`): 5 to 9 spoken words (~1.6-2.1s) in punchy 2nd-person cause-and-effect shock ("What happens when you pay cash?", "You're paying $38 extra...") sparking Stakes + Big Question immediately — NEVER echo `headline` words (Show X on screen, Say Y in audio) and NEVER use calm 3rd-person corporate statements ("Amazon removes friction..."). Set `sfx="hook_hit"`, pick matching `hook_variant` (`price_shock`, `receipt_zoom`, `split_stack`, `spotlight_stat`), and set `broll_query` to a tangible physical object/retail scene, NEVER "phone", "app", "screen", or "analytics".
    - Alternate heavy data cards (`receipt_breakdown`, `bar_chart`, `line_chart`, `comparison_table`, `dot_grid`, `document_zoom`) with open visual breathers (`stat_counter`, `callout_card`, `flow_diagram`) so two dense boxed cards never sit back-to-back.
    - Scenes 1-2: Dissolve inside the mechanism with X-ray cause-and-effect (`sfx="xray_scan"` on the X-ray reveal scene) + plant concrete receipt context WITHOUT giving away the full twist yet.
-   - Scenes 3-5: Snap into the **Earned Head Fake (`A -> B`)** using stark data contrast (`dollar_split`, `receipt_breakdown`, `bar_chart`, `callout_card`).
-   - Keep each middle scene ultra-crisp (8 to 15 spoken words, ~1.8-3.0s).
+   - Scenes 3-5: Snap into the **Earned Head Fake (`A -> B`)** using stark data contrast (`dollar_split`, `receipt_breakdown`, `bar_chart`, `dot_grid`, `callout_card`).
+   - Keep every scene snappy (`8 to 15 words` per scene) and rotate distinct `scene_type`s for rich multi-scene 3D transitions every ~2-3s.
    - ONE SENTENCE CAN SPAN TWO SCENES: Split flowing sentences at natural pauses (e.g., end one scene's narration with a comma "," and continue in the next scene) so the voice keeps flowing while the visual cuts!
    - NEVER use the same `scene_type` twice in a row.
 5. SEAMLESS SPOKEN LOOP (RE-HOOK):
@@ -1356,9 +1359,9 @@ FIELD ENUM & LENGTH CONTRACT:
 - `facebook_caption`: Optional conversational debate question + 1 takeaway sentence prompting comments/shares (NEVER include #shorts or URLs).
 - `thumbnail_stat`: 1 giant poster number/metric <= 8 chars (e.g. "$14T", "68%", "$1.50", "40ms") creating instant visual stop-power.
 - `thumbnail_hook`: 2-4 uppercase curiosity words <= 24 chars that complement WITHOUT repeating the full title (e.g. "NEVER LENDS $1", "HIDDEN FEE TRAP", "WHO REALLY PAYS?").
-- `scenes`: 7 to 9 scenes total. Each sets `scene_type`, `narration`, `sfx`, `callout_metric` (concise <=16 char floating badge like "$3.00 FEE" or "100% PAY", NO em-dashes), `broll_query` (tight macro/scene visual query with ZERO background clutter/signage; Scene 0 MUST depict a real-world object/store scene, NEVER phone/app/analytics screens):
+- `scenes`: 6 to 8 snappy scenes total (`8 to 15 words` per scene, keeping total spoken count inside `55..155` words). Each sets `scene_type`, `narration`, `sfx`, `callout_metric` (concise <=16 char floating badge like "$3.00 FEE" or "100% PAY", NO em-dashes), `broll_query` (tight macro/scene visual query with ZERO background clutter/signage; Scene 0 MUST depict a real-world object/store scene, NEVER phone/app/analytics screens):
   * Scene 0 MUST be `"hook_split"` (narration 5-10 words <=2.3s, headline 3-6 punchy words <=46 chars) with concrete dollar/numeric values on `left_value`/`right_value` (NEVER abstract words like "Hesitation" or "Habitual Buy").
-  * Middle scenes (5-7 scenes) MUST pick at least 4 distinct visual types.
+  * Middle scenes (4-6 scenes) MUST rotate distinct `scene_type`s (at least 4 distinct visual types total) to drive brisk multi-scene 3D transitions every ~2-3s.
   * Final scene MUST be `"loop_closer"`.
 
 {SCENE_FIELD_SPECS}{feedback_block}"""

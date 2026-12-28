@@ -1259,10 +1259,10 @@ def test_group_sentence_indices_and_flowing_tts_split(tmp_path, monkeypatch) -> 
     assert len(tts_calls) == 2
     assert len(props.scenes) == 3
     assert [c.text.strip() for c in props.scenes[1].captions] == [
-        "Slide", "inside", "the", "terminal", "and", "every", "swipe", "pulls", "three", "dollars",
+        "Inside", "the", "terminal,", "every", "swipe", "pulls", "three", "dollars",
         "from", "a", "hundred", "dollar", "sale,",
     ]
-    assert props.scenes[2].captions[0].text.strip() == "routing"
+    assert props.scenes[2].captions[0].text.strip() == "sending"
     assert props.scenes[2].captions[0].startMs < 500
 
 
@@ -4609,7 +4609,48 @@ def test_zackd_visual_resolver_dto_and_xray_sfx(tmp_path) -> None:
     assert upgraded.visualRig == "card_terminal"
     assert upgraded.xrayFocus == "3% hidden swipe toll"
     assert [s.cameraBeat for s in upgraded.scenes] == ["establishing", "xray", "aftermath"]
+    assert upgraded.scenes[0].visualMode == "macro_object"
+    assert upgraded.scenes[0].visualRig == "card_terminal"
+    assert upgraded.scenes[1].visualMode == "macro_object"
+    assert upgraded.scenes[1].visualRig == "card_terminal"
+    assert upgraded.scenes[2].visualMode == "clay_cartoon"
+    assert upgraded.scenes[2].visualRig == "money_flow_scale"
     assert upgraded.scenes[0].calloutMetric == "+3% TOLL"
+
+    full_props = RemotionProps(
+        runId="zackd-multiscene-7",
+        fps=30,
+        totalDurationInFrames=len(bp.scenes) * 90,
+        accentColor="#22C55E",
+        seriesBadge="AMERICAN MARKUP",
+        musicFile="sfx/ambient_pulse.wav",
+        scenes=[
+            RenderedSceneProps(
+                scene_type=s.scene_type,
+                durationInFrames=90,
+                startFrame=i * 90,
+                audioFile=f"render_audio/scene_{i}.wav",
+                sfx=s.sfx,
+                captions=[],
+                data=s.model_dump(exclude={"scene_type", "sfx"}),
+            )
+            for i, s in enumerate(bp.scenes)
+        ],
+    )
+    multi = _apply_zackd_props(full_props, bp, topic_slug="evergreen-credit-card-interchange-fees")
+    assert len(multi.scenes) == 7
+    assert multi.scenes[0].visualMode == multi.visualMode
+    assert multi.scenes[0].visualRig == multi.visualRig
+    assert multi.scenes[1].visualMode == multi.visualMode
+    assert multi.scenes[1].visualRig == multi.visualRig
+    assert multi.scenes[-1].visualMode == "clay_cartoon"
+    distinct_rigs = {s.visualRig for s in multi.scenes}
+    assert len(distinct_rigs) >= 3
+    assert multi.scenes[2].visualRig == "wallet_drain_pipe"
+    assert multi.scenes[3].visualRig == "bar_pillars_3d"
+    assert multi.scenes[4].visualRig == "clay_crowd_grid"
+    for prev_sc, curr_sc in zip(multi.scenes[1:], multi.scenes[2:]):
+        assert curr_sc.visualRig != prev_sc.visualRig
 
     xray_wav = tmp_path / "xray_scan.wav"
     make_xray_scan(xray_wav)

@@ -39,6 +39,9 @@ VisualRigId = Literal[
     "ink_cartridge",
     "subscription_vault",
     "money_flow_scale",
+    "bar_pillars_3d",
+    "clay_crowd_grid",
+    "wallet_drain_pipe",
 ]
 
 _ZACKD_VALID_MODES: frozenset[str] = frozenset({"clay_cartoon", "macro_object"})
@@ -52,6 +55,9 @@ _ZACKD_VALID_RIGS: frozenset[str] = frozenset(
         "ink_cartridge",
         "subscription_vault",
         "money_flow_scale",
+        "bar_pillars_3d",
+        "clay_crowd_grid",
+        "wallet_drain_pipe",
     }
 )
 
@@ -558,6 +564,8 @@ class RenderedSceneProps(BaseModel):
     mediaTypeAlt: Literal["video", "image", "none"] = "none"
     chapterTitle: str = ""
     cameraBeat: str | None = None
+    visualMode: VisualMode | None = None
+    visualRig: VisualRigId | None = None
     calloutMetric: str = ""
     sfx: str
     captions: list[CaptionWord]
