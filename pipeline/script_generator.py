@@ -21,8 +21,10 @@ from .models import (
     LongFormBlueprint,
     ShortBlueprint,
     TopicCandidate,
+    _ZACKD_VALID_MODES,
+    _ZACKD_VALID_RIGS,
     _clean_youtube_title,
-    resolve_xray_focus,
+    resolve_zackd_visual_spec,
 )
 from .packaging_linter import lint_packaging_pair, score_candidate_bundle, score_spoken_hook
 
@@ -337,6 +339,8 @@ class GeminiSceneDTO(BaseModel):
     narration: str
     sfx: str
     callout_metric: Optional[str] = None
+    visual_mode: Optional[str] = None
+    visual_rig: Optional[str] = None
     broll_query: Optional[str] = None
     hook_split: Optional[HookSplitPayload] = None
     stat_counter: Optional[StatCounterPayload] = None
@@ -377,6 +381,8 @@ class GeminiBlueprintDTO(BaseModel):
     facebook_caption: Optional[str] = None
     thumbnail_stat: Optional[str] = None
     thumbnail_hook: Optional[str] = None
+    visual_mode: Optional[str] = None
+    visual_rig: Optional[str] = None
     xray_focus: Optional[str] = None
     scenes: list[GeminiSceneDTO]
 
@@ -409,24 +415,31 @@ def _strip_dashes(text: str) -> str:
     return re.sub(r"\s+", " ", str(text or "").replace("\u2014", " ").replace("\u2013", " to ")).strip()
 
 
-def _resolve_xray_focus(
+def _resolve_zackd_fields(
+    raw_mode: str | None,
+    raw_rig: str | None,
     raw_focus: str | None,
     *,
     title: str,
     topic_slug: str = "",
     sub_niche: str = "consumer_economics",
     hook_style: str = "hidden_mechanism",
-) -> str:
-    """Clamp optional LLM X-ray focus label cleanly through resolve_xray_focus."""
-    cand_focus = _strip_dashes(raw_focus or "")[:64]
-    if cand_focus:
-        return cand_focus
-    return resolve_xray_focus(
+) -> dict[str, str]:
+    """Clamp optional LLM Zack D 3D visual fields cleanly through resolve_zackd_visual_spec."""
+    fallback = resolve_zackd_visual_spec(
         title=title,
         slug=topic_slug,
         sub_niche=sub_niche,
         hook_style=hook_style,
     )
+    cand_mode = (raw_mode or "").strip().lower()
+    cand_rig = (raw_rig or "").strip().lower()
+    cand_focus = _strip_dashes(raw_focus or "")[:64]
+    return {
+        "visual_mode": cand_mode if cand_mode in _ZACKD_VALID_MODES else fallback["visual_mode"],
+        "visual_rig": cand_rig if cand_rig in _ZACKD_VALID_RIGS else fallback["visual_rig"],
+        "xray_focus": cand_focus or fallback["xray_focus"],
+    }
 HOOK_STYLES: tuple[str, ...] = (
     "shock_metric",
     "hidden_mechanism",
@@ -1096,6 +1109,12 @@ def _dto_scene_to_dict(sc: GeminiSceneDTO) -> dict[str, Any]:
     payload["narration"] = _soften_stiff_phrases((sc.narration or "").strip())
     raw_metric = _strip_dashes(sc.callout_metric or "")
     payload["callout_metric"] = _clip_ui_text(raw_metric, 28) if raw_metric else ""
+    sc_mode = (sc.visual_mode or "").strip().lower()
+    if sc_mode in _ZACKD_VALID_MODES:
+        payload["visual_mode"] = sc_mode
+    sc_rig = (sc.visual_rig or "").strip().lower()
+    if sc_rig in _ZACKD_VALID_RIGS:
+        payload["visual_rig"] = sc_rig
     if sc.broll_query and sc.broll_query.strip():
         payload["broll_query"] = sc.broll_query.strip()[:60]
     clean_sfx = (sc.sfx or "").strip()
@@ -1109,7 +1128,9 @@ def _dto_to_blueprint(dto: GeminiBlueprintDTO, *, topic_slug: str = "") -> Short
     """Convert unconstrained Gemini DTO into strictly validated ShortBlueprint."""
     scenes = [_dto_scene_to_dict(sc) for sc in dto.scenes]
     clean_title = _clip_ui_text(_strip_dashes(dto.title), 65)
-    xray_focus = _resolve_xray_focus(
+    visual = _resolve_zackd_fields(
+        dto.visual_mode,
+        dto.visual_rig,
         dto.xray_focus,
         title=clean_title,
         topic_slug=topic_slug,
@@ -1130,7 +1151,9 @@ def _dto_to_blueprint(dto: GeminiBlueprintDTO, *, topic_slug: str = "") -> Short
             "facebook_caption": (dto.facebook_caption or "").strip(),
             "thumbnail_stat": (dto.thumbnail_stat or "").strip()[:18],
             "thumbnail_hook": (dto.thumbnail_hook or "").strip()[:36],
-            "xray_focus": xray_focus,
+            "visual_mode": visual["visual_mode"],
+            "visual_rig": visual["visual_rig"],
+            "xray_focus": visual["xray_focus"],
             "synthetic_media_disclosure": False,
             "scenes": scenes,
         }
@@ -1323,7 +1346,9 @@ FIELD ENUM & LENGTH CONTRACT:
 - `story_loop`: object with `consumer_stakes`, `big_question`, `expected_path_a`, `actual_twist_b`, `callback_detail` (internal plan only)
 - `hook_style`: one of "contrarian_myth", "shock_metric", "hidden_mechanism", "costly_mistake"
 - `sub_niche`: one of "us_business_money", "consumer_economics", "fintech_and_cards", "ai_business_models", "big_tech_money"
-- `xray_focus`: concise 3 to 6 word hidden internal mechanism label for the X-ray editorial callout (<=48 chars, NO em-dashes, e.g. `"3% hidden swipe toll"`)
+- `visual_mode`: `"clay_cartoon"` (human shopper/everyday habit topics) or `"macro_object"` (machines, cards, packaging, chips, flows)
+- `visual_rig`: one of `"card_terminal"`, `"receipt_printer"`, `"shrink_package"`, `"ai_chip_server"`, `"subscription_vault"`, `"money_flow_scale"`
+- `xray_focus`: concise 3 to 6 word internal mechanism revealed inside the 3D X-ray (<=48 chars, NO em-dashes, e.g. `"3% hidden swipe toll"`)
 - `accent_color`: hex string like "#38BDF8", "#22C55E", "#F59E0B", "#A855F7", or "#F43F5E"
 - `title`: 15-58 chars, front-loaded curiosity hook (NO #hashtags, NO quotes); `description`: 40-300 chars clean 1-2 sentence search summary WITHOUT inline #hashtags or duplicate Source links; `tags`: 8-12 keyword phrases mixing exact company/product entities + conversational US search queries ("why X costs so much", "hidden X fee"); `pinned_comment`: 10-125 chars debate question.
 - `instagram_caption`: Optional 1-line curiosity hook <=110 chars + 1 takeaway sentence + Save/Follow CTA (NEVER include #shorts or URLs).

@@ -29,60 +29,81 @@ SubNiche = Literal[
 
 SfxName = Literal["whoosh", "pop", "tick", "stamp", "cash", "hook_hit", "riser_snap", "xray_scan"]
 HookVariant = Literal["price_shock", "receipt_zoom", "split_stack", "spotlight_stat"]
+VisualMode = Literal["clay_cartoon", "macro_object"]
+VisualRigId = Literal[
+    "card_terminal",
+    "receipt_printer",
+    "shrink_package",
+    "ai_chip_server",
+    "subscription_vault",
+    "money_flow_scale",
+]
+
+_ZACKD_VALID_MODES: frozenset[str] = frozenset({"clay_cartoon", "macro_object"})
+_ZACKD_VALID_RIGS: frozenset[str] = frozenset(
+    {
+        "card_terminal",
+        "receipt_printer",
+        "shrink_package",
+        "ai_chip_server",
+        "subscription_vault",
+        "money_flow_scale",
+    }
+)
 
 
 def _clean_no_dashes(raw: object, max_len: int) -> str:
-    """Strip em/en-dashes and clamp text cleanly for on-screen X-ray editorial labels."""
+    """Strip em/en-dashes and clamp text cleanly for 3D on-screen editorial labels."""
     text = str(raw or "").replace("\u2014", " ").replace("\u2013", " to ")
     text = re.sub(r"\s+", " ", text).strip()
     return text[:max_len]
 
 
-# Exact deterministic X-ray mechanism focus label for all 32 evergreen American Markup topics
-_XRAY_EVERGREEN_FOCUS: dict[str, str] = {
-    "evergreen-costco-membership-model": "90% renewal profit vault",
-    "evergreen-starbucks-stored-float-bank": "$1B gift card cash float",
-    "evergreen-credit-card-interchange-fees": "3% hidden swipe toll",
-    "evergreen-mcdonalds-app-pricing": "30% drive-thru menu markup",
-    "evergreen-airline-overbooking-math": "no-show seat oversell math",
-    "evergreen-netflix-churn-price-hikes": "95% subscriber lock-in",
-    "evergreen-amazon-prime-flywheel": "2.5x Prime member spend",
-    "evergreen-uber-surge-pricing-algorithm": "30s surge zone pricing",
-    "evergreen-apple-services-margin-shift": "72% services profit margin",
-    "evergreen-visa-network-economics": "per-swipe toll, zero loans",
-    "evergreen-nvidia-gpu-moat": "CUDA lock-in chip margin",
-    "evergreen-walmart-everyday-low-price": "25% grocery supplier squeeze",
-    "evergreen-tesla-fsd-deferred-revenue": "deferred software cash engine",
-    "evergreen-doordash-unit-economics": "fees offset delivery loss",
-    "evergreen-chase-sapphire-acquisition-cost": "$500 bonus vs $1.2K yield",
-    "evergreen-self-checkout-tip-screens": "20% pre-selected tip prompt",
-    "evergreen-airbnb-trust-system": "trust unlocks 7.7M homes",
-    "evergreen-insurance-float-warren-buffett": "interest-free premium float",
-    "evergreen-pharmacy-benefit-manager": "hidden rebate spread",
-    "evergreen-spotify-royalty-math": "70% pool to $0.003/stream",
-    "evergreen-openai-compute-cost": "GPU cost per prompt",
-    "evergreen-boeing-737-max-cost": "retrofit savings vs $20B cost",
-    "evergreen-tipping-point-economics": "$2.13 wage shifted to diners",
-    "evergreen-shrinkflation-hidden-price": "5 to 15% smaller package",
-    "evergreen-hotel-resort-fees": "$45 nightly checkout fee",
-    "evergreen-concert-service-fees": "25 to 35% ticket fee split",
-    "evergreen-printer-ink-markup": "60%+ locked cartridge margin",
-    "evergreen-gym-membership-math": "two-thirds unused dues",
-    "evergreen-airport-water-markup": "300%+ post-TSA rent markup",
-    "evergreen-extended-warranty-margin": "50%+ warranty profit margin",
-    "evergreen-bnpl-merchant-fees": "4 to 6% pay-in-4 toll",
-    "evergreen-grocery-loyalty-pricing": "25% non-app shelf markup",
+# Exact deterministic Zack D 3D visual mapping for all 32 evergreen American Markup topics
+_ZACKD_EVERGREEN_SPECS: dict[str, tuple[VisualMode, VisualRigId, str]] = {
+    "evergreen-costco-membership-model": ("clay_cartoon", "subscription_vault", "90% renewal profit vault"),
+    "evergreen-starbucks-stored-float-bank": ("macro_object", "card_terminal", "$1B gift card cash float"),
+    "evergreen-credit-card-interchange-fees": ("macro_object", "card_terminal", "3% hidden swipe toll"),
+    "evergreen-mcdonalds-app-pricing": ("clay_cartoon", "receipt_printer", "30% drive-thru menu markup"),
+    "evergreen-airline-overbooking-math": ("macro_object", "money_flow_scale", "no-show seat oversell math"),
+    "evergreen-netflix-churn-price-hikes": ("clay_cartoon", "subscription_vault", "95% subscriber lock-in"),
+    "evergreen-amazon-prime-flywheel": ("clay_cartoon", "subscription_vault", "2.5x Prime member spend"),
+    "evergreen-uber-surge-pricing-algorithm": ("clay_cartoon", "money_flow_scale", "30s surge zone pricing"),
+    "evergreen-apple-services-margin-shift": ("macro_object", "ai_chip_server", "72% services profit margin"),
+    "evergreen-visa-network-economics": ("macro_object", "card_terminal", "per-swipe toll, zero loans"),
+    "evergreen-nvidia-gpu-moat": ("macro_object", "ai_chip_server", "CUDA lock-in chip margin"),
+    "evergreen-walmart-everyday-low-price": ("macro_object", "money_flow_scale", "25% grocery supplier squeeze"),
+    "evergreen-tesla-fsd-deferred-revenue": ("macro_object", "ai_chip_server", "deferred software cash engine"),
+    "evergreen-doordash-unit-economics": ("clay_cartoon", "receipt_printer", "fees offset delivery loss"),
+    "evergreen-chase-sapphire-acquisition-cost": ("macro_object", "card_terminal", "$500 bonus vs $1.2K yield"),
+    "evergreen-self-checkout-tip-screens": ("clay_cartoon", "card_terminal", "20% pre-selected tip prompt"),
+    "evergreen-airbnb-trust-system": ("clay_cartoon", "subscription_vault", "trust unlocks 7.7M homes"),
+    "evergreen-insurance-float-warren-buffett": ("macro_object", "money_flow_scale", "interest-free premium float"),
+    "evergreen-pharmacy-benefit-manager": ("macro_object", "money_flow_scale", "hidden rebate spread"),
+    "evergreen-spotify-royalty-math": ("clay_cartoon", "subscription_vault", "70% pool to $0.003/stream"),
+    "evergreen-openai-compute-cost": ("macro_object", "ai_chip_server", "GPU cost per prompt"),
+    "evergreen-boeing-737-max-cost": ("macro_object", "money_flow_scale", "retrofit savings vs $20B cost"),
+    "evergreen-tipping-point-economics": ("clay_cartoon", "receipt_printer", "$2.13 wage shifted to diners"),
+    "evergreen-shrinkflation-hidden-price": ("macro_object", "shrink_package", "5 to 15% smaller package"),
+    "evergreen-hotel-resort-fees": ("macro_object", "receipt_printer", "$45 nightly checkout fee"),
+    "evergreen-concert-service-fees": ("clay_cartoon", "receipt_printer", "25 to 35% ticket fee split"),
+    "evergreen-printer-ink-markup": ("macro_object", "shrink_package", "60%+ locked cartridge margin"),
+    "evergreen-gym-membership-math": ("clay_cartoon", "subscription_vault", "two-thirds unused dues"),
+    "evergreen-airport-water-markup": ("clay_cartoon", "shrink_package", "300%+ post-TSA rent markup"),
+    "evergreen-extended-warranty-margin": ("clay_cartoon", "subscription_vault", "50%+ warranty profit margin"),
+    "evergreen-bnpl-merchant-fees": ("macro_object", "card_terminal", "4 to 6% pay-in-4 toll"),
+    "evergreen-grocery-loyalty-pricing": ("clay_cartoon", "receipt_printer", "25% non-app shelf markup"),
 }
 
-_XRAY_KEYWORD_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
-    (("shrinkflation", "shrink", "ounce", "ounces", "oz", "package", "packaging", "cereal", "chip bag", "chip bags", "snack bag", "snack bags", "grocery", "supermarket", "shelf"), "smaller box, same price"),
-    (("printer", "ink", "toner", "cartridge", "coffee pod", "keurig", "razor"), "locked refill margin"),
-    (("airline", "airlines", "flight", "airport", "tsa", "boeing", "plane", "baggage", "carry-on", "delta", "united", "seat"), "seat capacity and fee math"),
-    (("nvidia", "gpu", "gpus", "chip", "chips", "semiconductor", "openai", "chatgpt", "ai", "cloud", "server", "compute", "apple", "tesla", "hardware", "data center", "microsoft"), "compute and margin lock-in"),
-    (("card", "swipe", "credit", "debit", "interchange", "visa", "mastercard", "chase", "sapphire", "bnpl", "pay-in-4", "klarna", "affirm", "starbucks", "gift card", "float", "stripe", "fintech", "tip screen"), "hidden payment toll"),
-    (("receipt", "ticket", "concert", "ticketmaster", "resort", "hotel", "drive-thru", "mcdonald", "mcdonalds", "fast food", "doordash", "delivery", "tipping", "checkout", "junk fee", "service fee", "surcharge"), "hidden checkout line items"),
-    (("subscription", "membership", "costco", "prime", "netflix", "spotify", "gym", "warranty", "protection plan", "airbnb", "renewal", "lock-in", "churn", "bundle"), "recurring renewal lock-in"),
-    (("uber", "surge", "walmart", "supplier", "insurance", "buffett", "pbm", "pharmacy", "drug", "prescription", "rent", "mortgage", "hospital", "fee", "fees", "price", "markup", "profit", "tax"), "who keeps the dollar"),
+_ZACKD_KEYWORD_RULES: tuple[tuple[tuple[str, ...], VisualMode, VisualRigId, str], ...] = (
+    (("shrinkflation", "shrink", "ounce", "ounces", "oz", "package", "packaging", "cereal", "chip bag", "chip bags", "snack bag", "snack bags", "grocery", "supermarket", "shelf"), "macro_object", "shrink_package", "smaller box, same price"),
+    (("printer", "ink", "toner", "cartridge", "coffee pod", "keurig", "razor"), "macro_object", "shrink_package", "locked refill margin"),
+    (("airline", "airlines", "flight", "airport", "tsa", "boeing", "plane", "baggage", "carry-on", "delta", "united", "seat"), "macro_object", "money_flow_scale", "seat capacity and fee math"),
+    (("nvidia", "gpu", "gpus", "chip", "chips", "semiconductor", "openai", "chatgpt", "ai", "cloud", "server", "compute", "apple", "tesla", "hardware", "data center", "microsoft"), "macro_object", "ai_chip_server", "compute and margin lock-in"),
+    (("card", "swipe", "credit", "debit", "interchange", "visa", "mastercard", "chase", "sapphire", "bnpl", "pay-in-4", "klarna", "affirm", "starbucks", "gift card", "float", "stripe", "fintech", "tip screen"), "macro_object", "card_terminal", "hidden payment toll"),
+    (("receipt", "ticket", "concert", "ticketmaster", "resort", "hotel", "drive-thru", "mcdonald", "mcdonalds", "fast food", "doordash", "delivery", "tipping", "checkout", "junk fee", "service fee", "surcharge"), "clay_cartoon", "receipt_printer", "hidden checkout line items"),
+    (("subscription", "membership", "costco", "prime", "netflix", "spotify", "gym", "warranty", "protection plan", "airbnb", "renewal", "lock-in", "churn", "bundle"), "clay_cartoon", "subscription_vault", "recurring renewal lock-in"),
+    (("uber", "surge", "walmart", "supplier", "insurance", "buffett", "pbm", "pharmacy", "drug", "prescription", "rent", "mortgage", "hospital", "fee", "fees", "price", "markup", "profit", "tax"), "macro_object", "money_flow_scale", "who keeps the dollar"),
 )
 
 
@@ -90,41 +111,68 @@ def _has_keyword(blob: str, keyword: str) -> bool:
     return bool(re.search(rf"(?<![a-z0-9]){re.escape(keyword.strip().lower())}(?![a-z0-9])", blob))
 
 
-def resolve_xray_focus(
+def resolve_zackd_visual_spec(
     title: str,
     slug: str = "",
     sub_niche: str = "consumer_economics",
     hook_style: str = "hidden_mechanism",
-) -> str:
-    """Deterministically resolve a concise dash-free X-ray mechanism focus label (max 64 chars)."""
+) -> dict[str, str]:
+    """Deterministically resolve Zack D 3D visual mode, rig ID, and dash-free X-ray focus label."""
     norm_slug = (slug or "").strip().lower()
-    if norm_slug in _XRAY_EVERGREEN_FOCUS:
-        return _clean_no_dashes(_XRAY_EVERGREEN_FOCUS[norm_slug], 64)
+    if norm_slug in _ZACKD_EVERGREEN_SPECS:
+        mode, rig, focus = _ZACKD_EVERGREEN_SPECS[norm_slug]
+        return {
+            "visual_mode": mode,
+            "visual_rig": rig,
+            "xray_focus": _clean_no_dashes(focus, 64),
+        }
 
     blob = f" {title or ''} {norm_slug.replace('-', ' ')} ".lower()
-    for keywords, focus in _XRAY_KEYWORD_RULES:
+    for keywords, mode, rig, focus in _ZACKD_KEYWORD_RULES:
         if any(_has_keyword(blob, kw) for kw in keywords):
-            return _clean_no_dashes(focus, 64)
+            return {
+                "visual_mode": mode,
+                "visual_rig": rig,
+                "xray_focus": _clean_no_dashes(focus, 64),
+            }
 
     niche = (sub_niche or "").strip().lower()
     if niche in {"ai_business_models", "big_tech_money", "ai_architecture", "internet_infrastructure", "chip_hardware"}:
-        return "platform margin engine"
+        return {"visual_mode": "macro_object", "visual_rig": "ai_chip_server", "xray_focus": "platform margin engine"}
     if niche == "fintech_and_cards":
-        return "hidden swipe toll"
+        return {"visual_mode": "macro_object", "visual_rig": "card_terminal", "xray_focus": "hidden swipe toll"}
     if hook_style == "costly_mistake":
-        return "hidden checkout markup"
-    return "hidden cost split"
+        return {"visual_mode": "clay_cartoon", "visual_rig": "receipt_printer", "xray_focus": "hidden checkout markup"}
+    return {"visual_mode": "clay_cartoon", "visual_rig": "money_flow_scale", "xray_focus": "hidden cost split"}
 
 
 class _SceneBase(BaseModel):
-    """Common optional X-ray editorial callout metadata shared across all scene templates."""
+    """Common optional Zack D 3D & X-ray metadata shared across all scene templates."""
 
     callout_metric: str = Field(default="", max_length=28)
+    visual_mode: VisualMode | None = None
+    visual_rig: VisualRigId | None = None
 
     @field_validator("callout_metric", mode="before")
     @classmethod
     def clamp_callout_metric(cls, v: object) -> str:
         return _clean_no_dashes(v, 28)
+
+    @field_validator("visual_mode", mode="before")
+    @classmethod
+    def clamp_scene_visual_mode(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = str(v).strip().lower()
+        return clean if clean in _ZACKD_VALID_MODES else None
+
+    @field_validator("visual_rig", mode="before")
+    @classmethod
+    def clamp_scene_visual_rig(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = str(v).strip().lower()
+        return clean if clean in _ZACKD_VALID_RIGS else None
 
 
 class TopicCandidate(BaseModel):
@@ -425,9 +473,27 @@ class ShortBlueprint(BaseModel):
     facebook_caption: str = Field(default="", max_length=2200)
     thumbnail_stat: str = Field(default="", max_length=18)
     thumbnail_hook: str = Field(default="", max_length=36)
+    visual_mode: VisualMode | None = None
+    visual_rig: VisualRigId | None = None
     xray_focus: str = Field(default="", max_length=64)
     synthetic_media_disclosure: bool = False
     scenes: list[SceneInput] = Field(..., min_length=5, max_length=9)
+
+    @field_validator("visual_mode", mode="before")
+    @classmethod
+    def clamp_visual_mode(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = str(v).strip().lower()
+        return clean if clean in _ZACKD_VALID_MODES else None
+
+    @field_validator("visual_rig", mode="before")
+    @classmethod
+    def clamp_visual_rig(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = str(v).strip().lower()
+        return clean if clean in _ZACKD_VALID_RIGS else None
 
     @field_validator("xray_focus", mode="before")
     @classmethod
@@ -510,6 +576,8 @@ class RenderedSceneProps(BaseModel):
     mediaFileAlt: str = ""
     mediaTypeAlt: Literal["video", "image", "none"] = "none"
     chapterTitle: str = ""
+    visualMode: VisualMode | None = None
+    visualRig: VisualRigId | None = None
     cameraBeat: str | None = None
     calloutMetric: str = ""
     sfx: str
@@ -529,7 +597,9 @@ class RemotionProps(BaseModel):
     hookStyle: str = "hidden_mechanism"
     seriesBadge: str
     musicFile: str
-    visualStyle: str = "editorial_xray"
+    visualStyle: str = "zackd_editorial"
+    visualMode: VisualMode | None = None
+    visualRig: VisualRigId | None = None
     xrayFocus: str = ""
     scenes: list[RenderedSceneProps]
 
@@ -553,9 +623,27 @@ class LongFormBlueprint(BaseModel):
     pinned_comment: str = Field(..., min_length=10, max_length=240)
     thumbnail_stat: str = Field(default="", max_length=18)
     thumbnail_hook: str = Field(default="", max_length=36)
+    visual_mode: VisualMode | None = None
+    visual_rig: VisualRigId | None = None
     xray_focus: str = Field(default="", max_length=64)
     synthetic_media_disclosure: bool = False
     chapters: list[LongFormChapter] = Field(..., min_length=3, max_length=6)
+
+    @field_validator("visual_mode", mode="before")
+    @classmethod
+    def clamp_lf_visual_mode(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = str(v).strip().lower()
+        return clean if clean in _ZACKD_VALID_MODES else None
+
+    @field_validator("visual_rig", mode="before")
+    @classmethod
+    def clamp_lf_visual_rig(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = str(v).strip().lower()
+        return clean if clean in _ZACKD_VALID_RIGS else None
 
     @field_validator("xray_focus", mode="before")
     @classmethod

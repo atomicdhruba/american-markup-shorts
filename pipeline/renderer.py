@@ -43,7 +43,7 @@ def render_short_mp4(
     output_mp4: Path,
     concurrency: int = 2,
     composition_id: str = "ShortVideo",
-    gl_renderer: str | None = None,
+    gl_renderer: str | None = "swangle",
 ) -> Path:
     """Invoke `npx remotion render` deterministically with H.264 + yuv420p for YouTube Shorts."""
     npx_bin = shutil.which("npx")
