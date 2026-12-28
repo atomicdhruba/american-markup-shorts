@@ -1307,8 +1307,8 @@ def test_renderer_retries_at_concurrency_one_on_crash(tmp_path, monkeypatch) -> 
     assert len(calls) == 2
     assert "--concurrency=2" in calls[0]
     assert "--concurrency=1" in calls[1]
-    assert "--gl=swangle" in calls[0]
-    assert "--gl=swangle" in calls[1]
+    assert not any(arg.startswith("--gl=") for arg in calls[0])
+    assert not any(arg.startswith("--gl=") for arg in calls[1])
 
 
 def test_broll_metadata_filter_rejects_foreign_signage_and_clutter() -> None:
@@ -4538,53 +4538,59 @@ def test_telegram_multi_recipient_broadcast_file_id_reuse_and_isolation(tmp_path
     assert "1903435221" in delivered_chats
 
 
-def test_zackd_visual_resolver_dto_and_xray_sfx(tmp_path) -> None:
+def test_editorial_xray_focus_dto_and_sfx(tmp_path) -> None:
     import soundfile as sf
     from pipeline.discovery import EVERGREEN_BANK
-    from pipeline.main import _apply_zackd_props, _demo_blueprint
+    from pipeline.main import _apply_editorial_xray_props, _demo_blueprint
     from pipeline.models import (
         RemotionProps,
         RenderedSceneProps,
-        _ZACKD_EVERGREEN_SPECS,
-        resolve_zackd_visual_spec,
+        _XRAY_EVERGREEN_FOCUS,
+        resolve_xray_focus,
     )
-    from pipeline.script_generator import _resolve_zackd_fields
+    from pipeline.script_generator import _resolve_xray_focus
     from scripts.generate_audio_assets import make_xray_scan
 
     bank_slugs = {t.slug for t in EVERGREEN_BANK}
-    assert bank_slugs == set(_ZACKD_EVERGREEN_SPECS.keys())
+    assert bank_slugs == set(_XRAY_EVERGREEN_FOCUS.keys())
+    assert len(bank_slugs) == 32
     for t in EVERGREEN_BANK:
-        spec = resolve_zackd_visual_spec(t.title, slug=t.slug)
-        assert spec["visual_mode"] in {"clay_cartoon", "macro_object"}
-        assert spec["visual_rig"] in {
-            "card_terminal", "shrink_package", "receipt_printer", "ai_chip_server",
-            "plane_cabin", "ink_cartridge", "subscription_vault", "money_flow_scale",
-        }
-        assert "\u2014" not in spec["xray_focus"]
-        assert "\u2013" not in spec["xray_focus"]
+        focus = resolve_xray_focus(t.title, slug=t.slug)
+        assert focus
+        assert len(focus) <= 64
+        assert "\u2014" not in focus
+        assert "\u2013" not in focus
 
-    assert resolve_zackd_visual_spec("Cereal Boxes Shrink 12% While Price Stays $6")["visual_rig"] == "shrink_package"
-    assert resolve_zackd_visual_spec("Why Chip Bags Keep Getting Lighter")["visual_rig"] == "shrink_package"
-    assert resolve_zackd_visual_spec("Delta Carry-On Baggage Fees Jump")["visual_rig"] == "plane_cabin"
-    assert resolve_zackd_visual_spec("Nvidia H200 Chip Margins Hit 75%")["visual_rig"] == "ai_chip_server"
+    assert resolve_xray_focus("Cereal Boxes Shrink 12% While Price Stays $6") == "smaller box, same price"
+    assert resolve_xray_focus("Why Chip Bags Keep Getting Lighter") == "smaller box, same price"
+    assert resolve_xray_focus("Delta Carry-On Baggage Fees Jump") == "seat capacity and fee math"
+    assert resolve_xray_focus("Nvidia H200 Chip Margins Hit 75%") == "compute and margin lock-in"
+    assert resolve_xray_focus("Obscure Widget Economics", sub_niche="fintech_and_cards") == "hidden swipe toll"
+    assert resolve_xray_focus("Obscure Widget Economics", sub_niche="ai_business_models") == "platform margin engine"
+    assert resolve_xray_focus("Obscure Widget Economics", hook_style="costly_mistake") == "hidden checkout markup"
 
-    clamped = _resolve_zackd_fields(
-        "invalid_mode",
-        "bad_rig",
+    clamped = _resolve_xray_focus(
         "5\u201315% hidden fee \u2014 inside",
         title="Why Printers Lock $3,000 Ink Cartridges",
     )
-    assert clamped["visual_mode"] == "macro_object"
-    assert clamped["visual_rig"] == "ink_cartridge"
-    assert "\u2014" not in clamped["xray_focus"]
-    assert "\u2013" not in clamped["xray_focus"]
+    assert clamped == "5 to 15% hidden fee inside"
+    assert "\u2014" not in clamped
+    assert "\u2013" not in clamped
+    assert len(clamped) <= 64
+
+    fallback = _resolve_xray_focus("", title="Why Printers Lock $3,000 Ink Cartridges")
+    assert fallback == "locked refill margin"
 
     bp = _demo_blueprint()
-    assert bp.visual_mode == "macro_object"
-    assert bp.visual_rig == "card_terminal"
+    assert not hasattr(bp, "visual_mode")
+    assert not hasattr(bp, "visual_rig")
+    assert bp.xray_focus == "3% hidden swipe toll"
     assert bp.scenes[1].sfx == "xray_scan"
+    assert len(bp.scenes) == 7
+    assert all(sc.broll_query.strip() for sc in bp.scenes)
+
     base_props = RemotionProps(
-        runId="zackd-test",
+        runId="xray-test",
         fps=30,
         totalDurationInFrames=270,
         accentColor="#22C55E",
@@ -4603,22 +4609,18 @@ def test_zackd_visual_resolver_dto_and_xray_sfx(tmp_path) -> None:
             for i, s in enumerate(bp.scenes[:3])
         ],
     )
-    upgraded = _apply_zackd_props(base_props, bp, topic_slug="evergreen-credit-card-interchange-fees")
-    assert upgraded.visualStyle == "zackd_3d"
-    assert upgraded.visualMode == "macro_object"
-    assert upgraded.visualRig == "card_terminal"
+    upgraded = _apply_editorial_xray_props(
+        base_props, bp, topic_slug="evergreen-credit-card-interchange-fees"
+    )
+    assert upgraded.visualStyle == "editorial_xray"
+    assert not hasattr(upgraded, "visualMode")
+    assert not hasattr(upgraded, "visualRig")
     assert upgraded.xrayFocus == "3% hidden swipe toll"
     assert [s.cameraBeat for s in upgraded.scenes] == ["establishing", "xray", "aftermath"]
-    assert upgraded.scenes[0].visualMode == "macro_object"
-    assert upgraded.scenes[0].visualRig == "card_terminal"
-    assert upgraded.scenes[1].visualMode == "macro_object"
-    assert upgraded.scenes[1].visualRig == "card_terminal"
-    assert upgraded.scenes[2].visualMode == "clay_cartoon"
-    assert upgraded.scenes[2].visualRig == "money_flow_scale"
     assert upgraded.scenes[0].calloutMetric == "+3% TOLL"
 
     full_props = RemotionProps(
-        runId="zackd-multiscene-7",
+        runId="xray-multiscene-7",
         fps=30,
         totalDurationInFrames=len(bp.scenes) * 90,
         accentColor="#22C55E",
@@ -4637,20 +4639,21 @@ def test_zackd_visual_resolver_dto_and_xray_sfx(tmp_path) -> None:
             for i, s in enumerate(bp.scenes)
         ],
     )
-    multi = _apply_zackd_props(full_props, bp, topic_slug="evergreen-credit-card-interchange-fees")
+    multi = _apply_editorial_xray_props(
+        full_props, bp, topic_slug="evergreen-credit-card-interchange-fees"
+    )
     assert len(multi.scenes) == 7
-    assert multi.scenes[0].visualMode == multi.visualMode
-    assert multi.scenes[0].visualRig == multi.visualRig
-    assert multi.scenes[1].visualMode == multi.visualMode
-    assert multi.scenes[1].visualRig == multi.visualRig
-    assert multi.scenes[-1].visualMode == "clay_cartoon"
-    distinct_rigs = {s.visualRig for s in multi.scenes}
-    assert len(distinct_rigs) >= 3
-    assert multi.scenes[2].visualRig == "wallet_drain_pipe"
-    assert multi.scenes[3].visualRig == "bar_pillars_3d"
-    assert multi.scenes[4].visualRig == "clay_crowd_grid"
-    for prev_sc, curr_sc in zip(multi.scenes[1:], multi.scenes[2:]):
-        assert curr_sc.visualRig != prev_sc.visualRig
+    assert multi.visualStyle == "editorial_xray"
+    assert [s.cameraBeat for s in multi.scenes] == [
+        "establishing",
+        "xray",
+        "result",
+        "result",
+        "result",
+        "result",
+        "aftermath",
+    ]
+    assert all(not hasattr(s, "visualMode") and not hasattr(s, "visualRig") for s in multi.scenes)
 
     xray_wav = tmp_path / "xray_scan.wav"
     make_xray_scan(xray_wav)

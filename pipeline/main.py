@@ -17,7 +17,7 @@ from .db import NeonDB
 from .discovery import fetch_candidate_topics, is_similar_to_recent
 from .longform import build_youtube_chapters_block, create_verified_longform_blueprint
 from .media_fetcher import populate_scene_broll
-from .models import RemotionProps, ShortBlueprint, resolve_zackd_visual_spec
+from .models import RemotionProps, ShortBlueprint, resolve_xray_focus
 from .music_fetcher import fetch_commercial_music_bed
 from .renderer import prepare_remotion_public, render_short_mp4, verify_rendered_mp4
 from .script_generator import (
@@ -43,116 +43,41 @@ from .youtube_client import (
 )
 
 
-_MULTISCENE_RIG_FALLBACKS: tuple[str, ...] = (
-    "wallet_drain_pipe",
-    "bar_pillars_3d",
-    "clay_crowd_grid",
-    "receipt_printer",
-    "money_flow_scale",
-    "card_terminal",
-    "ai_chip_server",
-    "subscription_vault",
-)
-
-
-def _select_scene_rig(
-    scene_type: str,
-    *,
-    sub_niche: str,
-    prev_rig: str,
-    used_rigs: set[str],
-) -> str:
-    """Pick a scene-appropriate 3D rig without repeating the previous scene's rig."""
-    niche = (sub_niche or "").strip().lower()
-    if scene_type in {"bar_chart", "line_chart"}:
-        preferred = "bar_pillars_3d"
-    elif scene_type == "dollar_split":
-        preferred = "wallet_drain_pipe"
-    elif scene_type in {"dot_grid", "comparison_table"}:
-        preferred = "clay_crowd_grid"
-    elif scene_type == "receipt_breakdown":
-        preferred = "receipt_printer"
-    elif scene_type in {"flow_diagram", "timeline_stack"}:
-        if niche in {"ai_business_models", "big_tech_money", "ai_architecture", "internet_infrastructure", "chip_hardware"}:
-            flow_order = ("ai_chip_server", "card_terminal", "subscription_vault")
-        elif niche in {"consumer_economics", "us_business_money"}:
-            flow_order = ("subscription_vault", "card_terminal", "ai_chip_server")
-        else:
-            flow_order = ("card_terminal", "ai_chip_server", "subscription_vault")
-        preferred = next((r for r in flow_order if r != prev_rig and r not in used_rigs), flow_order[0])
-        if preferred == prev_rig:
-            preferred = next((r for r in flow_order if r != prev_rig), "money_flow_scale")
-    elif scene_type in {"stat_counter", "callout_card", "document_zoom"}:
-        preferred = "money_flow_scale"
-    else:
-        preferred = "money_flow_scale"
-
-    if preferred != prev_rig:
-        return preferred
-    for cand in _MULTISCENE_RIG_FALLBACKS:
-        if cand != prev_rig and cand not in used_rigs:
-            return cand
-    return next((cand for cand in _MULTISCENE_RIG_FALLBACKS if cand != prev_rig), "money_flow_scale")
-
-
-def _apply_zackd_props(
+def _apply_editorial_xray_props(
     props: RemotionProps,
     blueprint: object,
     *,
     topic_slug: str = "",
     topic_title: str = "",
 ) -> RemotionProps:
-    """Populate Zack D 3D studio directive, per-scene multi-rig routing, camera beats, and callout metrics."""
+    """Populate editorial X-ray overlay focus, per-scene camera beats, and callout metrics."""
     sub_niche = str(getattr(blueprint, "sub_niche", "consumer_economics"))
-    resolved = resolve_zackd_visual_spec(
+    resolved_focus = resolve_xray_focus(
         title=topic_title or str(getattr(blueprint, "title", "")),
         slug=topic_slug,
         sub_niche=sub_niche,
         hook_style=str(getattr(blueprint, "hook_style", "hidden_mechanism")),
     )
-    visual_mode = getattr(blueprint, "visual_mode", None) or resolved["visual_mode"]
-    visual_rig = getattr(blueprint, "visual_rig", None) or resolved["visual_rig"]
-    xray_focus = (getattr(blueprint, "xray_focus", "") or "").strip() or resolved["xray_focus"]
+    raw_focus = str(getattr(blueprint, "xray_focus", "") or "").replace("\u2014", " ").replace("\u2013", " to ").strip()
+    xray_focus = raw_focus[:64] if raw_focus else resolved_focus
 
     total = len(props.scenes)
     updated_scenes = []
-    prev_rig = ""
-    used_rigs: set[str] = set()
     for idx, sc in enumerate(props.scenes):
         if idx == 0:
             beat = "establishing"
-            scene_mode = visual_mode
-            scene_rig = visual_rig
         elif idx == 1:
             beat = "xray"
-            scene_mode = visual_mode
-            scene_rig = visual_rig
         elif idx == total - 1:
             beat = "aftermath"
-            scene_mode = "clay_cartoon"
-            scene_rig = "money_flow_scale" if prev_rig == visual_rig else visual_rig
         else:
             beat = "xray" if sc.sfx == "xray_scan" else "result"
-            scene_mode = "macro_object"
-            scene_rig = _select_scene_rig(
-                sc.scene_type,
-                sub_niche=sub_niche,
-                prev_rig=prev_rig,
-                used_rigs=used_rigs,
-            )
-
-        effective_mode = sc.visualMode or scene_mode
-        effective_rig = sc.visualRig or scene_rig
-        prev_rig = effective_rig
-        used_rigs.add(effective_rig)
 
         raw_metric = str(sc.data.get("callout_metric") or "").replace("\u2014", " ").replace("\u2013", " to ").strip()
         updated_scenes.append(
             sc.model_copy(
                 update={
                     "cameraBeat": sc.cameraBeat or beat,
-                    "visualMode": effective_mode,
-                    "visualRig": effective_rig,
                     "calloutMetric": sc.calloutMetric or raw_metric[:28],
                 }
             )
@@ -160,9 +85,7 @@ def _apply_zackd_props(
 
     return props.model_copy(
         update={
-            "visualStyle": props.visualStyle or "zackd_3d",
-            "visualMode": visual_mode,
-            "visualRig": visual_rig,
+            "visualStyle": "editorial_xray",
             "xrayFocus": xray_focus,
             "scenes": updated_scenes,
         }
@@ -170,7 +93,7 @@ def _apply_zackd_props(
 
 
 def _demo_blueprint() -> ShortBlueprint:
-    """Deterministic offline blueprint for --demo-render showcasing Zack D 3D cause-and-effect."""
+    """Deterministic offline blueprint for --demo-render showcasing cause-and-effect editorial X-ray."""
     return ShortBlueprint(
         hook_style="costly_mistake",
         sub_niche="fintech_and_cards",
@@ -182,8 +105,6 @@ def _demo_blueprint() -> ShortBlueprint:
         ),
         tags=["credit card", "cash back", "american markup", "retail pricing", "economics", "shorts"],
         pinned_comment="Fair pricing model or hidden tax on cash buyers?",
-        visual_mode="macro_object",
-        visual_rig="card_terminal",
         xray_focus="3% hidden swipe toll",
         synthetic_media_disclosure=False,
         scenes=[
@@ -315,31 +236,25 @@ def run_daily(args: argparse.Namespace) -> int:
             fps=settings.fps,
             audio_out_dir=audio_dir,
         )
-        props = _apply_zackd_props(
+        props = _apply_editorial_xray_props(
             props,
             blueprint,
             topic_slug="evergreen-credit-card-interchange-fees",
             topic_title=blueprint.title,
         )
-        if props.visualStyle != "zackd_3d":
-            vision_selector = build_broll_vision_selector(
-                api_key=settings.gemini_api_key,
-                api_keys=getattr(settings, "gemini_api_keys", None),
-                seed_key=run_id,
-            )
-            props = populate_scene_broll(
-                props=props,
-                broll_dir=broll_dir,
-                pexels_api_key=settings.pexels_api_key,
-                pixabay_api_key=getattr(settings, "pixabay_api_key", ""),
-                topic_title=blueprint.title,
-                vision_selector=vision_selector,
-            )
-        else:
-            print(
-                f"[main] Skipping stock B-roll for zackd_3d demo Short "
-                f"(mode={props.visualMode}, rig={props.visualRig})."
-            )
+        vision_selector = build_broll_vision_selector(
+            api_key=settings.gemini_api_key,
+            api_keys=getattr(settings, "gemini_api_keys", None),
+            seed_key=run_id,
+        )
+        props = populate_scene_broll(
+            props=props,
+            broll_dir=broll_dir,
+            pexels_api_key=settings.pexels_api_key,
+            pixabay_api_key=getattr(settings, "pixabay_api_key", ""),
+            topic_title=blueprint.title,
+            vision_selector=vision_selector,
+        )
         jamendo_id = getattr(settings, "jamendo_client_id", "")
         if jamendo_id:
             music_res = fetch_commercial_music_bed(
@@ -460,7 +375,7 @@ def run_daily(args: argparse.Namespace) -> int:
         audio_out_dir=audio_dir,
         **tts_kwargs,
     )
-    props = _apply_zackd_props(
+    props = _apply_editorial_xray_props(
         props,
         blueprint,
         topic_slug=topic.slug,
@@ -493,25 +408,19 @@ def run_daily(args: argparse.Namespace) -> int:
                 updated_desc = f"{blueprint.description}\n{attribution}"[:limit]
                 blueprint = blueprint.model_copy(update={"description": updated_desc})
 
-    if is_longform or props.visualStyle != "zackd_3d":
-        vision_selector = build_broll_vision_selector(
-            api_key=settings.gemini_api_key,
-            api_keys=getattr(settings, "gemini_api_keys", None),
-            seed_key=run_id,
-        )
-        props = populate_scene_broll(
-            props=props,
-            broll_dir=broll_dir,
-            pexels_api_key=settings.pexels_api_key,
-            pixabay_api_key=getattr(settings, "pixabay_api_key", ""),
-            topic_title=topic.title,
-            vision_selector=vision_selector,
-        )
-    else:
-        print(
-            f"[main] Skipping stock B-roll for zackd_3d Short "
-            f"(mode={props.visualMode}, rig={props.visualRig}, xray={props.xrayFocus!r})."
-        )
+    vision_selector = build_broll_vision_selector(
+        api_key=settings.gemini_api_key,
+        api_keys=getattr(settings, "gemini_api_keys", None),
+        seed_key=run_id,
+    )
+    props = populate_scene_broll(
+        props=props,
+        broll_dir=broll_dir,
+        pexels_api_key=settings.pexels_api_key,
+        pixabay_api_key=getattr(settings, "pixabay_api_key", ""),
+        topic_title=topic.title,
+        vision_selector=vision_selector,
+    )
     duration_seconds = props.totalDurationInFrames / float(props.fps)
     props_path = prepare_remotion_public(
         props=props,

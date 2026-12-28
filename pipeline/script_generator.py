@@ -22,7 +22,7 @@ from .models import (
     ShortBlueprint,
     TopicCandidate,
     _clean_youtube_title,
-    resolve_zackd_visual_spec,
+    resolve_xray_focus,
 )
 from .packaging_linter import lint_packaging_pair, score_candidate_bundle, score_spoken_hook
 
@@ -377,8 +377,6 @@ class GeminiBlueprintDTO(BaseModel):
     facebook_caption: Optional[str] = None
     thumbnail_stat: Optional[str] = None
     thumbnail_hook: Optional[str] = None
-    visual_mode: Optional[str] = None
-    visual_rig: Optional[str] = None
     xray_focus: Optional[str] = None
     scenes: list[GeminiSceneDTO]
 
@@ -404,20 +402,6 @@ BANNED_YMYL_PATTERNS = [
 
 VALID_SFX = {"whoosh", "pop", "tick", "stamp", "cash", "hook_hit", "riser_snap", "xray_scan"}
 VALID_HOOK_VARIANTS = {"price_shock", "receipt_zoom", "split_stack", "spotlight_stat"}
-VALID_VISUAL_MODES = {"clay_cartoon", "macro_object"}
-VALID_VISUAL_RIGS = {
-    "card_terminal",
-    "shrink_package",
-    "receipt_printer",
-    "ai_chip_server",
-    "plane_cabin",
-    "ink_cartridge",
-    "subscription_vault",
-    "money_flow_scale",
-    "bar_pillars_3d",
-    "clay_crowd_grid",
-    "wallet_drain_pipe",
-}
 
 
 def _strip_dashes(text: str) -> str:
@@ -425,31 +409,24 @@ def _strip_dashes(text: str) -> str:
     return re.sub(r"\s+", " ", str(text or "").replace("\u2014", " ").replace("\u2013", " to ")).strip()
 
 
-def _resolve_zackd_fields(
-    raw_mode: str | None,
-    raw_rig: str | None,
+def _resolve_xray_focus(
     raw_focus: str | None,
     *,
     title: str,
     topic_slug: str = "",
     sub_niche: str = "consumer_economics",
     hook_style: str = "hidden_mechanism",
-) -> dict[str, str]:
-    """Clamp optional LLM Zack D 3D fields cleanly through resolve_zackd_visual_spec."""
-    fallback = resolve_zackd_visual_spec(
+) -> str:
+    """Clamp optional LLM X-ray focus label cleanly through resolve_xray_focus."""
+    cand_focus = _strip_dashes(raw_focus or "")[:64]
+    if cand_focus:
+        return cand_focus
+    return resolve_xray_focus(
         title=title,
         slug=topic_slug,
         sub_niche=sub_niche,
         hook_style=hook_style,
     )
-    cand_mode = (raw_mode or "").strip().lower()
-    cand_rig = (raw_rig or "").strip().lower()
-    cand_focus = _strip_dashes(raw_focus or "")[:64]
-    return {
-        "visual_mode": cand_mode if cand_mode in VALID_VISUAL_MODES else fallback["visual_mode"],
-        "visual_rig": cand_rig if cand_rig in VALID_VISUAL_RIGS else fallback["visual_rig"],
-        "xray_focus": cand_focus if cand_focus else fallback["xray_focus"],
-    }
 HOOK_STYLES: tuple[str, ...] = (
     "shock_metric",
     "hidden_mechanism",
@@ -1132,9 +1109,7 @@ def _dto_to_blueprint(dto: GeminiBlueprintDTO, *, topic_slug: str = "") -> Short
     """Convert unconstrained Gemini DTO into strictly validated ShortBlueprint."""
     scenes = [_dto_scene_to_dict(sc) for sc in dto.scenes]
     clean_title = _clip_ui_text(_strip_dashes(dto.title), 65)
-    visual = _resolve_zackd_fields(
-        dto.visual_mode,
-        dto.visual_rig,
+    xray_focus = _resolve_xray_focus(
         dto.xray_focus,
         title=clean_title,
         topic_slug=topic_slug,
@@ -1155,9 +1130,7 @@ def _dto_to_blueprint(dto: GeminiBlueprintDTO, *, topic_slug: str = "") -> Short
             "facebook_caption": (dto.facebook_caption or "").strip(),
             "thumbnail_stat": (dto.thumbnail_stat or "").strip()[:18],
             "thumbnail_hook": (dto.thumbnail_hook or "").strip()[:36],
-            "visual_mode": visual["visual_mode"],
-            "visual_rig": visual["visual_rig"],
-            "xray_focus": visual["xray_focus"],
+            "xray_focus": xray_focus,
             "synthetic_media_disclosure": False,
             "scenes": scenes,
         }
@@ -1330,13 +1303,13 @@ STORYTELLING & RETENTION ARCHITECTURE (CRITICAL — 4-BEAT STORY LOOP):
    - NEVER put em-dashes or en-dashes in on-screen labels, `xray_focus`, `callout_metric`, or captions; write `"to"` for ranges (e.g. `"5 to 15%"`, `"25 to 35%"`).
    - Use `quote_highlight` ONLY when attributing a real named person, agency, or filing from the brief—NEVER fake `"Leading financial analysts"` attributions.
    - Never insert unnatural hyphens (write "unregulated", not "un-regulated").
-4. ZACK D FILMS 3D CAUSE-AND-EFFECT PACING (6 to 8 snappy scenes, 55 to 155 words total, sweet spot ~75-115 words, ~20-30 seconds):
-   - Follow ONE crisp physical-to-economic chain in order: `"what happens when..."` / immediate consumer action (Scene 0) -> hidden internal X-ray mechanism dissolving open (`sfx="xray_scan"` on Scene 1 or 2!) -> exact dollar/percentage flow (`A -> B` twist) -> visible real economic result -> clean seamless loop closer.
-   - Scene 0 (`hook_split`): 5 to 9 spoken words (~1.6-2.1s) in punchy 2nd-person cause-and-effect shock ("What happens when you pay cash?", "You're paying $38 extra...") sparking Stakes + Big Question immediately — NEVER echo `headline` words (Show X on screen, Say Y in audio) and NEVER use calm 3rd-person corporate statements ("Amazon removes friction..."). Set `sfx="hook_hit"`, pick matching `hook_variant` (`price_shock`, `receipt_zoom`, `split_stack`, `spotlight_stat`), and set `broll_query` to a tangible physical object/retail scene, NEVER "phone", "app", "screen", or "analytics".
+4. ZACK D CAUSE-AND-EFFECT PACING (6 to 8 snappy scenes, 55 to 155 words total, sweet spot ~75-115 words, ~20-30 seconds):
+   - Follow ONE crisp physical-to-economic chain in order: `"what happens when..."` / immediate consumer action (Scene 0) -> hidden internal X-ray mechanism reveal (`sfx="xray_scan"` on Scene 1!) -> exact dollar/percentage flow (`A -> B` twist) -> visible real economic result -> clean seamless loop closer.
+   - Scene 0 (`hook_split`): 5 to 9 spoken words (~1.6-2.1s) in punchy 2nd-person cause-and-effect shock ("What happens when you pay cash?", "You're paying $38 extra...") sparking Stakes + Big Question immediately — NEVER echo `headline` words (Show X on screen, Say Y in audio) and NEVER use calm 3rd-person corporate statements ("Amazon removes friction..."). Set `sfx="hook_hit"`, pick matching `hook_variant` (`price_shock`, `receipt_zoom`, `split_stack`, `spotlight_stat`), and set `broll_query` to a vivid physical real-world object/retail action, NEVER "phone", "app", "screen", or "analytics".
    - Alternate heavy data cards (`receipt_breakdown`, `bar_chart`, `line_chart`, `comparison_table`, `dot_grid`, `document_zoom`) with open visual breathers (`stat_counter`, `callout_card`, `flow_diagram`) so two dense boxed cards never sit back-to-back.
-   - Scenes 1-2: Dissolve inside the mechanism with X-ray cause-and-effect (`sfx="xray_scan"` on the X-ray reveal scene) + plant concrete receipt context WITHOUT giving away the full twist yet.
-   - Scenes 3-5: Snap into the **Earned Head Fake (`A -> B`)** using stark data contrast (`dollar_split`, `receipt_breakdown`, `bar_chart`, `dot_grid`, `callout_card`).
-   - Keep every scene snappy (`8 to 15 words` per scene) and rotate distinct `scene_type`s for rich multi-scene 3D transitions every ~2-3s.
+   - Scene 1: Reveal the hidden internal mechanism with X-ray cause-and-effect (`sfx="xray_scan"`) + plant concrete receipt context WITHOUT giving away the full twist yet.
+   - Scenes 2-5: Snap into the **Earned Head Fake (`A -> B`)** using stark escalating economic proof (`dollar_split`, `receipt_breakdown`, `bar_chart`, `dot_grid`, `callout_card`).
+   - Keep every scene snappy (`8 to 15 words` per scene) and rotate distinct `scene_type`s for crisp visual pacing every ~2-3s, backed by vivid physical B-roll on every single scene.
    - ONE SENTENCE CAN SPAN TWO SCENES: Split flowing sentences at natural pauses (e.g., end one scene's narration with a comma "," and continue in the next scene) so the voice keeps flowing while the visual cuts!
    - NEVER use the same `scene_type` twice in a row.
 5. SEAMLESS SPOKEN LOOP (RE-HOOK):
@@ -1350,18 +1323,16 @@ FIELD ENUM & LENGTH CONTRACT:
 - `story_loop`: object with `consumer_stakes`, `big_question`, `expected_path_a`, `actual_twist_b`, `callback_detail` (internal plan only)
 - `hook_style`: one of "contrarian_myth", "shock_metric", "hidden_mechanism", "costly_mistake"
 - `sub_niche`: one of "us_business_money", "consumer_economics", "fintech_and_cards", "ai_business_models", "big_tech_money"
-- `visual_mode`: `"clay_cartoon"` (human shopper/everyday habit topics) or `"macro_object"` (machines, cards, packaging, chips, aviation, ink, flows)
-- `visual_rig`: one of `"card_terminal"`, `"shrink_package"`, `"receipt_printer"`, `"ai_chip_server"`, `"plane_cabin"`, `"ink_cartridge"`, `"subscription_vault"`, `"money_flow_scale"`
-- `xray_focus`: concise 3 to 6 word internal mechanism revealed inside the 3D X-ray (<=48 chars, NO em-dashes, e.g. `"3% hidden swipe toll"`)
+- `xray_focus`: concise 3 to 6 word hidden internal mechanism label for the X-ray editorial callout (<=48 chars, NO em-dashes, e.g. `"3% hidden swipe toll"`)
 - `accent_color`: hex string like "#38BDF8", "#22C55E", "#F59E0B", "#A855F7", or "#F43F5E"
 - `title`: 15-58 chars, front-loaded curiosity hook (NO #hashtags, NO quotes); `description`: 40-300 chars clean 1-2 sentence search summary WITHOUT inline #hashtags or duplicate Source links; `tags`: 8-12 keyword phrases mixing exact company/product entities + conversational US search queries ("why X costs so much", "hidden X fee"); `pinned_comment`: 10-125 chars debate question.
 - `instagram_caption`: Optional 1-line curiosity hook <=110 chars + 1 takeaway sentence + Save/Follow CTA (NEVER include #shorts or URLs).
 - `facebook_caption`: Optional conversational debate question + 1 takeaway sentence prompting comments/shares (NEVER include #shorts or URLs).
 - `thumbnail_stat`: 1 giant poster number/metric <= 8 chars (e.g. "$14T", "68%", "$1.50", "40ms") creating instant visual stop-power.
 - `thumbnail_hook`: 2-4 uppercase curiosity words <= 24 chars that complement WITHOUT repeating the full title (e.g. "NEVER LENDS $1", "HIDDEN FEE TRAP", "WHO REALLY PAYS?").
-- `scenes`: 6 to 8 snappy scenes total (`8 to 15 words` per scene, keeping total spoken count inside `55..155` words). Each sets `scene_type`, `narration`, `sfx`, `callout_metric` (concise <=16 char floating badge like "$3.00 FEE" or "100% PAY", NO em-dashes), `broll_query` (tight macro/scene visual query with ZERO background clutter/signage; Scene 0 MUST depict a real-world object/store scene, NEVER phone/app/analytics screens):
+- `scenes`: 6 to 8 snappy scenes total (`8 to 15 words` per scene, keeping total spoken count inside `55..155` words). Each sets `scene_type`, `narration`, `sfx`, `callout_metric` (concise <=16 char floating badge like "$3.00 FEE" or "100% PAY", NO em-dashes), `broll_query` (REQUIRED on EVERY scene — real stock B-roll backs the motion graphics! Use vivid, tangible physical/retail action queries like "hand tapping credit card terminal" or "paper receipt close up" with ZERO clutter/signage, and NEVER phone/app/analytics screens):
   * Scene 0 MUST be `"hook_split"` (narration 5-10 words <=2.3s, headline 3-6 punchy words <=46 chars) with concrete dollar/numeric values on `left_value`/`right_value` (NEVER abstract words like "Hesitation" or "Habitual Buy").
-  * Middle scenes (4-6 scenes) MUST rotate distinct `scene_type`s (at least 4 distinct visual types total) to drive brisk multi-scene 3D transitions every ~2-3s.
+  * Middle scenes (4-6 scenes) MUST rotate distinct `scene_type`s (at least 4 distinct visual types total) with vivid physical B-roll per beat.
   * Final scene MUST be `"loop_closer"`.
 
 {SCENE_FIELD_SPECS}{feedback_block}"""

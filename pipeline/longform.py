@@ -29,7 +29,7 @@ from .script_generator import (
     _generate_structured,
     _generate_winning_hook,
     _pick_weighted_guidance,
-    _resolve_zackd_fields,
+    _resolve_xray_focus,
     _strip_dashes,
     apply_packaging_upgrades,
     pick_preferred_hook_style,
@@ -54,8 +54,6 @@ class LongFormBlueprintDTO(BaseModel):
     pinned_comment: str
     thumbnail_stat: str | None = None
     thumbnail_hook: str | None = None
-    visual_mode: str | None = None
-    visual_rig: str | None = None
     xray_focus: str | None = None
     chapters: list[LongFormChapterDTO]
 
@@ -100,9 +98,7 @@ def _dto_to_longform_blueprint(dto: LongFormBlueprintDTO, *, topic_slug: str = "
             }
         )
     clean_title = _clip_ui_text(_strip_dashes(dto.title), 85)
-    visual = _resolve_zackd_fields(
-        dto.visual_mode,
-        dto.visual_rig,
+    xray_focus = _resolve_xray_focus(
         dto.xray_focus,
         title=clean_title,
         topic_slug=topic_slug,
@@ -120,9 +116,7 @@ def _dto_to_longform_blueprint(dto: LongFormBlueprintDTO, *, topic_slug: str = "
             "pinned_comment": _clip_ui_text(dto.pinned_comment, 240),
             "thumbnail_stat": (dto.thumbnail_stat or "").strip()[:18],
             "thumbnail_hook": (dto.thumbnail_hook or "").strip()[:36],
-            "visual_mode": visual["visual_mode"],
-            "visual_rig": visual["visual_rig"],
-            "xray_focus": visual["xray_focus"],
+            "xray_focus": xray_focus,
             "synthetic_media_disclosure": False,
             "chapters": chapters,
         }
@@ -216,13 +210,11 @@ SPOKEN DOCUMENTARY VOICE & CASCADING STORY LOOP PLAYBOOK (CRITICAL):
 6. SCENES & TIMING (3-TO-4 MINUTE DOCUMENTARY — NOT A SHORT):
    - Total 12 to 15 scenes across 4 chapters (`3-4` scenes per chapter). NEVER repeat adjacent `scene_type`; use >=5 distinct visual templates.
    - CRITICAL WORD BUDGET: Total spoken words MUST be 340 to 540 words (under 280 words fails validation automatically). Write 13-20 words on `hook_split`, 18-28 words on `loop_closer`, and 26-38 spoken words (~170-260 chars, two tight punchy sentences walking through exact numbers) on EVERY middle scene. NEVER use Shorts pacing (6 to 8 snappy scenes of 8 to 15 words / 55..155 words total) for a Deep Dive!
-   - Rotate distinct `scene_type`s across beats so multi-scene 3D rig transitions keep visuals fresh every beat.
+   - Rotate distinct `scene_type`s across beats and provide a vivid physical `broll_query` on EVERY scene (real B-roll backs the editorial motion graphics — avoid "phone", "app", "screen", or "analytics").
    - Character caps per `narration`: <= 250 chars on `hook_split`/`loop_closer`, <= 380 chars on middle scenes.
 - `story_loop`: object with `consumer_stakes`, `big_question`, `expected_path_a`, `actual_twist_b`, `callback_detail` (internal plan only)
 - `hook_style`: one of "shock_metric", "contrarian_myth", "hidden_mechanism", "costly_mistake".
 - `sub_niche`: one of "us_business_money", "consumer_economics", "fintech_and_cards", "ai_business_models", "big_tech_money".
-- `visual_mode`: `"clay_cartoon"` or `"macro_object"`.
-- `visual_rig`: one of `"card_terminal"`, `"shrink_package"`, `"receipt_printer"`, `"ai_chip_server"`, `"plane_cabin"`, `"ink_cartridge"`, `"subscription_vault"`, `"money_flow_scale"`, `"bar_pillars_3d"`, `"clay_crowd_grid"`, `"wallet_drain_pipe"`.
 - `xray_focus`: concise 3 to 6 word internal mechanism label <=48 chars with NO em-dashes (e.g. `"per-swipe toll, zero loans"`).
 - `accent_color`: hex like "#38BDF8", "#22C55E", "#F59E0B", "#A855F7", or "#F43F5E".
 - `title`: crisp 28-72 chars US Deep Dive curiosity title (front-load entity + stakes in first 45 chars; avoid `#shorts`, quotes, or flat news ticker phrasing).
