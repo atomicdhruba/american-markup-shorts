@@ -166,59 +166,141 @@ export const HookSplitScene: React.FC<Props> = ({ data, accentColor, theme }) =>
           >
             <CornerReticles accentColor={hotAccent} inset={10} />
             {eyebrowEl}
-            <span
-              style={{
-                fontFamily: CONDENSED_FONT,
-                fontSize: 26,
-                fontWeight: 700,
-                letterSpacing: "0.10em",
-                color: "#CBD5E1",
-              }}
-            >
-              {rightLabel}
-            </span>
-            <span
-              style={{
-                fontFamily: DISPLAY_FONT,
-                fontSize: rightValue.length > 8 ? 112 : rightValue.length > 5 ? 138 : 164,
-                lineHeight: 0.92,
-                letterSpacing: "-0.02em",
-                color: hotAccent,
-                textShadow: `0 12px 36px ${hotAccent}45, 0 6px 20px rgba(0,0,0,0.95)`,
-              }}
-            >
-              {rightValue}
-            </span>
-            <div
-              style={{
-                marginTop: 8,
-                display: "inline-flex",
-                alignItems: "center",
-                gap: 14,
-                alignSelf: "flex-start",
-                padding: "8px 16px",
-                borderRadius: 10,
-                background: "rgba(220, 38, 38, 0.24)",
-                border: "1.5px solid rgba(239, 68, 68, 0.72)",
-                transform: `scale(${interpolate(revealSpring, [0, 1], [1.08, 1])})`,
-              }}
-            >
-              <span style={{ fontFamily: CONDENSED_FONT, fontSize: 24, fontWeight: 700, color: "#FCA5A5" }}>
-                {leftLabel}:
-              </span>
-              <span
+            {rightValue.length <= 7 ? (
+              <div
                 style={{
-                  fontFamily: DISPLAY_FONT,
-                  fontSize: 38,
-                  color: "#E2E8F0",
-                  textDecoration: "line-through",
-                  textDecorationColor: "#EF4444",
-                  textDecorationThickness: "3px",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 20,
+                  width: "100%",
                 }}
               >
-                {leftValue}
-              </span>
-            </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 4, minWidth: 0 }}>
+                  <span
+                    style={{
+                      fontFamily: CONDENSED_FONT,
+                      fontSize: 24,
+                      fontWeight: 700,
+                      letterSpacing: "0.10em",
+                      color: "#CBD5E1",
+                    }}
+                  >
+                    {rightLabel}
+                  </span>
+                  <span
+                    style={{
+                      fontFamily: DISPLAY_FONT,
+                      fontSize: rightValue.length > 5 ? 124 : 156,
+                      lineHeight: 0.92,
+                      letterSpacing: "-0.02em",
+                      color: hotAccent,
+                      textShadow: `0 12px 36px ${hotAccent}45, 0 6px 20px rgba(0,0,0,0.95)`,
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {rightValue}
+                  </span>
+                </div>
+                <div
+                  style={{
+                    display: "inline-flex",
+                    flexDirection: "column",
+                    alignItems: "flex-end",
+                    gap: 4,
+                    padding: "12px 18px",
+                    borderRadius: 12,
+                    background: "rgba(220, 38, 38, 0.24)",
+                    border: "1.5px solid rgba(239, 68, 68, 0.72)",
+                    flexShrink: 0,
+                    transform: `scale(${interpolate(revealSpring, [0, 1], [1.08, 1])})`,
+                  }}
+                >
+                  <span
+                    style={{
+                      fontFamily: CONDENSED_FONT,
+                      fontSize: 22,
+                      fontWeight: 700,
+                      letterSpacing: "0.08em",
+                      color: "#FCA5A5",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {leftLabel}
+                  </span>
+                  <span
+                    style={{
+                      fontFamily: DISPLAY_FONT,
+                      fontSize: 48,
+                      lineHeight: 1,
+                      color: "#E2E8F0",
+                      textDecoration: "line-through",
+                      textDecorationColor: "#EF4444",
+                      textDecorationThickness: "3px",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    {leftValue}
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <>
+                <span
+                  style={{
+                    fontFamily: CONDENSED_FONT,
+                    fontSize: 26,
+                    fontWeight: 700,
+                    letterSpacing: "0.10em",
+                    color: "#CBD5E1",
+                  }}
+                >
+                  {rightLabel}
+                </span>
+                <span
+                  style={{
+                    fontFamily: DISPLAY_FONT,
+                    fontSize: 112,
+                    lineHeight: 0.92,
+                    letterSpacing: "-0.02em",
+                    color: hotAccent,
+                    textShadow: `0 12px 36px ${hotAccent}45, 0 6px 20px rgba(0,0,0,0.95)`,
+                  }}
+                >
+                  {rightValue}
+                </span>
+                <div
+                  style={{
+                    marginTop: 8,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: 14,
+                    alignSelf: "flex-start",
+                    padding: "8px 16px",
+                    borderRadius: 10,
+                    background: "rgba(220, 38, 38, 0.24)",
+                    border: "1.5px solid rgba(239, 68, 68, 0.72)",
+                    transform: `scale(${interpolate(revealSpring, [0, 1], [1.08, 1])})`,
+                  }}
+                >
+                  <span style={{ fontFamily: CONDENSED_FONT, fontSize: 24, fontWeight: 700, color: "#FCA5A5" }}>
+                    {leftLabel}:
+                  </span>
+                  <span
+                    style={{
+                      fontFamily: DISPLAY_FONT,
+                      fontSize: 38,
+                      color: "#E2E8F0",
+                      textDecoration: "line-through",
+                      textDecorationColor: "#EF4444",
+                      textDecorationThickness: "3px",
+                    }}
+                  >
+                    {leftValue}
+                  </span>
+                </div>
+              </>
+            )}
           </ObsidianCard>
           {tensionHeadline(66)}
         </>

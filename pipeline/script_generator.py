@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextvars
 import hashlib
+import inspect
 import json
 import re
 import time
@@ -21,9 +22,12 @@ from .models import (
     LongFormBlueprint,
     ShortBlueprint,
     TopicCandidate,
+    _ZACKD_VALID_CUTAWAYS,
+    _ZACKD_VALID_ENVIRONMENTS,
     _ZACKD_VALID_MODES,
     _ZACKD_VALID_RIGS,
     _clean_youtube_title,
+    resolve_default_environment,
     resolve_zackd_visual_spec,
 )
 from .packaging_linter import lint_packaging_pair, score_candidate_bundle, score_spoken_hook
@@ -110,7 +114,7 @@ def _should_track_gemini_circuit(clients: list[Any]) -> bool:
 
 RETRIABLE_HTTP_CODES = {403, 404, 429, 500, 503, 504}
 
-SCENE_FIELD_SPECS = """SCENE FIELD ENUM & STRICT LENGTH CONTRACT (every scene sets `scene_type`, `narration`, `sfx`="whoosh"|"pop"|"tick"|"stamp"|"cash"|"hook_hit"|"riser_snap"|"xray_scan", `callout_metric`<=24 short badge like "$3.00 FEE" or "72% MARGIN" with NO em-dashes, `broll_query`<=60, and ONLY its matching payload):
+SCENE_FIELD_SPECS = """SCENE FIELD ENUM & STRICT LENGTH CONTRACT (every scene sets `scene_type`, `narration`, `sfx`="whoosh"|"pop"|"tick"|"stamp"|"cash"|"hook_hit"|"riser_snap"|"xray_scan"|"card_tap"|"printer_zip"|"coin_clink"|"vault_latch" — pick physical close-up foley matching the beat: `card_tap` card/NFC contact, `printer_zip` thermal receipt feed/tear, `coin_clink` coin/scale drop, `vault_latch` vault/subscription lock, `xray_scan` cutaway reveal, `hook_hit` Frame 0 impact — optional `environment_id` & `cutaway_style`="cross_section"|"exploded"|"xray_shell" (`"cross_section"` preferred), `callout_metric`<=24 short badge like "$3.00 FEE" or "72% MARGIN" with NO em-dashes or en-dashes, `broll_query`<=60, and ONLY its matching payload):
 - `hook_split` (`hook_variant`="price_shock"|"receipt_zoom"|"split_stack"|"spotlight_stat", `kicker`<=28, `headline`<=42 crisp 2-5 punchy words NOT repeated in narration, `left_label`/`right_label`<=22, `left_value`/`right_value`<=16 MUST show concrete numeric/price contrast like "$100" vs "$138", NEVER abstract words; `sfx`="hook_hit"; `broll_query` MUST be a tangible physical object/retail scene like "cardboard delivery box" or "retail checkout scanner", NEVER "phone", "app", "screen", or "analytics")
 - `receipt_breakdown` (`receipt_title`<=34, 2-4 `items` with `label`<=26, `amount`<=14, `highlight` bool, `tag`<=14; `total_label`<=20, `total_value`<=14, `stamp_text`<=20)
 - `dollar_split` (`split_title`<=40, `total_bill`<=18, 2-4 `segments` with `label`<=20, `share_pct` 1-100 summing ~100, `display_amount`<=14, `highlight` bool; `footnote`<=48)
@@ -341,6 +345,8 @@ class GeminiSceneDTO(BaseModel):
     callout_metric: Optional[str] = None
     visual_mode: Optional[str] = None
     visual_rig: Optional[str] = None
+    environment_id: Optional[str] = None
+    cutaway_style: Optional[str] = None
     broll_query: Optional[str] = None
     hook_split: Optional[HookSplitPayload] = None
     stat_counter: Optional[StatCounterPayload] = None
@@ -383,6 +389,8 @@ class GeminiBlueprintDTO(BaseModel):
     thumbnail_hook: Optional[str] = None
     visual_mode: Optional[str] = None
     visual_rig: Optional[str] = None
+    environment_id: Optional[str] = None
+    cutaway_style: Optional[str] = None
     xray_focus: Optional[str] = None
     scenes: list[GeminiSceneDTO]
 
@@ -406,7 +414,20 @@ BANNED_YMYL_PATTERNS = [
     r"\btax\s+evasion\b",
 ]
 
-VALID_SFX = {"whoosh", "pop", "tick", "stamp", "cash", "hook_hit", "riser_snap", "xray_scan"}
+VALID_SFX = {
+    "whoosh",
+    "pop",
+    "tick",
+    "stamp",
+    "cash",
+    "hook_hit",
+    "riser_snap",
+    "xray_scan",
+    "card_tap",
+    "printer_zip",
+    "coin_clink",
+    "vault_latch",
+}
 VALID_HOOK_VARIANTS = {"price_shock", "receipt_zoom", "split_stack", "spotlight_stat"}
 
 
@@ -415,11 +436,147 @@ def _strip_dashes(text: str) -> str:
     return re.sub(r"\s+", " ", str(text or "").replace("\u2014", " ").replace("\u2013", " to ")).strip()
 
 
+def _strip_dashes_recursive(obj: Any) -> Any:
+    """Recursively strip em-dashes and en-dashes across all strings in dicts/lists/tuples."""
+    if isinstance(obj, str):
+        return _strip_dashes(obj)
+    if isinstance(obj, list):
+        return [_strip_dashes_recursive(item) for item in obj]
+    if isinstance(obj, tuple):
+        return [_strip_dashes_recursive(item) for item in obj]
+    if isinstance(obj, dict):
+        return {k: _strip_dashes_recursive(v) for k, v in obj.items()}
+    return obj
+
+
+_ZACKD_RIG_ORDER: tuple[str, ...] = (
+    "card_terminal",
+    "receipt_printer",
+    "money_flow_scale",
+    "subscription_vault",
+    "shrink_package",
+    "ai_chip_server",
+)
+_ZACKD_CUTAWAY_ROTATION: tuple[str, ...] = (
+    "cross_section",
+    "exploded",
+    "xray_shell",
+)
+_ZACKD_RIG_FOLEY: dict[str, str] = {
+    "card_terminal": "card_tap",
+    "receipt_printer": "printer_zip",
+    "money_flow_scale": "coin_clink",
+    "subscription_vault": "vault_latch",
+    "shrink_package": "stamp",
+    "ai_chip_server": "card_tap",
+}
+_PREMATURE_CLOSURE_RE = re.compile(r"\b(?:because|which means|therefore)\b", flags=re.IGNORECASE)
+_EM_EN_DASH_RE = re.compile(r"[\u2014\u2013]")
+
+
+def _find_dash_in_obj(obj: Any, path: str = "") -> str | None:
+    """Locate the first string field containing an em-dash or en-dash."""
+    if isinstance(obj, str):
+        return path if _EM_EN_DASH_RE.search(obj) else None
+    if isinstance(obj, list):
+        for i, item in enumerate(obj):
+            hit = _find_dash_in_obj(item, f"{path}[{i}]")
+            if hit:
+                return hit
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            hit = _find_dash_in_obj(v, f"{path}.{k}" if path else str(k))
+            if hit:
+                return hit
+    return None
+
+
+def _assign_scene_visual_diversity(
+    scenes: list[dict[str, Any]],
+    *,
+    primary_rig: str,
+    primary_env: str,
+    primary_cutaway: str,
+) -> list[dict[str, Any]]:
+    """Assign distinct 3D rigs, grounded US environments, cutaway rotation, and physical foley."""
+    total = len(scenes)
+    if total == 0:
+        return scenes
+
+    resolved_primary_rig = primary_rig if primary_rig in _ZACKD_VALID_RIGS else _ZACKD_RIG_ORDER[0]
+    resolved_primary_env = (
+        primary_env
+        if primary_env in _ZACKD_VALID_ENVIRONMENTS
+        else resolve_default_environment(resolved_primary_rig)  # type: ignore[arg-type]
+    )
+    resolved_primary_cutaway = (
+        primary_cutaway if primary_cutaway in _ZACKD_VALID_CUTAWAYS else _ZACKD_CUTAWAY_ROTATION[0]
+    )
+    base_cutaway_idx = _ZACKD_CUTAWAY_ROTATION.index(resolved_primary_cutaway)
+
+    used_counts: dict[str, int] = {r: 0 for r in _ZACKD_RIG_ORDER}
+    prev_rig: str | None = None
+    unique_window_end = min(len(_ZACKD_RIG_ORDER) - 1, max(0, total - 2))
+
+    for idx, sc in enumerate(scenes):
+        raw_rig = str(sc.get("visual_rig") or "").strip().lower()
+        explicit_rig = raw_rig if raw_rig in _ZACKD_VALID_RIGS else None
+        raw_env = str(sc.get("environment_id") or "").strip().lower()
+        explicit_env = raw_env if raw_env in _ZACKD_VALID_ENVIRONMENTS else None
+        raw_cutaway = str(sc.get("cutaway_style") or "").strip().lower()
+        explicit_cutaway = raw_cutaway if raw_cutaway in _ZACKD_VALID_CUTAWAYS else None
+
+        is_opener = idx == 0
+        is_closer = total > 1 and idx == total - 1
+
+        if is_opener:
+            rig = explicit_rig or resolved_primary_rig
+        elif explicit_rig is not None and explicit_rig != prev_rig:
+            rig = explicit_rig
+        else:
+            candidates = [r for r in _ZACKD_RIG_ORDER if r != prev_rig]
+            if idx <= unique_window_end:
+                unused = [r for r in candidates if used_counts[r] == 0]
+                pool = unused or candidates
+            else:
+                pool = candidates
+            rig = min(pool, key=lambda r: (used_counts[r], _ZACKD_RIG_ORDER.index(r)))
+
+        sc["visual_rig"] = rig
+        used_counts[rig] = used_counts.get(rig, 0) + 1
+        prev_rig = rig
+
+        if explicit_env is not None:
+            sc["environment_id"] = explicit_env
+        elif is_opener or is_closer:
+            sc["environment_id"] = resolved_primary_env
+        else:
+            sc["environment_id"] = resolve_default_environment(rig)  # type: ignore[arg-type]
+
+        if explicit_cutaway is not None:
+            sc["cutaway_style"] = explicit_cutaway
+        elif idx >= 6:
+            sc["cutaway_style"] = _ZACKD_CUTAWAY_ROTATION[
+                (base_cutaway_idx + (idx - 5)) % len(_ZACKD_CUTAWAY_ROTATION)
+            ]
+        else:
+            sc["cutaway_style"] = resolved_primary_cutaway
+
+        if not is_opener and not is_closer:
+            curr_sfx = str(sc.get("sfx") or "").strip().lower()
+            if curr_sfx in {"", "whoosh"}:
+                sc["sfx"] = "xray_scan" if idx == 1 else _ZACKD_RIG_FOLEY.get(rig, "coin_clink")
+
+    return scenes
+
+
 def _resolve_zackd_fields(
     raw_mode: str | None,
     raw_rig: str | None,
     raw_focus: str | None,
     *,
+    raw_env: str | None = None,
+    raw_cutaway: str | None = None,
     title: str,
     topic_slug: str = "",
     sub_niche: str = "consumer_economics",
@@ -434,10 +591,20 @@ def _resolve_zackd_fields(
     )
     cand_mode = (raw_mode or "").strip().lower()
     cand_rig = (raw_rig or "").strip().lower()
+    cand_env = (raw_env or "").strip().lower()
+    cand_cutaway = (raw_cutaway or "").strip().lower()
     cand_focus = _strip_dashes(raw_focus or "")[:64]
+    rig = cand_rig if cand_rig in _ZACKD_VALID_RIGS else fallback["visual_rig"]
+    default_env = (
+        fallback.get("environment_id")
+        if rig == fallback["visual_rig"] and fallback.get("environment_id") in _ZACKD_VALID_ENVIRONMENTS
+        else resolve_default_environment(rig)  # type: ignore[arg-type]
+    )
     return {
         "visual_mode": cand_mode if cand_mode in _ZACKD_VALID_MODES else fallback["visual_mode"],
-        "visual_rig": cand_rig if cand_rig in _ZACKD_VALID_RIGS else fallback["visual_rig"],
+        "visual_rig": rig,
+        "environment_id": cand_env if cand_env in _ZACKD_VALID_ENVIRONMENTS else default_env,
+        "cutaway_style": cand_cutaway if cand_cutaway in _ZACKD_VALID_CUTAWAYS else fallback.get("cutaway_style", "cross_section"),
         "xray_focus": cand_focus or fallback["xray_focus"],
     }
 HOOK_STYLES: tuple[str, ...] = (
@@ -682,8 +849,12 @@ def _generate_structured(
     raise last_exc
 
 
-def _extract_json_object(raw_text: str) -> dict[str, Any]:
-    """Strip optional reasoning/markdown wrappers and parse a JSON object from LLM text."""
+def _extract_json_object(
+    raw_text: str,
+    *,
+    expected_keys: set[str] | frozenset[str] | None = None,
+) -> dict[str, Any]:
+    """Strip optional reasoning/markdown wrappers, repair trailing commas, and parse a JSON object."""
     cleaned = re.sub(r"<think>.*?</think>", "", raw_text or "", flags=re.DOTALL).strip()
     fence = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", cleaned, flags=re.DOTALL)
     candidate = fence.group(1) if fence else cleaned
@@ -691,9 +862,26 @@ def _extract_json_object(raw_text: str) -> dict[str, Any]:
     end = candidate.rfind("}")
     if start == -1 or end == -1 or end <= start:
         raise ValueError("No JSON object found in NVIDIA NIM response")
-    parsed = json.loads(candidate[start : end + 1])
+    raw_slice = candidate[start : end + 1]
+    try:
+        parsed = json.loads(raw_slice)
+    except json.JSONDecodeError:
+        repaired = re.sub(r",\s*([}\]])", r"\1", raw_slice)
+        parsed = json.loads(repaired)
     if not isinstance(parsed, dict):
         raise ValueError("Expected JSON object")
+    if len(parsed) == 1:
+        only_key, only_val = next(iter(parsed.items()))
+        if isinstance(only_val, dict):
+            key_low = only_key.lower()
+            if expected_keys:
+                if only_key not in expected_keys and (
+                    key_low in {"blueprint", "draft", "result", "data", "response"}
+                    or bool(expected_keys & set(only_val.keys()))
+                ):
+                    parsed = only_val
+            elif key_low in {"blueprint", "draft"}:
+                parsed = only_val
     return parsed
 
 
@@ -770,7 +958,7 @@ def _nvidia_generate_structured(
                     content = (resp.json().get("choices") or [{}])[0].get("message", {}).get("content")
                     if not content:
                         continue
-                    obj = _extract_json_object(content)
+                    obj = _extract_json_object(content, expected_keys=frozenset(schema.model_fields.keys()))
                     return schema.model_validate(obj)
                 except Exception as exc:
                     print(f"[nvidia] Key#{key_idx} ({model_name}) skipped: {type(exc).__name__}")
@@ -835,11 +1023,16 @@ SOURCE TOPIC (use ONLY facts supported below — NEVER invent dollar numbers or 
 {format_topic_brief(topic)}{variant_hint}
 
 REQUIREMENTS FOR EACH OF THE 3 CANDIDATES:
-1. Distinct angle across the 3: use 3 different `hook_style` values from ["shock_metric", "contrarian_myth", "costly_mistake", "hidden_mechanism"], AND pick matching `hook_variant`:
+1. Make the 3 candidates compete head-to-head across these 3 distinct angles (using 3 different `hook_style` values), AND pick a matching `hook_variant`:
+   - Candidate A (`hidden_mechanism`): `@zackdfilms` physical curiosity premise ("What happens when you [everyday US action]..." inside a real grounded US setting, WITHOUT revealing the answer yet).
+   - Candidate B (`shock_metric`): numeric dollar/percent trap leading with one verified bill, fee, or price contrast.
+   - Candidate C (`contrarian_myth` or `costly_mistake`): sharp everyday myth-bust or costly consumer habit trap.
+   Matching `hook_variant`:
    - "price_shock" (single massive price/ratio contrast)
    - "receipt_zoom" (itemized hidden fee vs base price)
    - "split_stack" (what you assume vs real cost)
    - "spotlight_stat" (one shocking % or $ figure over vivid real-world B-roll)
+   Keep zero em-dashes or en-dashes in all titles, headlines, labels, and captions.
 2. High-CTR Co-designed Title + Thumbnail (linted as ONE click surface):
    - `title` ({title_bounds}, NO quotes, NO #hashtags): front-load the named company/consumer item + concrete dollar/percent figure inside the FIRST 40 characters so mobile feeds never crop the subject. Include at least one specific figure or named consequence — NEVER swap concrete numbers for vague hype adjectives ("Biggest", "Massive", "Secret", "Insane") and use at most 1 ALL-CAPS word.
    - Use sharp open curiosity gaps (e.g., *"Why Paying Cash Still Costs You 2%"*, *"The $12,000 Feature Tesla Can't Count Yet"*, *"Why Microsoft Charges $5,900 For One Laptop"*). NEVER output flat press-ticker statements like *"Company X Launches Y at $Z"*.
@@ -1090,7 +1283,7 @@ def _dto_scene_to_dict(sc: GeminiSceneDTO) -> dict[str, Any]:
             raise ValueError(
                 f"Scene with scene_type='{st}' is missing its '{st}' payload object"
             )
-    payload = payload_obj.model_dump()
+    payload = _strip_dashes_recursive(payload_obj.model_dump())
     for field, max_len in _SCENE_TOP_LIMITS.get(st, {}).items():
         if field in payload:
             payload[field] = _clip_ui_text(payload[field], max_len)
@@ -1106,7 +1299,7 @@ def _dto_scene_to_dict(sc: GeminiSceneDTO) -> dict[str, Any]:
     if st == "hook_split":
         hv = str(payload.get("hook_variant") or "spotlight_stat").strip()
         payload["hook_variant"] = hv if hv in VALID_HOOK_VARIANTS else "spotlight_stat"
-    payload["narration"] = _soften_stiff_phrases((sc.narration or "").strip())
+    payload["narration"] = _soften_stiff_phrases(_strip_dashes((sc.narration or "").strip()))
     raw_metric = _strip_dashes(sc.callout_metric or "")
     payload["callout_metric"] = _clip_ui_text(raw_metric, 28) if raw_metric else ""
     sc_mode = (sc.visual_mode or "").strip().lower()
@@ -1115,9 +1308,15 @@ def _dto_scene_to_dict(sc: GeminiSceneDTO) -> dict[str, Any]:
     sc_rig = (sc.visual_rig or "").strip().lower()
     if sc_rig in _ZACKD_VALID_RIGS:
         payload["visual_rig"] = sc_rig
+    sc_env = (sc.environment_id or "").strip().lower()
+    if sc_env in _ZACKD_VALID_ENVIRONMENTS:
+        payload["environment_id"] = sc_env
+    sc_cutaway = (sc.cutaway_style or "").strip().lower()
+    if sc_cutaway in _ZACKD_VALID_CUTAWAYS:
+        payload["cutaway_style"] = sc_cutaway
     if sc.broll_query and sc.broll_query.strip():
-        payload["broll_query"] = sc.broll_query.strip()[:60]
-    clean_sfx = (sc.sfx or "").strip()
+        payload["broll_query"] = _strip_dashes(sc.broll_query.strip())[:60]
+    clean_sfx = (sc.sfx or "").strip().lower()
     if st == "hook_split" and clean_sfx == "whoosh":
         clean_sfx = "hook_hit"
     payload["sfx"] = clean_sfx if clean_sfx in VALID_SFX else ("hook_hit" if st == "hook_split" else "whoosh")
@@ -1132,10 +1331,18 @@ def _dto_to_blueprint(dto: GeminiBlueprintDTO, *, topic_slug: str = "") -> Short
         dto.visual_mode,
         dto.visual_rig,
         dto.xray_focus,
+        raw_env=dto.environment_id,
+        raw_cutaway=dto.cutaway_style,
         title=clean_title,
         topic_slug=topic_slug,
         sub_niche=dto.sub_niche.strip(),
         hook_style=dto.hook_style.strip(),
+    )
+    _assign_scene_visual_diversity(
+        scenes,
+        primary_rig=visual["visual_rig"],
+        primary_env=visual["environment_id"],
+        primary_cutaway=visual["cutaway_style"],
     )
 
     return ShortBlueprint.model_validate(
@@ -1149,10 +1356,12 @@ def _dto_to_blueprint(dto: GeminiBlueprintDTO, *, topic_slug: str = "") -> Short
             "pinned_comment": _clip_ui_text(dto.pinned_comment, 220),
             "instagram_caption": (dto.instagram_caption or "").strip(),
             "facebook_caption": (dto.facebook_caption or "").strip(),
-            "thumbnail_stat": (dto.thumbnail_stat or "").strip()[:18],
-            "thumbnail_hook": (dto.thumbnail_hook or "").strip()[:36],
+            "thumbnail_stat": _strip_dashes(dto.thumbnail_stat or "")[:18],
+            "thumbnail_hook": _strip_dashes(dto.thumbnail_hook or "")[:36],
             "visual_mode": visual["visual_mode"],
             "visual_rig": visual["visual_rig"],
+            "environment_id": visual["environment_id"],
+            "cutaway_style": visual["cutaway_style"],
             "xray_focus": visual["xray_focus"],
             "synthetic_media_disclosure": False,
             "scenes": scenes,
@@ -1326,15 +1535,17 @@ STORYTELLING & RETENTION ARCHITECTURE (CRITICAL — 4-BEAT STORY LOOP):
    - NEVER put em-dashes or en-dashes in on-screen labels, `xray_focus`, `callout_metric`, or captions; write `"to"` for ranges (e.g. `"5 to 15%"`, `"25 to 35%"`).
    - Use `quote_highlight` ONLY when attributing a real named person, agency, or filing from the brief—NEVER fake `"Leading financial analysts"` attributions.
    - Never insert unnatural hyphens (write "unregulated", not "un-regulated").
-4. ZACK D CAUSE-AND-EFFECT PACING (6 to 8 snappy scenes, 55 to 155 words total, sweet spot ~75-115 words, ~20-30 seconds):
-   - Follow ONE crisp physical-to-economic chain in order: `"what happens when..."` / immediate consumer action (Scene 0) -> hidden internal X-ray mechanism reveal (`sfx="xray_scan"` on Scene 1!) -> exact dollar/percentage flow (`A -> B` twist) -> visible real economic result -> clean seamless loop closer.
-   - Scene 0 (`hook_split`): 5 to 9 spoken words (~1.6-2.1s) in punchy 2nd-person cause-and-effect shock ("What happens when you pay cash?", "You're paying $38 extra...") sparking Stakes + Big Question immediately — NEVER echo `headline` words (Show X on screen, Say Y in audio) and NEVER use calm 3rd-person corporate statements ("Amazon removes friction..."). Set `sfx="hook_hit"`, pick matching `hook_variant` (`price_shock`, `receipt_zoom`, `split_stack`, `spotlight_stat`), and set `broll_query` to a vivid physical real-world object/retail action, NEVER "phone", "app", "screen", or "analytics".
+4. DEADPAN @ZACKDFILMS 3D CUTAWAY SETS + UPPER AMERICAN MARKUP PROOF CARDS (6 to 8 snappy scenes, 7 ideal, 55 to 155 words total, sweet spot ~75-115 words, ~20-30 seconds):
+   - DUAL-LAYER SYNC: Every frame pairs an **upper American Markup proof card** (crisp numbers, receipts, splits, charts, `callout_metric` <=24 chars, zero em/en-dashes) with a **lower grounded 3D cutaway set** acting out the physical cause-and-effect named in your spoken voiceover.
+   - Write calm, confident, deadpan voiceover (zero hype filler, zero dead air) following ONE physical-to-economic chain across 1.5 to 2.5s visual cuts: `"what happens when..."` / immediate consumer action (Scene 0) -> hidden internal cross-section cutaway reveal (`sfx="xray_scan"` on Scene 1!) -> exact dollar/percentage flow (`A -> B` twist) -> visible real economic result -> clean seamless loop closer matching Scene 0's lighting & set.
+   - PER-SCENE 3D METADATA: Set explicit `scene_type`, `visual_rig`, `environment_id`, `cutaway_style`, and close-up foley `sfx` on EVERY scene. Assign 6 UNIQUE `visual_rig` values across Scenes 0..5 from `("card_terminal", "receipt_printer", "money_flow_scale", "subscription_vault", "shrink_package", "ai_chip_server")` — ZERO consecutive duplicate rigs anywhere! Match `environment_id` to each rig's grounded US set (keeping Scene 0 and final closer matched for replay loop), default `cutaway_style="cross_section"` (rotate `"exploded"` / `"xray_shell"` beyond index 5), and pair physical beats with close-up foley `sfx` (`hook_hit` S0, `xray_scan` S1 cutaway reveal, `card_tap`, `printer_zip`, `coin_clink`, `vault_latch`, `stamp`, `whoosh` on closer).
+   - COMMA-BRIDGED CONTINUITY: Split flowing spoken sentences across 1.5-2.5s visual whip-cuts by ending a scene's narration on a comma "," and continuing seamlessly in the next scene so audio never pauses while the 3D rig and card swap!
+   - EXACT NUMERIC PARITY: Every spoken dollar/percent/count MUST match the upper card stats digit-for-digit ("$1.6 billion" spoken = "$1.6B" on screen).
+   - Scene 0 (`hook_split`): 5 to 9 spoken words (~1.6-2.1s) in punchy 2nd-person cause-and-effect shock ("What happens when you pay cash?", "You're paying $38 extra...") sparking Stakes + Big Question immediately — NEVER close the curiosity gap early with "because", "which means", or "therefore", NEVER echo `headline` words (Show X on screen, Say Y in audio), and NEVER use calm 3rd-person corporate statements ("Amazon removes friction..."). Set `sfx="hook_hit"`, pick matching `hook_variant` (`price_shock`, `receipt_zoom`, `split_stack`, `spotlight_stat`), and keep `broll_query` populated with a vivid physical US object/retail action for compatibility (NEVER "phone", "app", "screen", or "analytics").
    - Alternate heavy data cards (`receipt_breakdown`, `bar_chart`, `line_chart`, `comparison_table`, `dot_grid`, `document_zoom`) with open visual breathers (`stat_counter`, `callout_card`, `flow_diagram`) so two dense boxed cards never sit back-to-back.
    - Scene 1: Reveal the hidden internal mechanism with X-ray cause-and-effect (`sfx="xray_scan"`) + plant concrete receipt context WITHOUT giving away the full twist yet.
    - Scenes 2-5: Snap into the **Earned Head Fake (`A -> B`)** using stark escalating economic proof (`dollar_split`, `receipt_breakdown`, `bar_chart`, `dot_grid`, `callout_card`).
-   - Keep every scene snappy (`8 to 15 words` per scene) and rotate distinct `scene_type`s for crisp visual pacing every ~2-3s, backed by vivid physical B-roll on every single scene.
-   - ONE SENTENCE CAN SPAN TWO SCENES: Split flowing sentences at natural pauses (e.g., end one scene's narration with a comma "," and continue in the next scene) so the voice keeps flowing while the visual cuts!
-   - NEVER use the same `scene_type` twice in a row.
+   - Keep every scene snappy (`8 to 15 words` per scene), rotate distinct `scene_type`s with zero consecutive duplicates, and keep `broll_query` populated cleanly on EVERY scene for compatibility.
 5. SEAMLESS SPOKEN LOOP (RE-HOOK):
    - Scene N (`loop_closer`) narration MUST end mid-clause ("...which is why", "...so every time you", "...until you realize") with NO trailing period or ellipsis, connecting grammatically straight into Scene 0's first word!
    - `loop_prompt` must be a sharp 2-4 word editorial cue (e.g. "FOLLOW THE MONEY ->" or "CHECK THE RECEIPT ->"), NEVER "Watch again".
@@ -1348,7 +1559,9 @@ FIELD ENUM & LENGTH CONTRACT:
 - `sub_niche`: one of "us_business_money", "consumer_economics", "fintech_and_cards", "ai_business_models", "big_tech_money"
 - `visual_mode`: `"clay_cartoon"` (human shopper/everyday habit topics) or `"macro_object"` (machines, cards, packaging, chips, flows)
 - `visual_rig`: one of `"card_terminal"`, `"receipt_printer"`, `"shrink_package"`, `"ai_chip_server"`, `"subscription_vault"`, `"money_flow_scale"`
-- `xray_focus`: concise 3 to 6 word internal mechanism revealed inside the 3D X-ray (<=48 chars, NO em-dashes, e.g. `"3% hidden swipe toll"`)
+- `environment_id`: grounded US set matching the story, one of `"retail_checkout"`, `"grocery_aisle"`, `"bank_vault_desk"`, `"datacenter_aisle"`, `"subscription_office"`, `"warehouse_scale_bay"`
+- `cutaway_style`: `"cross_section"` (preferred default), `"exploded"`, or `"xray_shell"`
+- `xray_focus`: concise 3 to 6 word internal mechanism revealed inside the 3D cutaway (<=48 chars, NO em-dashes or en-dashes, e.g. `"3% hidden swipe toll"`)
 - `accent_color`: hex string like "#38BDF8", "#22C55E", "#F59E0B", "#A855F7", or "#F43F5E"
 - `title`: 15-58 chars, front-loaded curiosity hook (NO #hashtags, NO quotes); `description`: 40-300 chars clean 1-2 sentence search summary WITHOUT inline #hashtags or duplicate Source links; `tags`: 8-12 keyword phrases mixing exact company/product entities + conversational US search queries ("why X costs so much", "hidden X fee"); `pinned_comment`: 10-125 chars debate question.
 - `instagram_caption`: Optional 1-line curiosity hook <=110 chars + 1 takeaway sentence + Save/Follow CTA (NEVER include #shorts or URLs).
@@ -1389,8 +1602,24 @@ def _deterministic_policy_check(blueprint: ShortBlueprint) -> list[str]:
                 issues.append("Scene 0 uses a dry corporate opener; hook immediately with 2nd-person wallet stakes")
                 break
     if blueprint.scenes[0].scene_type == "hook_split":
+        if _PREMATURE_CLOSURE_RE.search(opener):
+            issues.append(
+                "Scene 0 hook_split narration closes the curiosity gap early ('because'/'which means'/'therefore'); leave the answer open for middle scenes"
+            )
         if _hook_echo_ratio(blueprint.scenes[0].headline, opener) >= 0.55:
             issues.append("Scene 0 headline echoes spoken narration too closely; use Show X (screen) while Say Y (audio)")
+    for label, val in (
+        ("title", blueprint.title),
+        ("xray_focus", blueprint.xray_focus),
+        ("thumbnail_hook", blueprint.thumbnail_hook),
+    ):
+        if val and _EM_EN_DASH_RE.search(val):
+            issues.append(f"Em-dash or en-dash found in blueprint.{label}; replace with plain words or 'to'.")
+    for idx, sc in enumerate(blueprint.scenes):
+        dash_field = _find_dash_in_obj(sc.model_dump(), f"scenes[{idx}]")
+        if dash_field:
+            issues.append(f"Em-dash or en-dash found in {dash_field}; replace with plain words or 'to'.")
+            break
     if len(set(s.scene_type for s in blueprint.scenes)) < 4:
         issues.append("Need at least 4 distinct scene types for high visual retention")
     closer_txt = blueprint.scenes[-1].narration.strip()
@@ -1858,7 +2087,15 @@ def _draft_and_review_topic(
             feedback = [f"Schema/length validation failed: {_format_validation_feedback(exc)}"]
             continue
 
-        verdict = review_blueprint(client, model, topic, blueprint)
+        review_params = inspect.signature(review_blueprint).parameters
+        if "backup_clients" in review_params or any(
+            p.kind is inspect.Parameter.VAR_KEYWORD for p in review_params.values()
+        ):
+            verdict = review_blueprint(
+                client, model, topic, blueprint, backup_clients=backup_clients
+            )
+        else:
+            verdict = review_blueprint(client, model, topic, blueprint)
         verdict = _apply_nvidia_cross_critic(
             topic=topic,
             blueprint=blueprint,

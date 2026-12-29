@@ -36,6 +36,142 @@ def prepare_remotion_public(
     return props_path
 
 
+def _probe_video_color_info(ffprobe_bin: str, mp4_path: Path) -> dict[str, str]:
+    """Return video stream pixel format and color metadata tags from ffprobe."""
+    proc = subprocess.run(
+        [
+            ffprobe_bin,
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=pix_fmt,color_range,color_space,color_primaries,color_transfer",
+            "-of",
+            "json",
+            str(mp4_path),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return {}
+    try:
+        payload = json.loads(proc.stdout or "{}")
+        streams = payload.get("streams") or []
+        if not streams:
+            return {}
+        s = streams[0]
+        return {
+            "pix_fmt": str(s.get("pix_fmt") or ""),
+            "color_range": str(s.get("color_range") or ""),
+            "color_space": str(s.get("color_space") or ""),
+            "color_primaries": str(s.get("color_primaries") or ""),
+            "color_transfer": str(s.get("color_transfer") or ""),
+        }
+    except json.JSONDecodeError:
+        return {}
+
+
+def conform_mp4_to_tv_yuv420p(output_mp4: Path) -> bool:
+    """Conform rendered H.264 MP4 to broadcast TV-range yuv420p BT.709 with faststart.
+
+    Remotion's Chromium JPEG frame capture frequently emits full-range ``yuvj420p``
+    with ``bt470bg`` / ``unknown`` color tags. Re-encoding video via ``veryfast``
+    while stream-copying audio (``-c:a copy``) takes only a few seconds and produces
+    clean YouTube/Reels-compliant BT.709 TV-range ``yuv420p``.
+
+    Returns True if a conform pass rewrote ``output_mp4``, False if already compliant
+    or skipped.
+    """
+    if not output_mp4.exists() or output_mp4.stat().st_size < 1024:
+        return False
+
+    ffprobe_bin = shutil.which("ffprobe")
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if not ffprobe_bin or not ffmpeg_bin:
+        return False
+
+    info = _probe_video_color_info(ffprobe_bin, output_mp4)
+    if not info:
+        return False
+
+    pix_fmt = info["pix_fmt"]
+    color_range = info["color_range"]
+    color_space = info["color_space"]
+    color_primaries = info["color_primaries"]
+    color_transfer = info["color_transfer"]
+
+    already_compliant = (
+        pix_fmt == "yuv420p"
+        and color_range == "tv"
+        and color_space == "bt709"
+        and color_primaries == "bt709"
+        and color_transfer == "bt709"
+    )
+    if already_compliant:
+        return False
+
+    in_range = "pc" if (color_range == "pc" or pix_fmt.startswith("yuvj")) else "tv"
+    in_matrix = "bt601" if color_space in {"bt470bg", "smpte170m", "bt470m"} else "bt709"
+    vf = (
+        f"scale=in_range={in_range}:out_range=tv:"
+        f"in_color_matrix={in_matrix}:out_color_matrix=bt709,format=yuv420p"
+    )
+
+    tmp_mp4 = output_mp4.with_name(f".{output_mp4.stem}_conform.mp4")
+    cmd = [
+        ffmpeg_bin,
+        "-y",
+        "-v",
+        "error",
+        "-i",
+        str(output_mp4),
+        "-vf",
+        vf,
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-crf",
+        "18",
+        "-pix_fmt",
+        "yuv420p",
+        "-color_range",
+        "tv",
+        "-colorspace",
+        "bt709",
+        "-color_primaries",
+        "bt709",
+        "-color_trc",
+        "bt709",
+        "-x264-params",
+        "colorprim=bt709:transfer=bt709:colormatrix=bt709:fullrange=off",
+        "-c:a",
+        "copy",
+        "-movflags",
+        "+faststart",
+        str(tmp_mp4),
+    ]
+    print(
+        f"[renderer] Conforming {output_mp4.name} "
+        f"({pix_fmt or '?'}/{color_range or '?'}/{color_space or '?'}) -> yuv420p/tv/bt709"
+    )
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if proc.returncode != 0 or not tmp_mp4.exists() or tmp_mp4.stat().st_size < 1024:
+        if tmp_mp4.exists():
+            tmp_mp4.unlink(missing_ok=True)
+        print(
+            f"[renderer] WARN: ffmpeg conform pass failed (rc={proc.returncode}): "
+            f"{(proc.stderr or '')[:200]}"
+        )
+        return False
+
+    tmp_mp4.replace(output_mp4)
+    return True
+
+
 def render_short_mp4(
     *,
     remotion_dir: Path,
@@ -74,6 +210,7 @@ def render_short_mp4(
         proc = subprocess.run(cmd, cwd=str(remotion_dir), check=False)
         last_code = proc.returncode
         if proc.returncode == 0 and output_mp4.exists():
+            conform_mp4_to_tv_yuv420p(output_mp4)
             return output_mp4
         if attempt_conc > 1:
             print(f"[renderer] Render exited {proc.returncode} at concurrency={attempt_conc}; retrying at concurrency=1...")
@@ -154,11 +291,27 @@ def verify_rendered_mp4(
         w = int(video_stream.get("width") or 0)
         h = int(video_stream.get("height") or 0)
         pix_fmt = str(video_stream.get("pix_fmt") or "")
-        metrics.update({"width": w, "height": h, "pix_fmt": pix_fmt})
+        color_range = str(video_stream.get("color_range") or "")
+        color_space = str(video_stream.get("color_space") or "")
+        color_primaries = str(video_stream.get("color_primaries") or "")
+        color_transfer = str(video_stream.get("color_transfer") or "")
+        metrics.update(
+            {
+                "width": w,
+                "height": h,
+                "pix_fmt": pix_fmt,
+                "color_range": color_range,
+                "color_space": color_space,
+                "color_primaries": color_primaries,
+                "color_transfer": color_transfer,
+            }
+        )
         if (w, h) != (expected_width, expected_height):
             errors.append(f"Resolution mismatch: got {w}x{h}, expected {expected_width}x{expected_height}")
         if pix_fmt and pix_fmt != "yuv420p":
             warnings.append(f"Pixel format is {pix_fmt} (YouTube prefers yuv420p)")
+        if color_range == "pc":
+            warnings.append("Video color_range is pc (full range); TV range (tv) is preferred for YouTube")
 
     if not audio_stream:
         errors.append("Missing audio stream in rendered MP4")
@@ -255,7 +408,8 @@ def _finalize_qa_result(
     status_tag = "PASS" if ok else "FAIL"
     print(
         f"[qa] {status_tag} {metrics.get('width', '?')}x{metrics.get('height', '?')} "
-        f"{metrics.get('pix_fmt', '?')} {metrics.get('duration_s', '?')}s "
+        f"{metrics.get('pix_fmt', '?')}({metrics.get('color_range') or '?'}) "
+        f"{metrics.get('duration_s', '?')}s "
         f"audio={metrics.get('mean_volume_db', '?')}dB/{metrics.get('max_volume_db', '?')}dB "
         f"luma={metrics.get('luma_means', [])}"
     )

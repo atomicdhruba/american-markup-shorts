@@ -8,6 +8,7 @@ type Props = {
   readonly captions: readonly CaptionWord[];
   readonly accentColor: string;
   readonly widescreen?: boolean;
+  readonly floating?: boolean;
   readonly theme?: VisualTheme;
 };
 
@@ -23,6 +24,15 @@ const STOPWORDS = new Set([
   "but", "is", "are", "was", "were", "be", "it", "its", "this", "that", "as",
   "with", "from", "into", "up", "out", "so", "than", "you", "your",
 ]);
+
+function stripEditorialDashes(text: string): string {
+  const hadLeadingSpace = /^\s/.test(text);
+  const cleaned = text.replace(/[\u2013\u2014]+/g, " ").replace(/\s+/g, " ").trim();
+  if (!cleaned) {
+    return "";
+  }
+  return hadLeadingSpace ? ` ${cleaned}` : cleaned;
+}
 
 function splitTokensBalanced(tokens: readonly TikTokToken[]): TikTokToken[][] {
   const out: TikTokToken[][] = [];
@@ -66,24 +76,33 @@ function pickHighlightIndex(tokens: readonly TikTokToken[]): number {
   return bestIdx;
 }
 
-export const SafeCaptions: React.FC<Props> = ({ captions, widescreen = false, theme }) => {
+export const SafeCaptions: React.FC<Props> = ({
+  captions,
+  widescreen = false,
+  floating = false,
+  theme,
+}) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const timeMs = (frame / fps) * 1000;
 
   const chunks = useMemo<CaptionChunk[]>(() => {
-    if (!captions.length) {
-      return [];
-    }
-    const rawPages = createTikTokStyleCaptions({
-      captions: captions.map((c) => ({
-        text: c.text,
+    const sanitized = captions
+      .map((c) => ({
+        text: stripEditorialDashes(c.text),
         startMs: c.startMs,
         endMs: c.endMs,
         timestampMs: c.timestampMs,
         confidence: c.confidence,
-      })),
-      combineTokensWithinMilliseconds: 420,
+      }))
+      .filter((c) => c.text.length > 0);
+
+    if (!sanitized.length) {
+      return [];
+    }
+    const rawPages = createTikTokStyleCaptions({
+      captions: sanitized,
+      combineTokensWithinMilliseconds: 360,
     }).pages;
 
     const grouped = rawPages.flatMap((page) => splitTokensBalanced(page.tokens));
@@ -116,7 +135,7 @@ export const SafeCaptions: React.FC<Props> = ({ captions, widescreen = false, th
     fps,
     config: { damping: 13, stiffness: 280 },
   });
-  const chunkScale = interpolate(chunkPop, [0, 1], [0.8, 1], {
+  const chunkScale = interpolate(chunkPop, [0, 1], [0.84, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
     easing: Easing.bezier(0.16, 1, 0.3, 1),
@@ -127,22 +146,28 @@ export const SafeCaptions: React.FC<Props> = ({ captions, widescreen = false, th
     ? totalChars > 24
       ? 42
       : 48
-    : totalChars > 22
-      ? 62
-      : totalChars > 16
-        ? 70
-        : 76;
+    : totalChars > 24
+      ? 50
+      : totalChars > 19
+        ? 56
+        : totalChars > 14
+          ? 64
+          : 72;
+
+  const useLightLegacyBox = !widescreen && !floating && Boolean(theme?.isLight);
 
   return (
-    // Locked inside unified YT Shorts + IG/FB Reels safe zone (or widescreen lower-third)
+    // Locked inside unified YT Shorts + IG/FB Reels safe zone (y: 1350..1485, left: 64, right: 168)
     <div
       style={{
         position: "absolute",
-        bottom: widescreen ? 38 : 445,
-        left: widescreen ? 140 : 60,
+        bottom: widescreen ? 38 : 435,
+        left: widescreen ? 140 : 64,
         right: widescreen ? 140 : 168,
+        maxHeight: widescreen ? undefined : 135,
         display: "flex",
         justifyContent: "center",
+        alignItems: "flex-end",
         pointerEvents: "none",
       }}
     >
@@ -152,32 +177,33 @@ export const SafeCaptions: React.FC<Props> = ({ captions, widescreen = false, th
           flexWrap: "wrap",
           justifyContent: "center",
           alignItems: "center",
-          gap: widescreen ? "6px 18px" : "8px 26px",
-          padding: widescreen ? "10px 26px" : theme?.isLight ? "10px 26px" : "8px 12px",
-          borderRadius: widescreen ? 16 : theme?.isLight ? 14 : 0,
+          gap: widescreen ? "6px 18px" : "4px 18px",
+          padding: widescreen ? "10px 26px" : useLightLegacyBox ? "6px 20px" : "4px 10px",
+          borderRadius: widescreen ? 16 : useLightLegacyBox ? 14 : 0,
           backgroundColor: widescreen
             ? "rgba(6, 9, 19, 0.84)"
-            : theme?.isLight
+            : useLightLegacyBox
               ? "rgba(11, 18, 32, 0.92)"
               : "transparent",
           border: widescreen
             ? "1px solid rgba(148, 163, 184, 0.28)"
-            : theme?.isLight
+            : useLightLegacyBox
               ? "2px solid #0B1220"
               : "none",
-          boxShadow: theme?.isLight && !widescreen ? "6px 6px 0px #DC2626" : "none",
+          boxShadow: useLightLegacyBox ? "6px 6px 0px #DC2626" : "none",
+          transformOrigin: "center bottom",
           scale: String(chunkScale),
         }}
       >
         {activeChunk.tokens.map((token, idx) => {
-          const wordText = token.text.trim();
+          const wordText = token.text.replace(/[\u2013\u2014]+/g, "").trim();
           const isNumeric = /[$%\d]/.test(wordText);
           const isKeyword = idx === activeChunk.highlightIdx;
           const isSpoken = timeMs >= token.fromMs && timeMs <= token.toMs + 60;
           const popFrame = Math.max(0, frame - Math.floor((token.fromMs / 1000) * fps));
           const wordScale = isSpoken
             ? 1 +
-              0.10 *
+              0.08 *
                 spring({
                   frame: popFrame,
                   fps,
@@ -185,20 +211,18 @@ export const SafeCaptions: React.FC<Props> = ({ captions, widescreen = false, th
                 })
             : 1;
 
-          const activePillBg =
-            theme?.accentHot && /FACC15|FFE14D|FDE047/i.test(theme.accentHot)
-              ? theme.accentHot
-              : "#FFE14D";
+          const activePillBg = "#FFE14D";
           const usePill = isSpoken;
 
           return (
             <span
               key={`${token.fromMs}-${idx}`}
               style={{
+                fontFamily: '"Space Grotesk", sans-serif',
                 fontSize: baseFontSize,
                 fontWeight: 900,
                 letterSpacing: "-0.02em",
-                lineHeight: 1.08,
+                lineHeight: 1.04,
                 color: usePill ? "#0B1220" : isNumeric || isKeyword ? "#FFE14D" : "#FFFFFF",
                 backgroundColor: usePill ? activePillBg : "transparent",
                 padding: usePill ? "2px 12px" : "0px 2px",
@@ -206,7 +230,7 @@ export const SafeCaptions: React.FC<Props> = ({ captions, widescreen = false, th
                 WebkitTextStroke: usePill ? "0px transparent" : "5px #02060E",
                 paintOrder: "stroke fill",
                 textShadow: usePill
-                  ? "0 6px 18px rgba(0, 0, 0, 0.45)"
+                  ? "0 6px 18px rgba(0, 0, 0, 0.48)"
                   : isNumeric || isKeyword
                     ? "0 8px 26px rgba(0, 0, 0, 0.98), 0 0 22px rgba(255, 225, 77, 0.45)"
                     : "0 8px 24px rgba(0, 0, 0, 0.98)",

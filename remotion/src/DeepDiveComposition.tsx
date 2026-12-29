@@ -13,9 +13,11 @@ import {
 import { BackgroundGrid } from "./components/BackgroundGrid";
 import { SafeCaptions } from "./components/SafeCaptions";
 import { SceneBackdrop } from "./components/SceneBackdrop";
+import { XrayRevealFX } from "./components/XrayRevealFX";
 import { computeMusicVolume, getBeatSfxFrames, SceneBody } from "./sceneHelpers";
 import type { ShortProps } from "./schema";
 import { resolveVisualTheme, type VisualTheme } from "./themes";
+import { ZackDStage, type ZackDSceneInput } from "./zackd";
 
 const { fontFamily } = loadFont("normal", {
   weights: ["500", "700"],
@@ -48,7 +50,14 @@ const WidescreenTopBar: React.FC<{
         pointerEvents: "none",
       }}
     >
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16 }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 16,
+        }}
+      >
         <div
           style={{
             display: "inline-flex",
@@ -68,7 +77,14 @@ const WidescreenTopBar: React.FC<{
               backgroundColor: theme.accentHot,
             }}
           />
-          <span style={{ fontSize: 18, fontWeight: 700, letterSpacing: "0.08em", color: theme.badgeText }}>
+          <span
+            style={{
+              fontSize: 18,
+              fontWeight: 700,
+              letterSpacing: "0.08em",
+              color: theme.badgeText,
+            }}
+          >
             {seriesBadge}
           </span>
         </div>
@@ -133,19 +149,54 @@ const WidescreenTopBar: React.FC<{
 
 export const DeepDiveComposition: React.FC<ShortProps> = (props) => {
   const frame = useCurrentFrame();
+  const isZackD = props.visualStyle !== "legacy_cards";
   const theme = resolveVisualTheme({
     runId: props.runId,
     hookStyle: props.hookStyle,
     visualTheme: props.visualTheme,
     accentColor: props.accentColor,
   });
-  const activeScene =
-    props.scenes.find((s) => frame >= s.startFrame && frame < s.startFrame + s.durationInFrames) ||
-    props.scenes[0];
+  const activeFoundIdx = props.scenes.findIndex(
+    (s) => frame >= s.startFrame && frame < s.startFrame + s.durationInFrames
+  );
+  const activeIdx = activeFoundIdx >= 0 ? activeFoundIdx : 0;
+  const activeScene = props.scenes[activeIdx] || props.scenes[0];
+  const activeIsXray =
+    Boolean(activeScene) &&
+    (activeScene.cameraBeat === "xray" || activeScene.sfx === "xray_scan");
+  const activeLacksBroll =
+    Boolean(activeScene) &&
+    (!activeScene.mediaFile || activeScene.mediaType === "none");
+  const showPersistentZackD =
+    isZackD && (activeIdx <= 1 || activeIsXray || activeLacksBroll);
+
+  const stageScenes: ZackDSceneInput[] = React.useMemo(
+    () =>
+      props.scenes.map((s) => ({
+        scene_type: s.scene_type,
+        startFrame: s.startFrame,
+        durationInFrames: s.durationInFrames,
+        sfx: s.sfx,
+        cameraBeat: s.cameraBeat ?? undefined,
+        calloutMetric: s.calloutMetric,
+        visualMode: s.visualMode ?? undefined,
+        visualRig: s.visualRig ?? undefined,
+        environmentId: s.environmentId ?? undefined,
+        cutawayStyle: s.cutawayStyle ?? undefined,
+        shotBeats: s.shotBeats,
+        captions: s.captions,
+        data: s.data,
+      })),
+    [props.scenes]
+  );
 
   return (
     <AbsoluteFill style={{ fontFamily, backgroundColor: theme.bgBase }}>
-      <BackgroundGrid accentColor={theme.accentPrimary} hookStyle={props.hookStyle} theme={theme} />
+      <BackgroundGrid
+        accentColor={theme.accentPrimary}
+        hookStyle={props.hookStyle}
+        theme={theme}
+      />
 
       {props.musicFile ? (
         <Audio
@@ -156,14 +207,56 @@ export const DeepDiveComposition: React.FC<ShortProps> = (props) => {
         />
       ) : null}
 
+      {/* Persistent WebGL Zack D 3D stage in the left EXHIBIT monitor (avoids remounts across hero/X-ray beats) */}
+      {showPersistentZackD ? (
+        <div
+          style={{
+            position: "absolute",
+            left: 68,
+            top: 168,
+            width: 820,
+            height: 462,
+            borderRadius: 18,
+            overflow: "hidden",
+            border: theme.cardBorder,
+            boxShadow: theme.cardShadow,
+            backgroundColor: "#060913",
+          }}
+        >
+          <ZackDStage
+            width={820}
+            height={462}
+            frame={frame}
+            fps={props.fps}
+            totalDurationInFrames={props.totalDurationInFrames}
+            runId={props.runId}
+            hookStyle={props.hookStyle}
+            accentColor={theme.accentPrimary}
+            visualMode={props.visualMode ?? undefined}
+            visualRig={props.visualRig ?? undefined}
+            environmentId={props.environmentId ?? undefined}
+            cutawayStyle={props.cutawayStyle ?? undefined}
+            xrayFocus={props.xrayFocus}
+            scenes={stageScenes}
+            showVignette={false}
+          />
+        </div>
+      ) : null}
+
       {props.scenes.map((scene, idx) => {
         const beatSfx = getBeatSfxFrames(scene);
-        const enter = idx === 0 ? 1 : interpolate(frame - scene.startFrame, [0, 9], [0, 1], {
-          extrapolateLeft: "clamp",
-          extrapolateRight: "clamp",
-          easing: Easing.bezier(0.16, 1, 0.3, 1),
-        });
+        const enter =
+          idx === 0
+            ? 1
+            : interpolate(frame - scene.startFrame, [0, 9], [0, 1], {
+                extrapolateLeft: "clamp",
+                extrapolateRight: "clamp",
+                easing: Easing.bezier(0.16, 1, 0.3, 1),
+              });
         const cardSlide = idx === 0 ? 0 : (1 - enter) * 22;
+        const isXray = scene.cameraBeat === "xray" || scene.sfx === "xray_scan";
+        const lackingBroll = !scene.mediaFile || scene.mediaType === "none";
+        const useSceneZackD = isZackD && (idx <= 1 || isXray || lackingBroll);
 
         return (
           <Sequence
@@ -177,12 +270,16 @@ export const DeepDiveComposition: React.FC<ShortProps> = (props) => {
               <Audio src={staticFile(`sfx/${scene.sfx}.wav`)} volume={0.32} />
             ) : null}
             {beatSfx.map((b, bIdx) => (
-              <Sequence key={`dd-beat-${idx}-${bIdx}`} from={b.frame} durationInFrames={18}>
+              <Sequence
+                key={`dd-beat-${idx}-${bIdx}`}
+                from={b.frame}
+                durationInFrames={18}
+              >
                 <Audio src={staticFile(b.file)} volume={b.vol} />
               </Sequence>
             ))}
 
-            {/* Lightweight ambient radial glow (single B-roll decode lives inside the EXHIBIT monitor) */}
+            {/* Lightweight ambient radial glow */}
             <AbsoluteFill
               style={{
                 background: `radial-gradient(circle at 26% 42%, ${props.accentColor}1E 0%, transparent 56%)`,
@@ -190,7 +287,7 @@ export const DeepDiveComposition: React.FC<ShortProps> = (props) => {
               }}
             />
 
-            {/* Left framed documentary B-roll monitor + chapter context (avoids headline duplication) */}
+            {/* Left EXHIBIT monitor overlay + chapter context */}
             <div
               style={{
                 position: "absolute",
@@ -210,21 +307,55 @@ export const DeepDiveComposition: React.FC<ShortProps> = (props) => {
                   height: 462,
                   borderRadius: 18,
                   overflow: "hidden",
-                  border: theme.cardBorder,
-                  boxShadow: theme.cardShadow,
-                  backgroundColor: "#060913",
+                  border: useSceneZackD ? "none" : theme.cardBorder,
+                  boxShadow: useSceneZackD ? "none" : theme.cardShadow,
+                  backgroundColor: useSceneZackD ? "transparent" : "#060913",
                   position: "relative",
                 }}
               >
-                <SceneBackdrop
-                  mediaFile={scene.mediaFile}
-                  mediaType={scene.mediaType}
-                  mediaFileAlt={scene.mediaFileAlt}
-                  mediaTypeAlt={scene.mediaTypeAlt}
-                  accentColor={theme.accentPrimary}
-                  sceneIndex={idx}
-                  durationInFrames={scene.durationInFrames}
-                />
+                {!useSceneZackD ? (
+                  lackingBroll ? (
+                    <ZackDStage
+                      width={820}
+                      height={462}
+                      frame={frame}
+                      fps={props.fps}
+                      totalDurationInFrames={props.totalDurationInFrames}
+                      runId={props.runId}
+                      hookStyle={props.hookStyle}
+                      accentColor={theme.accentPrimary}
+                      visualMode={props.visualMode ?? undefined}
+                      visualRig={props.visualRig ?? undefined}
+                      xrayFocus={props.xrayFocus}
+                      scenes={stageScenes}
+                      showVignette={false}
+                    />
+                  ) : (
+                    <SceneBackdrop
+                      mediaFile={scene.mediaFile}
+                      mediaType={scene.mediaType}
+                      mediaFileAlt={scene.mediaFileAlt}
+                      mediaTypeAlt={scene.mediaTypeAlt}
+                      accentColor={theme.accentPrimary}
+                      sceneIndex={idx}
+                      durationInFrames={scene.durationInFrames}
+                      cameraBeat={scene.cameraBeat}
+                    />
+                  )
+                ) : null}
+                {isXray ? (
+                  <XrayRevealFX
+                    cameraBeat={scene.cameraBeat}
+                    sfx={scene.sfx}
+                    sceneType={scene.scene_type}
+                    durationInFrames={scene.durationInFrames}
+                    accentColor={theme.accentPrimary}
+                    hotColor={theme.accentHot}
+                    xrayFocus={props.xrayFocus}
+                    theme={theme}
+                    compact
+                  />
+                ) : null}
                 <div
                   style={{
                     position: "absolute",
@@ -293,7 +424,7 @@ export const DeepDiveComposition: React.FC<ShortProps> = (props) => {
               </div>
             </div>
 
-            {/* Right scaled visual proof deck reusing all 12 motion-graphics scene templates */}
+            {/* Right scaled visual proof deck reusing all 14 motion-graphics scene templates */}
             <div
               style={{
                 position: "absolute",
@@ -309,7 +440,12 @@ export const DeepDiveComposition: React.FC<ShortProps> = (props) => {
               <SceneBody scene={scene} accentColor={theme.accentPrimary} theme={theme} />
             </div>
 
-            <SafeCaptions captions={scene.captions} accentColor={theme.accentPrimary} widescreen theme={theme} />
+            <SafeCaptions
+              captions={scene.captions}
+              accentColor={theme.accentPrimary}
+              widescreen
+              theme={theme}
+            />
           </Sequence>
         );
       })}

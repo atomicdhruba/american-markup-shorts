@@ -27,7 +27,20 @@ SubNiche = Literal[
 ]
 
 
-SfxName = Literal["whoosh", "pop", "tick", "stamp", "cash", "hook_hit", "riser_snap", "xray_scan"]
+SfxName = Literal[
+    "whoosh",
+    "pop",
+    "tick",
+    "stamp",
+    "cash",
+    "hook_hit",
+    "riser_snap",
+    "xray_scan",
+    "card_tap",
+    "printer_zip",
+    "coin_clink",
+    "vault_latch",
+]
 HookVariant = Literal["price_shock", "receipt_zoom", "split_stack", "spotlight_stat"]
 VisualMode = Literal["clay_cartoon", "macro_object"]
 VisualRigId = Literal[
@@ -37,6 +50,23 @@ VisualRigId = Literal[
     "ai_chip_server",
     "subscription_vault",
     "money_flow_scale",
+]
+EnvironmentId = Literal[
+    "retail_checkout",
+    "grocery_aisle",
+    "bank_vault_desk",
+    "datacenter_aisle",
+    "subscription_office",
+    "warehouse_scale_bay",
+]
+CutawayStyle = Literal["cross_section", "exploded", "xray_shell"]
+ShotType = Literal[
+    "establishing_wide",
+    "hand_macro",
+    "cutaway_orbit",
+    "mechanism_cu",
+    "scale_drop_cu",
+    "aftermath_pullback",
 ]
 
 _ZACKD_VALID_MODES: frozenset[str] = frozenset({"clay_cartoon", "macro_object"})
@@ -50,6 +80,27 @@ _ZACKD_VALID_RIGS: frozenset[str] = frozenset(
         "money_flow_scale",
     }
 )
+_ZACKD_VALID_ENVIRONMENTS: frozenset[str] = frozenset(
+    {
+        "retail_checkout",
+        "grocery_aisle",
+        "bank_vault_desk",
+        "datacenter_aisle",
+        "subscription_office",
+        "warehouse_scale_bay",
+    }
+)
+_ZACKD_VALID_CUTAWAYS: frozenset[str] = frozenset(
+    {"cross_section", "exploded", "xray_shell"}
+)
+_ZACKD_DEFAULT_ENV_BY_RIG: dict[VisualRigId, EnvironmentId] = {
+    "card_terminal": "retail_checkout",
+    "receipt_printer": "retail_checkout",
+    "shrink_package": "grocery_aisle",
+    "ai_chip_server": "datacenter_aisle",
+    "subscription_vault": "bank_vault_desk",
+    "money_flow_scale": "warehouse_scale_bay",
+}
 
 
 def _clean_no_dashes(raw: object, max_len: int) -> str:
@@ -111,39 +162,142 @@ def _has_keyword(blob: str, keyword: str) -> bool:
     return bool(re.search(rf"(?<![a-z0-9]){re.escape(keyword.strip().lower())}(?![a-z0-9])", blob))
 
 
+# Explicit grounded environment mapping for all 32 evergreen American Markup topics
+_ZACKD_EVERGREEN_ENVS: dict[str, EnvironmentId] = {
+    "evergreen-costco-membership-model": "bank_vault_desk",
+    "evergreen-starbucks-stored-float-bank": "bank_vault_desk",
+    "evergreen-credit-card-interchange-fees": "retail_checkout",
+    "evergreen-mcdonalds-app-pricing": "retail_checkout",
+    "evergreen-airline-overbooking-math": "warehouse_scale_bay",
+    "evergreen-netflix-churn-price-hikes": "subscription_office",
+    "evergreen-amazon-prime-flywheel": "subscription_office",
+    "evergreen-uber-surge-pricing-algorithm": "warehouse_scale_bay",
+    "evergreen-apple-services-margin-shift": "datacenter_aisle",
+    "evergreen-visa-network-economics": "bank_vault_desk",
+    "evergreen-nvidia-gpu-moat": "datacenter_aisle",
+    "evergreen-walmart-everyday-low-price": "grocery_aisle",
+    "evergreen-tesla-fsd-deferred-revenue": "datacenter_aisle",
+    "evergreen-doordash-unit-economics": "retail_checkout",
+    "evergreen-chase-sapphire-acquisition-cost": "bank_vault_desk",
+    "evergreen-self-checkout-tip-screens": "retail_checkout",
+    "evergreen-airbnb-trust-system": "subscription_office",
+    "evergreen-insurance-float-warren-buffett": "bank_vault_desk",
+    "evergreen-pharmacy-benefit-manager": "warehouse_scale_bay",
+    "evergreen-spotify-royalty-math": "subscription_office",
+    "evergreen-openai-compute-cost": "datacenter_aisle",
+    "evergreen-boeing-737-max-cost": "warehouse_scale_bay",
+    "evergreen-tipping-point-economics": "retail_checkout",
+    "evergreen-shrinkflation-hidden-price": "grocery_aisle",
+    "evergreen-hotel-resort-fees": "retail_checkout",
+    "evergreen-concert-service-fees": "retail_checkout",
+    "evergreen-printer-ink-markup": "grocery_aisle",
+    "evergreen-gym-membership-math": "subscription_office",
+    "evergreen-airport-water-markup": "grocery_aisle",
+    "evergreen-extended-warranty-margin": "subscription_office",
+    "evergreen-bnpl-merchant-fees": "retail_checkout",
+    "evergreen-grocery-loyalty-pricing": "grocery_aisle",
+}
+
+
+def resolve_default_environment(rig: VisualRigId) -> EnvironmentId:
+    """Map a visual rig deterministically to its grounded real-world US set."""
+    return _ZACKD_DEFAULT_ENV_BY_RIG.get(rig, "retail_checkout")
+
+
 def resolve_zackd_visual_spec(
     title: str,
     slug: str = "",
     sub_niche: str = "consumer_economics",
     hook_style: str = "hidden_mechanism",
 ) -> dict[str, str]:
-    """Deterministically resolve Zack D 3D visual mode, rig ID, and dash-free X-ray focus label."""
+    """Deterministically resolve Zack D 3D visual mode, rig ID, environment, cutaway, and dash-free focus."""
     norm_slug = (slug or "").strip().lower()
     if norm_slug in _ZACKD_EVERGREEN_SPECS:
         mode, rig, focus = _ZACKD_EVERGREEN_SPECS[norm_slug]
+        env_id = _ZACKD_EVERGREEN_ENVS.get(norm_slug, resolve_default_environment(rig))
         return {
             "visual_mode": mode,
             "visual_rig": rig,
             "xray_focus": _clean_no_dashes(focus, 64),
+            "environment_id": env_id,
+            "cutaway_style": "cross_section",
         }
 
     blob = f" {title or ''} {norm_slug.replace('-', ' ')} ".lower()
     for keywords, mode, rig, focus in _ZACKD_KEYWORD_RULES:
         if any(_has_keyword(blob, kw) for kw in keywords):
+            env_id = resolve_default_environment(rig)
+            if rig == "subscription_vault" and any(
+                _has_keyword(blob, kw) for kw in ("subscription", "netflix", "spotify", "gym", "warranty", "airbnb", "churn", "auto-renew", "saas")
+            ):
+                env_id = "subscription_office"
+            elif rig == "card_terminal" and any(
+                _has_keyword(blob, kw) for kw in ("visa", "mastercard", "chase", "bank", "float", "sapphire", "interchange")
+            ):
+                env_id = "bank_vault_desk"
             return {
                 "visual_mode": mode,
                 "visual_rig": rig,
                 "xray_focus": _clean_no_dashes(focus, 64),
+                "environment_id": env_id,
+                "cutaway_style": "cross_section",
             }
 
     niche = (sub_niche or "").strip().lower()
     if niche in {"ai_business_models", "big_tech_money", "ai_architecture", "internet_infrastructure", "chip_hardware"}:
-        return {"visual_mode": "macro_object", "visual_rig": "ai_chip_server", "xray_focus": "platform margin engine"}
+        return {
+            "visual_mode": "macro_object",
+            "visual_rig": "ai_chip_server",
+            "xray_focus": "platform margin engine",
+            "environment_id": "datacenter_aisle",
+            "cutaway_style": "cross_section",
+        }
     if niche == "fintech_and_cards":
-        return {"visual_mode": "macro_object", "visual_rig": "card_terminal", "xray_focus": "hidden swipe toll"}
+        return {
+            "visual_mode": "macro_object",
+            "visual_rig": "card_terminal",
+            "xray_focus": "hidden swipe toll",
+            "environment_id": "retail_checkout",
+            "cutaway_style": "cross_section",
+        }
     if hook_style == "costly_mistake":
-        return {"visual_mode": "clay_cartoon", "visual_rig": "receipt_printer", "xray_focus": "hidden checkout markup"}
-    return {"visual_mode": "clay_cartoon", "visual_rig": "money_flow_scale", "xray_focus": "hidden cost split"}
+        return {
+            "visual_mode": "clay_cartoon",
+            "visual_rig": "receipt_printer",
+            "xray_focus": "hidden checkout markup",
+            "environment_id": "retail_checkout",
+            "cutaway_style": "cross_section",
+        }
+    return {
+        "visual_mode": "clay_cartoon",
+        "visual_rig": "money_flow_scale",
+        "xray_focus": "hidden cost split",
+        "environment_id": "warehouse_scale_bay",
+        "cutaway_style": "cross_section",
+    }
+
+
+class ShotBeatProps(BaseModel):
+    """Normalized sub-beat camera & cutaway cue within a scene (~1.5-2.5s pacing)."""
+
+    startRatio: float = Field(..., ge=0.0, le=1.0)
+    endRatio: float = Field(..., ge=0.0, le=1.0)
+    shotType: ShotType
+    cutawayStyle: CutawayStyle | None = None
+    focalHint: str = Field(default="", max_length=48)
+
+    @field_validator("focalHint", mode="before")
+    @classmethod
+    def clamp_focal_hint(cls, v: object) -> str:
+        return _clean_no_dashes(v, 48)
+
+    @field_validator("cutawayStyle", mode="before")
+    @classmethod
+    def clamp_beat_cutaway(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = str(v).strip().lower()
+        return clean if clean in _ZACKD_VALID_CUTAWAYS else None
 
 
 class _SceneBase(BaseModel):
@@ -152,6 +306,8 @@ class _SceneBase(BaseModel):
     callout_metric: str = Field(default="", max_length=28)
     visual_mode: VisualMode | None = None
     visual_rig: VisualRigId | None = None
+    environment_id: EnvironmentId | None = None
+    cutaway_style: CutawayStyle | None = None
 
     @field_validator("callout_metric", mode="before")
     @classmethod
@@ -173,6 +329,22 @@ class _SceneBase(BaseModel):
             return None
         clean = str(v).strip().lower()
         return clean if clean in _ZACKD_VALID_RIGS else None
+
+    @field_validator("environment_id", mode="before")
+    @classmethod
+    def clamp_scene_environment_id(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = str(v).strip().lower()
+        return clean if clean in _ZACKD_VALID_ENVIRONMENTS else None
+
+    @field_validator("cutaway_style", mode="before")
+    @classmethod
+    def clamp_scene_cutaway_style(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = str(v).strip().lower()
+        return clean if clean in _ZACKD_VALID_CUTAWAYS else None
 
 
 class TopicCandidate(BaseModel):
@@ -475,6 +647,8 @@ class ShortBlueprint(BaseModel):
     thumbnail_hook: str = Field(default="", max_length=36)
     visual_mode: VisualMode | None = None
     visual_rig: VisualRigId | None = None
+    environment_id: EnvironmentId | None = None
+    cutaway_style: CutawayStyle | None = None
     xray_focus: str = Field(default="", max_length=64)
     synthetic_media_disclosure: bool = False
     scenes: list[SceneInput] = Field(..., min_length=5, max_length=9)
@@ -494,6 +668,22 @@ class ShortBlueprint(BaseModel):
             return None
         clean = str(v).strip().lower()
         return clean if clean in _ZACKD_VALID_RIGS else None
+
+    @field_validator("environment_id", mode="before")
+    @classmethod
+    def clamp_environment_id(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = str(v).strip().lower()
+        return clean if clean in _ZACKD_VALID_ENVIRONMENTS else None
+
+    @field_validator("cutaway_style", mode="before")
+    @classmethod
+    def clamp_cutaway_style(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = str(v).strip().lower()
+        return clean if clean in _ZACKD_VALID_CUTAWAYS else None
 
     @field_validator("xray_focus", mode="before")
     @classmethod
@@ -578,7 +768,10 @@ class RenderedSceneProps(BaseModel):
     chapterTitle: str = ""
     visualMode: VisualMode | None = None
     visualRig: VisualRigId | None = None
+    environmentId: EnvironmentId | None = None
+    cutawayStyle: CutawayStyle | None = None
     cameraBeat: str | None = None
+    shotBeats: list[ShotBeatProps] = Field(default_factory=list)
     calloutMetric: str = ""
     sfx: str
     captions: list[CaptionWord]
@@ -600,6 +793,8 @@ class RemotionProps(BaseModel):
     visualStyle: str = "zackd_editorial"
     visualMode: VisualMode | None = None
     visualRig: VisualRigId | None = None
+    environmentId: EnvironmentId | None = None
+    cutawayStyle: CutawayStyle | None = None
     xrayFocus: str = ""
     scenes: list[RenderedSceneProps]
 
@@ -625,6 +820,8 @@ class LongFormBlueprint(BaseModel):
     thumbnail_hook: str = Field(default="", max_length=36)
     visual_mode: VisualMode | None = None
     visual_rig: VisualRigId | None = None
+    environment_id: EnvironmentId | None = None
+    cutaway_style: CutawayStyle | None = None
     xray_focus: str = Field(default="", max_length=64)
     synthetic_media_disclosure: bool = False
     chapters: list[LongFormChapter] = Field(..., min_length=3, max_length=6)
@@ -644,6 +841,22 @@ class LongFormBlueprint(BaseModel):
             return None
         clean = str(v).strip().lower()
         return clean if clean in _ZACKD_VALID_RIGS else None
+
+    @field_validator("environment_id", mode="before")
+    @classmethod
+    def clamp_lf_environment_id(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = str(v).strip().lower()
+        return clean if clean in _ZACKD_VALID_ENVIRONMENTS else None
+
+    @field_validator("cutaway_style", mode="before")
+    @classmethod
+    def clamp_lf_cutaway_style(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = str(v).strip().lower()
+        return clean if clean in _ZACKD_VALID_CUTAWAYS else None
 
     @field_validator("xray_focus", mode="before")
     @classmethod

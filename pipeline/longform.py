@@ -22,6 +22,7 @@ from .script_generator import (
     HookCandidatePayload,
     StoryLoopPlanDTO,
     _apply_nvidia_cross_critic,
+    _assign_scene_visual_diversity,
     _build_rotating_gemini_clients,
     _clip_ui_text,
     _dto_scene_to_dict,
@@ -56,6 +57,8 @@ class LongFormBlueprintDTO(BaseModel):
     thumbnail_hook: str | None = None
     visual_mode: str | None = None
     visual_rig: str | None = None
+    environment_id: str | None = None
+    cutaway_style: str | None = None
     xray_focus: str | None = None
     chapters: list[LongFormChapterDTO]
 
@@ -104,10 +107,19 @@ def _dto_to_longform_blueprint(dto: LongFormBlueprintDTO, *, topic_slug: str = "
         dto.visual_mode,
         dto.visual_rig,
         dto.xray_focus,
+        raw_env=dto.environment_id,
+        raw_cutaway=dto.cutaway_style,
         title=clean_title,
         topic_slug=topic_slug,
         sub_niche=dto.sub_niche.strip(),
         hook_style=dto.hook_style.strip(),
+    )
+    flat_scenes = [sc for ch in chapters for sc in ch["scenes"]]
+    _assign_scene_visual_diversity(
+        flat_scenes,
+        primary_rig=visual["visual_rig"],
+        primary_env=visual["environment_id"],
+        primary_cutaway=visual["cutaway_style"],
     )
     return LongFormBlueprint.model_validate(
         {
@@ -118,10 +130,12 @@ def _dto_to_longform_blueprint(dto: LongFormBlueprintDTO, *, topic_slug: str = "
             "description": _clip_ui_text(dto.description, 4480),
             "tags": [t.strip() for t in dto.tags if t.strip()][:15],
             "pinned_comment": _clip_ui_text(dto.pinned_comment, 240),
-            "thumbnail_stat": (dto.thumbnail_stat or "").strip()[:18],
-            "thumbnail_hook": (dto.thumbnail_hook or "").strip()[:36],
+            "thumbnail_stat": _strip_dashes(dto.thumbnail_stat or "")[:18],
+            "thumbnail_hook": _strip_dashes(dto.thumbnail_hook or "")[:36],
             "visual_mode": visual["visual_mode"],
             "visual_rig": visual["visual_rig"],
+            "environment_id": visual["environment_id"],
+            "cutaway_style": visual["cutaway_style"],
             "xray_focus": visual["xray_focus"],
             "synthetic_media_disclosure": False,
             "chapters": chapters,
@@ -206,8 +220,10 @@ SPOKEN DOCUMENTARY VOICE & CASCADING STORY LOOP PLAYBOOK (CRITICAL):
 2. SOUND HUMAN, NEVER LIKE AN ESSAY: Write for the ear using spoken American English, natural contractions ("you're", "doesn't", "won't", "here's"), short active sentences (8-18 words), and second-person wallet stakes ("Next time you spend $100 at Target...").
    STRICTLY FORBIDDEN PHRASES & LEAKY TRANSITIONS: "Examining a simple...", "demonstrates how", "command astonishing", "negligible additional cost", "scales seamlessly", "frequently observe", "in today's economy", "furthermore", "delve into", "Moving on to...", "Another factor is...", "So anyway, the next...".
 3. CO-DESIGNED PACKAGING (NO 3X PARAPHRASE): Title sets the intrigue, `thumbnail_hook` poses the visual mystery, and Scene 0 immediately drops viewers into the conflict in <=20 words WITHOUT repeating `title` verbatim.
-4. CASCADING CHAPTER LOOPS, ZACK D CAUSE-AND-EFFECT & ZERO-DEAD-AIR RE-HOOKS (4 chapters, `chapter_title` 4-36 chars each, NO em-dashes or en-dashes on-screen):
-   - Follow ONE cause-and-effect chain: `"what happens when..."` physical action -> hidden internal X-ray mechanism (`sfx="xray_scan"` on the mechanism reveal) -> real economic result -> clean callback payoff.
+4. CASCADING CHAPTER LOOPS, PER-SCENE 3D CUTAWAY SETS + PROOF CARDS & ZERO-DEAD-AIR RE-HOOKS (4 chapters, `chapter_title` 4-36 chars each, ZERO em-dashes or en-dashes anywhere on-screen, in `chapter_title`, or in captions):
+   - DUAL-LAYER SYNC: Write crisp spoken documentary voiceover matched to **per-scene 3D cutaway exhibit sets + upper American Markup proof cards**. Every spoken dollar/percent/count MUST match the upper card stats digit-for-digit ("$1.6 billion" spoken = "$1.6B" on screen).
+   - Keep narration calm, confident, deadpan cause-and-effect: `"what happens when..."` physical action -> hidden internal cross-section cutaway (`sfx="xray_scan"` on the mechanism reveal) -> real economic result -> clean callback payoff. Use comma-bridged spoken continuity across 1.5-2.5s visual cuts (ending a clause on a comma "," when bridging into the next cut) so audio never stalls while the 3D rig swaps!
+   - PER-SCENE 3D METADATA: Set `scene_type`, `visual_rig`, `environment_id`, `cutaway_style`, and close-up foley `sfx` on EVERY scene. Rotate across all 6 rigs (`"card_terminal"`, `"receipt_printer"`, `"money_flow_scale"`, `"subscription_vault"`, `"shrink_package"`, `"ai_chip_server"`) with ZERO consecutive duplicate `visual_rig` values (including across chapter boundaries!), unique rigs across Scenes 0..5, grounded `environment_id` matching each rig (keeping Scene 0 & final closer matched for replay loop), `cutaway_style="cross_section"` default (rotate `"exploded"` / `"xray_shell"` beyond index 5), and matched close-up foley `sfx` (`hook_hit`, `xray_scan`, `card_tap`, `printer_zip`, `coin_clink`, `vault_latch`, `stamp`, `whoosh`, `pop`, `tick`, `cash`, `riser_snap`).
    - Chapter 1 ("Stakes & Macro Big Question"): 3 scenes opening with `hook_split` (<=240 chars) landing real consumer stakes + planting `callback_detail` WITHOUT giving away the answer yet. End with an urgent unresolved question jumping directly into Chapter 2.
    - Chapter 2 ("Assumption A vs. Twist B"): 3-4 scenes contrasting what buyers assume (`expected_path_a`) before dissolving into the earned dollar split/receipt breakdown (`actual_twist_b` via `receipt_breakdown`, `dollar_split`, `flow_diagram`, using `sfx="xray_scan"` on the reveal). End immediately with a sharp escalation Re-Hook (e.g., "If stores hate losing that cut, why don't they just refuse it?").
    - Chapter 3 ("Escalated Micro-Loop & Moat"): 3-4 scenes revealing margins, moats, and leverage (`bar_chart`, `comparison_table`, `timeline_stack`). End on a curiosity bridge straight into Chapter 4.
@@ -216,14 +232,16 @@ SPOKEN DOCUMENTARY VOICE & CASCADING STORY LOOP PLAYBOOK (CRITICAL):
 6. SCENES & TIMING (3-TO-4 MINUTE DOCUMENTARY — NOT A SHORT):
    - Total 12 to 15 scenes across 4 chapters (`3-4` scenes per chapter). NEVER repeat adjacent `scene_type`; use >=5 distinct visual templates.
    - CRITICAL WORD BUDGET: Total spoken words MUST be 340 to 540 words (under 280 words fails validation automatically). Write 13-20 words on `hook_split`, 18-28 words on `loop_closer`, and 26-38 spoken words (~170-260 chars, two tight punchy sentences walking through exact numbers) on EVERY middle scene. NEVER use Shorts pacing (6 to 8 snappy scenes of 8 to 15 words / 55..155 words total) for a Deep Dive!
-   - Rotate distinct `scene_type`s across beats and provide a vivid physical `broll_query` on EVERY scene (real B-roll backs the editorial motion graphics — avoid "phone", "app", "screen", or "analytics").
+   - Rotate distinct `scene_type`s across beats and keep a vivid physical `broll_query` populated cleanly on EVERY scene for compatibility (avoid "phone", "app", "screen", or "analytics").
    - Character caps per `narration`: <= 250 chars on `hook_split`/`loop_closer`, <= 380 chars on middle scenes.
 - `story_loop`: object with `consumer_stakes`, `big_question`, `expected_path_a`, `actual_twist_b`, `callback_detail` (internal plan only)
 - `hook_style`: one of "shock_metric", "contrarian_myth", "hidden_mechanism", "costly_mistake".
 - `sub_niche`: one of "us_business_money", "consumer_economics", "fintech_and_cards", "ai_business_models", "big_tech_money".
 - `visual_mode`: `"clay_cartoon"` or `"macro_object"`.
 - `visual_rig`: one of `"card_terminal"`, `"receipt_printer"`, `"shrink_package"`, `"ai_chip_server"`, `"subscription_vault"`, `"money_flow_scale"`.
-- `xray_focus`: concise 3 to 6 word internal mechanism label <=48 chars with NO em-dashes (e.g. `"per-swipe toll, zero loans"`).
+- `environment_id`: grounded US set matching the topic, one of `"retail_checkout"`, `"grocery_aisle"`, `"bank_vault_desk"`, `"datacenter_aisle"`, `"subscription_office"`, `"warehouse_scale_bay"`.
+- `cutaway_style`: `"cross_section"` (preferred default), `"exploded"`, or `"xray_shell"`.
+- `xray_focus`: concise 3 to 6 word internal mechanism label <=48 chars with NO em-dashes or en-dashes (e.g. `"per-swipe toll, zero loans"`).
 - `accent_color`: hex like "#38BDF8", "#22C55E", "#F59E0B", "#A855F7", or "#F43F5E".
 - `title`: crisp 28-72 chars US Deep Dive curiosity title (front-load entity + stakes in first 45 chars; avoid `#shorts`, quotes, or flat news ticker phrasing).
 - `description`: 100-420 chars clean 1-2 sentence investigation summary (NO `#shorts`, NO inline `#hashtags` or `Source:` duplicates).

@@ -4641,9 +4641,10 @@ def test_zackd_visual_resolver_dto_and_xray_sfx(tmp_path) -> None:
     assert upgraded.xrayFocus == "3% hidden swipe toll"
     assert [s.cameraBeat for s in upgraded.scenes] == ["establishing", "xray", "aftermath"]
     assert upgraded.scenes[0].visualRig == "card_terminal"
-    assert upgraded.scenes[1].visualRig == "card_terminal"
+    assert upgraded.scenes[1].visualRig == "receipt_printer"
+    assert upgraded.scenes[1].environmentId == "subscription_office"
     assert upgraded.scenes[2].visualMode == "clay_cartoon"
-    assert upgraded.scenes[2].visualRig == "card_terminal"
+    assert upgraded.scenes[2].visualRig != upgraded.scenes[1].visualRig
     assert upgraded.scenes[0].calloutMetric == "+3% TOLL"
 
     full_props = RemotionProps(
@@ -4680,15 +4681,30 @@ def test_zackd_visual_resolver_dto_and_xray_sfx(tmp_path) -> None:
         "result",
         "aftermath",
     ]
-    assert multi.scenes[0].visualRig == "card_terminal"
-    assert multi.scenes[1].visualRig == "card_terminal"
-    assert multi.scenes[2].visualRig == "money_flow_scale"
-    assert multi.scenes[3].visualRig == "money_flow_scale"
-    assert multi.scenes[4].visualRig in {"subscription_vault", "ai_chip_server"}
-    assert multi.scenes[5].visualRig in {"subscription_vault", "ai_chip_server"}
-    assert multi.scenes[4].visualRig != multi.scenes[5].visualRig
+    assert [s.visualRig for s in multi.scenes[:6]] == [
+        "card_terminal",
+        "receipt_printer",
+        "money_flow_scale",
+        "subscription_vault",
+        "shrink_package",
+        "ai_chip_server",
+    ]
+    assert [s.environmentId for s in multi.scenes[:6]] == [
+        "retail_checkout",
+        "subscription_office",
+        "warehouse_scale_bay",
+        "bank_vault_desk",
+        "grocery_aisle",
+        "datacenter_aisle",
+    ]
+    assert len({s.visualRig for s in multi.scenes[:6]}) == 6
+    assert len({s.environmentId for s in multi.scenes[:6]}) == 6
+    for idx in range(1, len(multi.scenes) - 1):
+        assert multi.scenes[idx].visualRig != multi.scenes[idx - 1].visualRig
     assert multi.scenes[6].visualMode == "clay_cartoon"
-    assert multi.scenes[6].visualRig == "card_terminal"
+    assert multi.scenes[6].environmentId == "retail_checkout"
+    assert multi.scenes[6].sfx == "whoosh"
+    assert multi.scenes[6].visualRig != multi.scenes[5].visualRig
     assert all(s.visualRig in _ZACKD_VALID_RIGS for s in multi.scenes)
 
     # Also verify receipt_breakdown in middle scenes routes to receipt_printer
@@ -4734,6 +4750,710 @@ def test_zackd_visual_resolver_dto_and_xray_sfx(tmp_path) -> None:
     assert info.samplerate == 44100
     assert info.channels == 2
     assert info.duration > 0.25
+
+
+def test_zackd_non_repeating_middle_rigs_environments_shot_beats_and_foley() -> None:
+    from pipeline.longform import LongFormBlueprintDTO, LongFormChapterDTO, _dto_to_longform_blueprint
+    from pipeline.main import _apply_zackd_props, _demo_blueprint, _route_middle_scene_visual
+    from pipeline.models import (
+        RemotionProps,
+        RenderedSceneProps,
+        _ZACKD_VALID_CUTAWAYS,
+        _ZACKD_VALID_ENVIRONMENTS,
+        _ZACKD_VALID_RIGS,
+    )
+    from pipeline.script_generator import (
+        DollarSplitPayload,
+        DollarSplitSegmentPayload,
+        FlowDiagramPayload,
+        FlowStepPayload,
+        GeminiBlueprintDTO,
+        GeminiSceneDTO,
+        HookSplitPayload,
+        LoopCloserPayload,
+        ReceiptBreakdownPayload,
+        ReceiptLineItemPayload,
+        StatCounterPayload,
+        VALID_SFX,
+        _dto_scene_to_dict,
+        _dto_to_blueprint,
+        _resolve_zackd_fields,
+    )
+
+    # (a) Non-repeating consecutive middle visualRig guarantee across repeated scene_types & niches
+    for niche in ("fintech_and_cards", "consumer_economics", "ai_business_models", "us_business_money"):
+        primary_rig = "ai_chip_server" if niche == "ai_business_models" else "card_terminal"
+        prev_rig = primary_rig
+        used: list[str] = []
+        seq = ["dollar_split", "bar_chart", "line_chart", "dollar_split", "flow_diagram", "dot_grid"]
+        routed_rigs: list[str] = []
+        for idx, st in enumerate(seq):
+            avoid_next = primary_rig if idx == len(seq) - 1 else None
+            _mode, rig = _route_middle_scene_visual(
+                st,
+                primary_mode="macro_object",
+                primary_rig=primary_rig,
+                prev_rig=prev_rig,
+                sub_niche=niche,
+                used_middle_rigs=used,
+                avoid_next_rig=avoid_next,
+            )
+            assert rig in _ZACKD_VALID_RIGS
+            assert rig != prev_rig, f"Duplicate consecutive rig {rig} in niche={niche} at idx={idx}"
+            if avoid_next is not None:
+                assert rig != avoid_next
+            routed_rigs.append(rig)
+            used.append(rig)
+            prev_rig = rig
+        # Rotates broadly across the 6 rigs instead of getting stuck on one silhouette
+        assert len(set(routed_rigs)) >= 5
+
+    # Explicit duplicate visual_rig overrides in middle scenes must still be broken cleanly
+    bp = _demo_blueprint()
+    forced_dup_scenes = []
+    for i, s in enumerate(bp.scenes):
+        data = s.model_dump(exclude={"scene_type", "sfx"})
+        if i in {2, 3}:
+            data["visual_rig"] = "money_flow_scale"
+        forced_dup_scenes.append(
+            RenderedSceneProps(
+                scene_type=s.scene_type,
+                durationInFrames=90,
+                startFrame=i * 90,
+                audioFile=f"render_audio/scene_{i}.wav",
+                sfx=s.sfx,
+                captions=[],
+                data=data,
+            )
+        )
+    forced_props = RemotionProps(
+        runId="zackd-no-dup-override",
+        fps=30,
+        totalDurationInFrames=len(bp.scenes) * 90,
+        accentColor="#22C55E",
+        seriesBadge="AMERICAN MARKUP",
+        musicFile="sfx/ambient_pulse.wav",
+        scenes=forced_dup_scenes,
+    )
+    deduped = _apply_zackd_props(forced_props, bp, topic_slug="evergreen-credit-card-interchange-fees")
+    assert deduped.scenes[2].visualRig == "money_flow_scale"
+    assert deduped.scenes[3].visualRig != "money_flow_scale"
+    assert len({sc.visualRig for sc in deduped.scenes[:6]}) == 6
+    assert len({sc.environmentId for sc in deduped.scenes[:6]}) == 6
+    for idx in range(1, len(deduped.scenes)):
+        assert deduped.scenes[idx].visualRig != deduped.scenes[idx - 1].visualRig
+
+    # (b) environmentId, cutawayStyle, shotBeats population on _demo_blueprint() & _apply_zackd_props()
+    assert bp.environment_id == "retail_checkout"
+    assert bp.cutaway_style == "cross_section"
+    demo_sfx = {sc.sfx for sc in bp.scenes}
+    assert {"hook_hit", "xray_scan", "coin_clink", "vault_latch", "stamp", "card_tap", "whoosh"} <= demo_sfx
+
+    demo_props = _apply_zackd_props(
+        RemotionProps(
+            runId="zackd-demo-contract",
+            fps=30,
+            totalDurationInFrames=len(bp.scenes) * 90,
+            accentColor="#22C55E",
+            seriesBadge="AMERICAN MARKUP",
+            musicFile="sfx/ambient_pulse.wav",
+            scenes=[
+                RenderedSceneProps(
+                    scene_type=s.scene_type,
+                    durationInFrames=90,
+                    startFrame=i * 90,
+                    audioFile=f"render_audio/scene_{i}.wav",
+                    sfx=s.sfx,
+                    captions=[],
+                    data=s.model_dump(exclude={"scene_type", "sfx"}),
+                )
+                for i, s in enumerate(bp.scenes)
+            ],
+        ),
+        bp,
+        topic_slug="evergreen-credit-card-interchange-fees",
+    )
+    assert demo_props.environmentId == "retail_checkout"
+    assert demo_props.cutawayStyle == "cross_section"
+    assert len({sc.visualRig for sc in demo_props.scenes[:6]}) == 6
+    assert len({sc.environmentId for sc in demo_props.scenes[:6]}) == 6
+    assert demo_props.scenes[0].visualRig == "card_terminal"
+    assert demo_props.scenes[1].visualRig == "receipt_printer"
+    assert demo_props.scenes[-1].visualMode == "clay_cartoon"
+    assert demo_props.scenes[-1].environmentId == "retail_checkout"
+
+    # (b2) Unannotated 8-scene run still enforces zero repeats across S0..S5 & rotates cutawayStyle past scene 6
+    raw_8_scenes = [
+        RenderedSceneProps(
+            scene_type=s.scene_type,
+            durationInFrames=90,
+            startFrame=i * 90,
+            audioFile=f"render_audio/scene_{i}.wav",
+            sfx=s.sfx,
+            captions=[],
+            data={},
+        )
+        for i, s in enumerate((*bp.scenes[:6], bp.scenes[2], bp.scenes[6]))
+    ]
+    unannotated_8 = _apply_zackd_props(
+        RemotionProps(
+            runId="zackd-8-unique",
+            fps=30,
+            totalDurationInFrames=720,
+            accentColor="#22C55E",
+            seriesBadge="AMERICAN MARKUP",
+            musicFile="sfx/ambient_pulse.wav",
+            scenes=raw_8_scenes,
+        ),
+        bp,
+        topic_slug="evergreen-credit-card-interchange-fees",
+    )
+    assert len({sc.visualRig for sc in unannotated_8.scenes[:6]}) == 6
+    assert len({sc.environmentId for sc in unannotated_8.scenes[:6]}) == 6
+    assert unannotated_8.scenes[6].cutawayStyle != unannotated_8.scenes[5].cutawayStyle
+    assert unannotated_8.scenes[7].cutawayStyle != unannotated_8.scenes[6].cutawayStyle
+    for sc in demo_props.scenes:
+        assert sc.environmentId in _ZACKD_VALID_ENVIRONMENTS
+        assert sc.cutawayStyle in _ZACKD_VALID_CUTAWAYS
+        assert len(sc.shotBeats) == 2
+        assert sc.shotBeats[0].startRatio == 0.0
+        assert sc.shotBeats[0].endRatio == sc.shotBeats[1].startRatio
+        assert sc.shotBeats[1].endRatio == 1.0
+        for sb in sc.shotBeats:
+            assert "\u2014" not in sb.focalHint
+            assert "\u2013" not in sb.focalHint
+            assert sb.cutawayStyle == sc.cutawayStyle
+
+    # (c) New physical close-up foley SFX validation & DTO recovery
+    new_foley = ("card_tap", "printer_zip", "coin_clink", "vault_latch")
+    assert set(new_foley) <= VALID_SFX
+    for cue in new_foley:
+        recovered = _dto_scene_to_dict(
+            GeminiSceneDTO(
+                scene_type="stat_counter",
+                narration="Inside the register\u2014fees climb 5\u201310 percent fast.",
+                sfx=cue,
+                environment_id="bank_vault_desk",
+                cutaway_style="cross_section",
+                stat_counter=StatCounterPayload(
+                    eyebrow="FEE CHECK",
+                    number_prefix="$",
+                    target_number=3.0,
+                    number_suffix="",
+                    decimals=2,
+                    caption="Per hundred dollar checkout swipe",
+                ),
+            )
+        )
+        assert recovered["sfx"] == cue
+        assert recovered["environment_id"] == "bank_vault_desk"
+        assert recovered["cutaway_style"] == "cross_section"
+        assert "\u2014" not in recovered["narration"]
+        assert "\u2013" not in recovered["narration"]
+
+    resolved_env = _resolve_zackd_fields(
+        "macro_object",
+        "subscription_vault",
+        "auto-renew\u2014lock in",
+        raw_env="not_a_real_set",
+        raw_cutaway="magic_blur",
+        title="Gym Membership Dues Math",
+    )
+    assert resolved_env["environment_id"] == "subscription_office"
+    assert resolved_env["cutaway_style"] == "cross_section"
+    assert "\u2014" not in resolved_env["xray_focus"]
+
+    short_dto = GeminiBlueprintDTO(
+        hook_style="costly_mistake",
+        sub_niche="fintech_and_cards",
+        accent_color="#22C55E",
+        title="Why Cash Buyers Pay the 3% Card Fee",
+        description="Merchants bake interchange fees into every retail shelf tag across stores.",
+        tags=["credit card", "swipe fees", "retail", "economics", "us money"],
+        pinned_comment="Fair model or hidden checkout markup?",
+        visual_mode="macro_object",
+        visual_rig="card_terminal",
+        environment_id="retail_checkout",
+        cutaway_style="exploded",
+        xray_focus="3% hidden swipe toll",
+        scenes=[
+            GeminiSceneDTO(
+                scene_type="hook_split",
+                narration="What happens when you pay cash at checkout?",
+                sfx="card_tap",
+                hook_split=HookSplitPayload(
+                    kicker="CHECKOUT",
+                    headline="CASH PAYS CARD FEES",
+                    left_label="Cash",
+                    left_value="$0",
+                    right_label="Markup",
+                    right_value="+3%",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="receipt_breakdown",
+                narration="The receipt printer quietly embeds three dollars into a hundred dollar bill,",
+                sfx="printer_zip",
+                receipt_breakdown=ReceiptBreakdownPayload(
+                    receipt_title="RECEIPT",
+                    items=[
+                        ReceiptLineItemPayload(label="Goods", amount="$97.00", highlight=False, tag=""),
+                        ReceiptLineItemPayload(label="Swipe Fee", amount="$3.00", highlight=True, tag="HIDDEN"),
+                    ],
+                    total_label="Total",
+                    total_value="$100.00",
+                    stamp_text="BUILT IN",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="dollar_split",
+                narration="coins drop toward the bank taking two dollars ten and networks ninety cents.",
+                sfx="coin_clink",
+                dollar_split=DollarSplitPayload(
+                    split_title="FEE SPLIT",
+                    total_bill="$3.00",
+                    segments=[
+                        DollarSplitSegmentPayload(label="Bank", share_pct=70, display_amount="$2.10", highlight=True),
+                        DollarSplitSegmentPayload(label="Network", share_pct=30, display_amount="$0.90", highlight=False),
+                    ],
+                    footnote="Typical retail rewards card",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="flow_diagram",
+                narration="Recurring rewards programs lock in frequent shoppers while cash buyers pay full retail sticker price every trip.",
+                sfx="vault_latch",
+                flow_diagram=FlowDiagramPayload(
+                    diagram_title="LOCK-IN",
+                    steps=[
+                        FlowStepPayload(title="Swipe", detail="Store pays fee"),
+                        FlowStepPayload(title="Markup", detail="Higher shelf tag"),
+                        FlowStepPayload(title="Lock", detail="Points fund habit"),
+                    ],
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="loop_closer",
+                narration="Every paper dollar quietly subsidizes points, which explains",
+                sfx="whoosh",
+                loop_closer=LoopCloserPayload(
+                    takeaway_label="PAYOFF",
+                    payoff_headline="Cash Funds Rewards Points",
+                    loop_prompt="FOLLOW THE DOLLAR ->",
+                ),
+            ),
+        ],
+    )
+    short_bp = _dto_to_blueprint(short_dto)
+    assert short_bp.environment_id == "retail_checkout"
+    assert short_bp.cutaway_style == "exploded"
+    assert [s.sfx for s in short_bp.scenes[:4]] == ["card_tap", "printer_zip", "coin_clink", "vault_latch"]
+
+    # LongForm DTO recovery preserves valid environment_id & cutaway_style
+    filler_nar = (
+        "Every single time an American shopper taps a rewards credit card at checkout, the merchant pays "
+        "roughly three percent in hidden processing tolls that quietly lift sticker prices for everyone in line across the store."
+    )
+    lf_chapters = [
+        LongFormChapterDTO(
+            chapter_title="Chapter One",
+            scenes=[
+                short_dto.scenes[0],
+                GeminiSceneDTO(scene_type="stat_counter", narration=filler_nar, sfx="xray_scan", stat_counter=StatCounterPayload(eyebrow="FEE", number_prefix="", target_number=3, number_suffix="%", decimals=0, caption="Swipe toll")),
+                GeminiSceneDTO(scene_type="dollar_split", narration=filler_nar, sfx="coin_clink", dollar_split=short_dto.scenes[2].dollar_split),
+            ],
+        ),
+        LongFormChapterDTO(
+            chapter_title="Chapter Two",
+            scenes=[
+                GeminiSceneDTO(scene_type="receipt_breakdown", narration=filler_nar, sfx="printer_zip", receipt_breakdown=short_dto.scenes[1].receipt_breakdown),
+                GeminiSceneDTO(scene_type="flow_diagram", narration=filler_nar, sfx="vault_latch", flow_diagram=short_dto.scenes[3].flow_diagram),
+                GeminiSceneDTO(scene_type="stat_counter", narration=filler_nar, sfx="card_tap", stat_counter=StatCounterPayload(eyebrow="RATE", number_prefix="", target_number=70, number_suffix="%", decimals=0, caption="Issuer share")),
+            ],
+        ),
+        LongFormChapterDTO(
+            chapter_title="Chapter Three",
+            scenes=[
+                GeminiSceneDTO(scene_type="dollar_split", narration=filler_nar, sfx="coin_clink", dollar_split=short_dto.scenes[2].dollar_split),
+                GeminiSceneDTO(scene_type="receipt_breakdown", narration=filler_nar, sfx="printer_zip", receipt_breakdown=short_dto.scenes[1].receipt_breakdown),
+                GeminiSceneDTO(scene_type="stat_counter", narration=filler_nar, sfx="tick", stat_counter=StatCounterPayload(eyebrow="CASH", number_prefix="$", target_number=2.1, number_suffix="", decimals=2, caption="Bank cut")),
+                short_dto.scenes[4],
+            ],
+        ),
+    ]
+    lf_dto = LongFormBlueprintDTO(
+        hook_style="costly_mistake",
+        sub_niche="fintech_and_cards",
+        accent_color="#22C55E",
+        title="How Credit Card Rewards Quietly Raise Cash Prices",
+        description="A deep look at how retail interchange fees bake into shelf tags nationwide.",
+        tags=["interchange", "credit card", "cash", "retail", "economics"],
+        pinned_comment="Should stores add card surcharges or cash discounts?",
+        visual_mode="macro_object",
+        visual_rig="card_terminal",
+        environment_id="bank_vault_desk",
+        cutaway_style="cross_section",
+        xray_focus="3% hidden swipe toll",
+        chapters=lf_chapters,
+    )
+    lf_bp = _dto_to_longform_blueprint(lf_dto)
+    assert lf_bp.environment_id == "bank_vault_desk"
+    assert lf_bp.cutaway_style == "cross_section"
+
+
+def test_script_engine_dash_sanitization_and_diversity_routing() -> None:
+    from pipeline.longform import LongFormBlueprintDTO, LongFormChapterDTO, _dto_to_longform_blueprint
+    from pipeline.models import resolve_default_environment
+    from pipeline.script_generator import (
+        _ZACKD_RIG_FOLEY,
+        BarChartPayload,
+        BarItemPayload,
+        DollarSplitPayload,
+        DollarSplitSegmentPayload,
+        FlowDiagramPayload,
+        FlowStepPayload,
+        GeminiBlueprintDTO,
+        GeminiSceneDTO,
+        HookSplitPayload,
+        LoopCloserPayload,
+        ReceiptBreakdownPayload,
+        ReceiptLineItemPayload,
+        StatCounterPayload,
+        _dto_scene_to_dict,
+        _dto_to_blueprint,
+    )
+
+    # 1. Recursive em/en-dash sanitization inside nested scene payloads
+    receipt_dict = _dto_scene_to_dict(
+        GeminiSceneDTO(
+            scene_type="receipt_breakdown",
+            narration="Every checkout line\u2014adds 3\u20135 percent quietly.",
+            sfx="whoosh",
+            receipt_breakdown=ReceiptBreakdownPayload(
+                receipt_title="STORE\u2014RECEIPT",
+                items=[
+                    ReceiptLineItemPayload(
+                        label="Base\u2014Goods",
+                        amount="$95\u201397",
+                        highlight=False,
+                        tag="NET\u2014COST",
+                    ),
+                    ReceiptLineItemPayload(
+                        label="Swipe\u2013Fee",
+                        amount="$3\u20135",
+                        highlight=True,
+                        tag="CARD\u2014TOLL",
+                    ),
+                ],
+                total_label="Final\u2014Bill",
+                total_value="$100",
+                stamp_text="BUILT\u2014IN",
+            ),
+        )
+    )
+    assert "\u2014" not in str(receipt_dict) and "\u2013" not in str(receipt_dict)
+    assert " to " in receipt_dict["items"][0]["amount"]
+    assert receipt_dict["items"][1]["tag"] == "CARD TOLL"
+
+    bar_dict = _dto_scene_to_dict(
+        GeminiSceneDTO(
+            scene_type="bar_chart",
+            narration="Margins vary 10\u201320 percent across channels.",
+            sfx="whoosh",
+            bar_chart=BarChartPayload(
+                chart_title="FEE\u2014BREAKDOWN",
+                bars=[
+                    BarItemPayload(label="Bank\u2014Cut", value=70, display_value="65\u201370%", highlight=True),
+                    BarItemPayload(label="Network\u2013Cut", value=30, display_value="25\u201330%", highlight=False),
+                ],
+                footnote="Typical 2\u20133% retail swipe",
+            ),
+        )
+    )
+    assert "\u2014" not in str(bar_dict) and "\u2013" not in str(bar_dict)
+    assert bar_dict["bars"][0]["display_value"] == "65 to 70%"
+    assert bar_dict["bars"][1]["label"] == "Network to Cut"
+
+    # 2. 7-scene Short diversity routing, cutaway rotation, foley enrichment & thumbnail_hook sanitization
+    receipt_scene = GeminiSceneDTO(
+        scene_type="receipt_breakdown",
+        narration="the thermal receipt embeds three dollars inside a hundred dollar purchase,",
+        sfx="whoosh",
+        receipt_breakdown=ReceiptBreakdownPayload(
+            receipt_title="RECEIPT",
+            items=[
+                ReceiptLineItemPayload(label="Goods", amount="$97", highlight=False, tag="ITEM"),
+                ReceiptLineItemPayload(label="Fee\u2014Cut", amount="$3", highlight=True, tag="TOLL"),
+            ],
+            total_label="Total",
+            total_value="$100",
+            stamp_text="PAID",
+        ),
+    )
+    dollar_scene = GeminiSceneDTO(
+        scene_type="dollar_split",
+        narration="splitting seventy percent to the issuing bank and thirty percent to networks,",
+        sfx="whoosh",
+        dollar_split=DollarSplitPayload(
+            split_title="WHO GETS PAID",
+            total_bill="$3.00",
+            segments=[
+                DollarSplitSegmentPayload(label="Bank", share_pct=70, display_amount="$2.10", highlight=True),
+                DollarSplitSegmentPayload(label="Network", share_pct=30, display_amount="$0.90", highlight=False),
+            ],
+            footnote="Standard rewards card",
+        ),
+    )
+    stat_scene_custom = GeminiSceneDTO(
+        scene_type="stat_counter",
+        narration="nearly ninety percent of rewards households swipe credit for groceries monthly,",
+        sfx="cash",
+        stat_counter=StatCounterPayload(
+            eyebrow="ADOPTION",
+            number_prefix="",
+            target_number=90,
+            number_suffix="%",
+            decimals=0,
+            caption="Rewards card grocery share",
+        ),
+    )
+    bar_scene = GeminiSceneDTO(
+        scene_type="bar_chart",
+        narration="pushing sticker prices higher across every aisle whether you swipe or not,",
+        sfx="whoosh",
+        bar_chart=BarChartPayload(
+            chart_title="MARKUP IMPACT",
+            bars=[
+                BarItemPayload(label="Cash\u2014Net", value=97, display_value="$97", highlight=False),
+                BarItemPayload(label="Sticker", value=100, display_value="$100", highlight=True),
+            ],
+            footnote="Built into shelf price",
+        ),
+    )
+    flow_scene = GeminiSceneDTO(
+        scene_type="flow_diagram",
+        narration="so points loop shoppers back inside while cash buyers pay full freight,",
+        sfx="whoosh",
+        flow_diagram=FlowDiagramPayload(
+            diagram_title="CARD FLYWHEEL",
+            steps=[
+                FlowStepPayload(title="Swipe", detail="Merchant pays toll"),
+                FlowStepPayload(title="Markup", detail="Shelf tag rises"),
+                FlowStepPayload(title="Points", detail="Buyers keep swiping"),
+            ],
+        ),
+    )
+    closer_scene = GeminiSceneDTO(
+        scene_type="loop_closer",
+        narration="every paper bill quietly funds someone else's points, which explains",
+        sfx="whoosh",
+        loop_closer=LoopCloserPayload(
+            takeaway_label="PAYOFF",
+            payoff_headline="Cash Funds Card Rewards",
+            loop_prompt="CHECK THE RECEIPT ->",
+        ),
+    )
+    hook_scene = GeminiSceneDTO(
+        scene_type="hook_split",
+        narration="What happens when you pay cash at checkout?",
+        sfx="whoosh",
+        hook_split=HookSplitPayload(
+            kicker="CHECKOUT",
+            headline="HIDDEN 3% FEE",
+            left_label="Cash",
+            left_value="$100",
+            right_label="Net Cost",
+            right_value="$97",
+        ),
+    )
+
+    short_dto = GeminiBlueprintDTO(
+        hook_style="hidden_mechanism",
+        sub_niche="fintech_and_cards",
+        accent_color="#22C55E",
+        title="Why Cash Buyers Pay the 3% Card Fee",
+        description="Retailers bake interchange tolls into shelf prices across US stores.",
+        tags=["credit card", "swipe fees", "retail", "economics", "us money"],
+        pinned_comment="Fair pricing model or hidden checkout markup?",
+        thumbnail_stat="3%",
+        thumbnail_hook="CASH\u2014PAYS 2\u20133%",
+        visual_mode="macro_object",
+        visual_rig="card_terminal",
+        environment_id="retail_checkout",
+        cutaway_style="cross_section",
+        xray_focus="3% hidden swipe toll",
+        scenes=[hook_scene, receipt_scene, dollar_scene, stat_scene_custom, bar_scene, flow_scene, closer_scene],
+    )
+    short_bp = _dto_to_blueprint(short_dto)
+    assert "\u2014" not in short_bp.thumbnail_hook and "\u2013" not in short_bp.thumbnail_hook
+    assert short_bp.thumbnail_hook == "CASH PAYS 2 to 3%"
+    assert len({sc.visual_rig for sc in short_bp.scenes[:6]}) == 6
+    for i in range(1, len(short_bp.scenes)):
+        assert short_bp.scenes[i].visual_rig != short_bp.scenes[i - 1].visual_rig
+    assert short_bp.scenes[0].environment_id == "retail_checkout"
+    assert short_bp.scenes[-1].environment_id == "retail_checkout"
+    for sc in short_bp.scenes[1:-1]:
+        assert sc.environment_id == resolve_default_environment(sc.visual_rig)  # type: ignore[arg-type]
+    assert all(sc.cutaway_style == "cross_section" for sc in short_bp.scenes[:6])
+    assert short_bp.scenes[6].cutaway_style == "exploded"
+    assert short_bp.scenes[0].sfx == "hook_hit"
+    assert short_bp.scenes[1].sfx == "xray_scan"
+    assert short_bp.scenes[2].sfx == _ZACKD_RIG_FOLEY[short_bp.scenes[2].visual_rig]
+    assert short_bp.scenes[3].sfx == "cash"
+    assert short_bp.scenes[4].sfx == _ZACKD_RIG_FOLEY[short_bp.scenes[4].visual_rig]
+    assert short_bp.scenes[5].sfx == _ZACKD_RIG_FOLEY[short_bp.scenes[5].visual_rig]
+    assert short_bp.scenes[6].sfx == "whoosh"
+
+    # 3. Chaptered LongForm Blueprint diversity across chapter boundaries + chapter_title dash stripping
+    long_nar = (
+        "Every time an American shopper taps a rewards card at the register, merchants absorb nearly three percent "
+        "in processing tolls that quietly shift into higher everyday sticker prices for cash and debit buyers across the store."
+    )
+    def _lf_scene(base: GeminiSceneDTO, sfx: str = "whoosh", nar: str = long_nar) -> GeminiSceneDTO:
+        return base.model_copy(update={"narration": nar, "sfx": sfx})
+
+    lf_dto = LongFormBlueprintDTO(
+        hook_style="hidden_mechanism",
+        sub_niche="fintech_and_cards",
+        accent_color="#22C55E",
+        title="How Credit Card Rewards Quietly Raise Cash Prices",
+        description="A chaptered breakdown of retail interchange fees across American checkout lanes.",
+        tags=["interchange", "credit card", "cash", "retail", "economics"],
+        pinned_comment="Should stores add card surcharges or cash discounts?",
+        thumbnail_stat="3%",
+        thumbnail_hook="HIDDEN\u2014SWIPE 2\u20133%",
+        visual_mode="macro_object",
+        visual_rig="card_terminal",
+        environment_id="bank_vault_desk",
+        cutaway_style="cross_section",
+        xray_focus="3% hidden swipe toll",
+        chapters=[
+            LongFormChapterDTO(
+                chapter_title="Chapter 1\u2014The Checkout 2\u20133% Trap",
+                scenes=[
+                    hook_scene,
+                    _lf_scene(receipt_scene),
+                    _lf_scene(dollar_scene),
+                ],
+            ),
+            LongFormChapterDTO(
+                chapter_title="Chapter 2\u2013Where Fees Go",
+                scenes=[
+                    _lf_scene(stat_scene_custom, sfx="pop"),
+                    _lf_scene(bar_scene),
+                    _lf_scene(flow_scene),
+                ],
+            ),
+            LongFormChapterDTO(
+                chapter_title="Chapter 3\u2014Scale\u2013Effect",
+                scenes=[
+                    _lf_scene(receipt_scene),
+                    _lf_scene(dollar_scene),
+                    _lf_scene(stat_scene_custom, sfx="whoosh"),
+                    closer_scene,
+                ],
+            ),
+        ],
+    )
+    lf_bp = _dto_to_longform_blueprint(lf_dto)
+    for ch in lf_bp.chapters:
+        assert "\u2014" not in ch.chapter_title and "\u2013" not in ch.chapter_title
+    assert "\u2014" not in lf_bp.thumbnail_hook and "\u2013" not in lf_bp.thumbnail_hook
+    flat = lf_bp.scenes
+    assert len(flat) == 10
+    assert len({sc.visual_rig for sc in flat[:6]}) == 6
+    for i in range(1, len(flat)):
+        assert flat[i].visual_rig != flat[i - 1].visual_rig
+    assert flat[0].environment_id == "bank_vault_desk"
+    assert flat[-1].environment_id == "bank_vault_desk"
+    for sc in flat[1:-1]:
+        assert sc.environment_id == resolve_default_environment(sc.visual_rig)  # type: ignore[arg-type]
+    assert all(sc.cutaway_style == "cross_section" for sc in flat[:6])
+    assert flat[6].cutaway_style == "exploded"
+    assert flat[7].cutaway_style == "xray_shell"
+    assert flat[8].cutaway_style == "cross_section"
+    assert flat[1].sfx == "xray_scan"
+    assert flat[2].sfx == _ZACKD_RIG_FOLEY[flat[2].visual_rig]
+    assert flat[3].sfx == "pop"
+    assert flat[4].sfx == _ZACKD_RIG_FOLEY[flat[4].visual_rig]
+    assert flat[8].sfx == _ZACKD_RIG_FOLEY[flat[8].visual_rig]
+
+
+def test_deterministic_policy_check_catches_premature_closure_and_ui_dashes() -> None:
+    from pipeline.main import _demo_blueprint
+
+    base = _demo_blueprint()
+
+    # Scene 0 premature closure via "because"
+    bad_because = base.model_copy(
+        update={
+            "scenes": [
+                base.scenes[0].model_copy(update={"narration": "You lose $3 because banks skim every swipe."}),
+                *base.scenes[1:],
+            ]
+        }
+    )
+    because_issues = _deterministic_policy_check(bad_because)
+    assert any("closes the curiosity gap early" in msg for msg in because_issues)
+
+    # Scene 0 premature closure via "which means"
+    bad_which_means = base.model_copy(
+        update={
+            "scenes": [
+                base.scenes[0].model_copy(update={"narration": "Cash costs extra which means cards win."}),
+                *base.scenes[1:],
+            ]
+        }
+    )
+    which_means_issues = _deterministic_policy_check(bad_which_means)
+    assert any("closes the curiosity gap early" in msg for msg in which_means_issues)
+
+    # UI dash leaks across blueprint metadata and nested scene payload
+    assert any("blueprint.title" in m for m in _deterministic_policy_check(base.model_copy(update={"title": "Why Fees\u2014Jump Fast"})))
+    assert any("blueprint.xray_focus" in m for m in _deterministic_policy_check(base.model_copy(update={"xray_focus": "3\u20135% swipe toll"})))
+    assert any("blueprint.thumbnail_hook" in m for m in _deterministic_policy_check(base.model_copy(update={"thumbnail_hook": "HIDDEN\u2014FEE"})))
+
+    dashed_receipt_scene = base.scenes[2].model_copy(update={"callout_metric": "2\u20133% FEE"})
+    dashed_scene_bp = base.model_copy(
+        update={"scenes": [*base.scenes[:2], dashed_receipt_scene, *base.scenes[3:]]}
+    )
+    assert any("scenes[2].callout_metric" in m for m in _deterministic_policy_check(dashed_scene_bp))
+
+
+def test_extract_json_object_repairs_trailing_commas_and_unwraps_envelopes() -> None:
+    from pipeline.script_generator import _extract_json_object
+
+    # Quoted ", ]" / ", }" inside valid JSON strings stay completely intact
+    quoted_safe = '{"note": "keep literal , ] and , } intact", "items": [1, 2]}'
+    parsed_safe = _extract_json_object(quoted_safe)
+    assert parsed_safe["note"] == "keep literal , ] and , } intact"
+    assert parsed_safe["items"] == [1, 2]
+
+    # Repairs trailing commas inside markdown-fenced JSON with <think> preamble
+    dirty = """<think>planning...</think>
+```json
+{
+  "title": "Clean Title",
+  "tags": ["fees", "cards",],
+}
+```"""
+    parsed_dirty = _extract_json_object(dirty)
+    assert parsed_dirty == {"title": "Clean Title", "tags": ["fees", "cards"]}
+
+    # Unwraps {"blueprint": {...}} and {"draft": {...}} automatically
+    wrapped_bp = '{"blueprint": {"title": "Unwrapped Short", "scenes": [],}}'
+    assert _extract_json_object(wrapped_bp) == {"title": "Unwrapped Short", "scenes": []}
+
+    wrapped_draft = '{"draft": {"title": "Unwrapped Draft"}}'
+    assert _extract_json_object(wrapped_draft) == {"title": "Unwrapped Draft"}
+
+    # Unwraps {"result": {...}} when expected_keys signals a wrapper envelope
+    wrapped_result = '{"result": {"title": "Unwrapped Result", "tags": ["a"]}}'
+    assert _extract_json_object(wrapped_result, expected_keys={"title", "tags"}) == {
+        "title": "Unwrapped Result",
+        "tags": ["a"],
+    }
+
 
 
 

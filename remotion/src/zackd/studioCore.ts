@@ -1,0 +1,950 @@
+import * as THREE from "three";
+import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
+import type { EnvironmentId } from "./types";
+
+export const UP = new THREE.Vector3(0, 1, 0);
+
+export const clamp = (x: number, a = 0, b = 1): number =>
+  Math.min(b, Math.max(a, x));
+
+export const lerp = (a: number, b: number, k: number): number =>
+  a + (b - a) * k;
+
+export const sstep = (a: number, b: number, x: number): number => {
+  const k = clamp((x - a) / Math.max(1e-6, b - a));
+  return k * k * (3 - 2 * k);
+};
+
+export const easeIO = (k: number): number => {
+  const c = clamp(k);
+  return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
+};
+
+export const easeOut = (k: number): number => 1 - Math.pow(1 - clamp(k), 3);
+
+export const easeIn = (k: number): number => Math.pow(clamp(k), 2);
+
+export function mulberry32(seed: number): () => number {
+  let a = seed | 0;
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function createCanvasTex(
+  w: number,
+  h: number,
+  draw: (ctx: CanvasRenderingContext2D, width: number, height: number) => void,
+  srgb = true,
+  repeat: readonly [number, number] = [1, 1]
+): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    draw(ctx, w, h);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  if (srgb) {
+    tex.colorSpace = THREE.SRGBColorSpace;
+  }
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeat[0], repeat[1]);
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export interface EnvironmentLightingPreset {
+  readonly id: EnvironmentId;
+  readonly skyTopHex: string;
+  readonly skyBottomHex: string;
+  readonly skyAccentHex: string;
+  readonly fogHex: number;
+  readonly fogNear: number;
+  readonly fogFar: number;
+  readonly keyHex: number;
+  readonly keyIntensity: number;
+  readonly keyPos: readonly [number, number, number];
+  readonly fillHex: number;
+  readonly fillIntensity: number;
+  readonly fillPos: readonly [number, number, number];
+  readonly rimHex: number;
+  readonly rimIntensity: number;
+  readonly rimPos: readonly [number, number, number];
+  readonly hemiSkyHex: number;
+  readonly hemiGroundHex: number;
+  readonly hemiIntensity: number;
+  readonly exposure: number;
+  readonly envIntensity: number;
+}
+
+const ENVIRONMENT_LIGHTING_PRESETS: Record<EnvironmentId, EnvironmentLightingPreset> = {
+  retail_checkout: {
+    id: "retail_checkout",
+    skyTopHex: "#1c2638",
+    skyBottomHex: "#0d1320",
+    skyAccentHex: "#31486b",
+    fogHex: 0x141c2b,
+    fogNear: 9,
+    fogFar: 22,
+    keyHex: 0xffe4c4,
+    keyIntensity: 2.35,
+    keyPos: [-5, 9, 6],
+    fillHex: 0x7ea4cc,
+    fillIntensity: 0.32,
+    fillPos: [6, 4, 5],
+    rimHex: 0x4cc9f0,
+    rimIntensity: 1.35,
+    rimPos: [4, 6, -8],
+    hemiSkyHex: 0x7ea4cc,
+    hemiGroundHex: 0x201a16,
+    hemiIntensity: 0.18,
+    exposure: 1.04,
+    envIntensity: 0.28,
+  },
+  grocery_aisle: {
+    id: "grocery_aisle",
+    skyTopHex: "#233042",
+    skyBottomHex: "#111824",
+    skyAccentHex: "#3b526e",
+    fogHex: 0x182230,
+    fogNear: 9,
+    fogFar: 24,
+    keyHex: 0xfff4e6,
+    keyIntensity: 2.2,
+    keyPos: [0, 10, 5],
+    fillHex: 0x90b4d4,
+    fillIntensity: 0.35,
+    fillPos: [6, 4, 5],
+    rimHex: 0xffe14d,
+    rimIntensity: 1.05,
+    rimPos: [5, 5, -7],
+    hemiSkyHex: 0x90b4d4,
+    hemiGroundHex: 0x252a30,
+    hemiIntensity: 0.22,
+    exposure: 1.02,
+    envIntensity: 0.3,
+  },
+  bank_vault_desk: {
+    id: "bank_vault_desk",
+    skyTopHex: "#181d26",
+    skyBottomHex: "#0a0d12",
+    skyAccentHex: "#332a1d",
+    fogHex: 0x12161f,
+    fogNear: 8,
+    fogFar: 20,
+    keyHex: 0xffd9a0,
+    keyIntensity: 2.45,
+    keyPos: [-6, 8, 5],
+    fillHex: 0x6b88ad,
+    fillIntensity: 0.26,
+    fillPos: [6, 3, 5],
+    rimHex: 0xf59e0b,
+    rimIntensity: 1.3,
+    rimPos: [4, 6, -8],
+    hemiSkyHex: 0x6b88ad,
+    hemiGroundHex: 0x181410,
+    hemiIntensity: 0.16,
+    exposure: 1.06,
+    envIntensity: 0.26,
+  },
+  datacenter_aisle: {
+    id: "datacenter_aisle",
+    skyTopHex: "#0d1829",
+    skyBottomHex: "#050a14",
+    skyAccentHex: "#143757",
+    fogHex: 0x091220,
+    fogNear: 8,
+    fogFar: 22,
+    keyHex: 0xdbeafe,
+    keyIntensity: 2.1,
+    keyPos: [-4, 9, 6],
+    fillHex: 0x38bdf8,
+    fillIntensity: 0.3,
+    fillPos: [6, 4, 5],
+    rimHex: 0x22d3ee,
+    rimIntensity: 1.6,
+    rimPos: [5, 5, -7],
+    hemiSkyHex: 0x38bdf8,
+    hemiGroundHex: 0x0b1220,
+    hemiIntensity: 0.14,
+    exposure: 1.04,
+    envIntensity: 0.28,
+  },
+  subscription_office: {
+    id: "subscription_office",
+    skyTopHex: "#1e2433",
+    skyBottomHex: "#0f131d",
+    skyAccentHex: "#362b31",
+    fogHex: 0x161b27,
+    fogNear: 8,
+    fogFar: 21,
+    keyHex: 0xffe8d1,
+    keyIntensity: 2.25,
+    keyPos: [-5, 8, 6],
+    fillHex: 0x7c98be,
+    fillIntensity: 0.32,
+    fillPos: [6, 4, 5],
+    rimHex: 0xff5e3a,
+    rimIntensity: 1.15,
+    rimPos: [4, 6, -8],
+    hemiSkyHex: 0x7c98be,
+    hemiGroundHex: 0x1a1d24,
+    hemiIntensity: 0.18,
+    exposure: 1.04,
+    envIntensity: 0.28,
+  },
+  warehouse_scale_bay: {
+    id: "warehouse_scale_bay",
+    skyTopHex: "#24211e",
+    skyBottomHex: "#100e0c",
+    skyAccentHex: "#3d3326",
+    fogHex: 0x1a1715,
+    fogNear: 8,
+    fogFar: 21,
+    keyHex: 0xffdfa8,
+    keyIntensity: 2.5,
+    keyPos: [-2, 11, 5],
+    fillHex: 0x7e8da0,
+    fillIntensity: 0.28,
+    fillPos: [6, 4, 5],
+    rimHex: 0xffe14d,
+    rimIntensity: 1.25,
+    rimPos: [5, 5, -8],
+    hemiSkyHex: 0x7e8da0,
+    hemiGroundHex: 0x1a1714,
+    hemiIntensity: 0.16,
+    exposure: 1.05,
+    envIntensity: 0.26,
+  },
+};
+
+export function createEnvironmentLightingPreset(
+  envId: EnvironmentId
+): EnvironmentLightingPreset {
+  return ENVIRONMENT_LIGHTING_PRESETS[envId] ?? ENVIRONMENT_LIGHTING_PRESETS.retail_checkout;
+}
+
+export function createMoodyBackdropTexture(
+  topHex: string,
+  bottomHex: string,
+  accentHex?: string
+): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 512;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    const gr = ctx.createLinearGradient(0, 0, canvas.width * 0.4, canvas.height);
+    gr.addColorStop(0, topHex);
+    gr.addColorStop(0.58, bottomHex);
+    gr.addColorStop(1, bottomHex);
+    ctx.fillStyle = gr;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Subtle soft key glow pool centered above the 3D hero stage
+    if (accentHex) {
+      const rad = ctx.createRadialGradient(
+        canvas.width * 0.48,
+        canvas.height * 0.42,
+        12,
+        canvas.width * 0.48,
+        canvas.height * 0.42,
+        canvas.width * 0.92
+      );
+      rad.addColorStop(0, `${accentHex}66`);
+      rad.addColorStop(0.55, `${accentHex}1f`);
+      rad.addColorStop(1, "rgba(0, 0, 0, 0)");
+      ctx.fillStyle = rad;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+
+    // Subtle vertical vignette to ground bottom platform behind UI chrome
+    const low = ctx.createLinearGradient(0, canvas.height * 0.65, 0, canvas.height);
+    low.addColorStop(0, "rgba(0,0,0,0)");
+    low.addColorStop(1, "rgba(0,0,0,0.42)");
+    ctx.fillStyle = low;
+    ctx.fillRect(0, canvas.height * 0.65, canvas.width, canvas.height * 0.35);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export function createStudioSkyTexture(
+  variant: "hero" | "aftermath"
+): THREE.CanvasTexture {
+  // Grounded moody slate backdrop (replaces flat overcast baby-blue cyclorama)
+  return variant === "aftermath"
+    ? createMoodyBackdropTexture("#202c40", "#0e1522", "#3a4f70")
+    : createMoodyBackdropTexture("#1c2638", "#0d1320", "#31486b");
+}
+
+export function createRoundedBoxGeometry(
+  w: number,
+  h: number,
+  d: number,
+  radius = 0.08,
+  bevel = 0.024
+): THREE.BufferGeometry {
+  const safeBevel = Math.min(bevel, w * 0.18, h * 0.18, d * 0.28);
+  const innerW = Math.max(0.008, w - safeBevel * 2);
+  const innerH = Math.max(0.008, h - safeBevel * 2);
+  const r = Math.max(0.002, Math.min(radius, innerW * 0.48, innerH * 0.48));
+  const hw = innerW / 2;
+  const hh = innerH / 2;
+
+  const shape = new THREE.Shape();
+  shape.moveTo(-hw + r, -hh);
+  shape.lineTo(hw - r, -hh);
+  shape.quadraticCurveTo(hw, -hh, hw, -hh + r);
+  shape.lineTo(hw, hh - r);
+  shape.quadraticCurveTo(hw, hh, hw - r, hh);
+  shape.lineTo(-hw + r, hh);
+  shape.quadraticCurveTo(-hw, hh, -hw, hh - r);
+  shape.lineTo(-hw, -hh + r);
+  shape.quadraticCurveTo(-hw, -hh, -hw + r, -hh);
+
+  const depth = Math.max(0.004, d - safeBevel * 2);
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth,
+    bevelEnabled: safeBevel > 0.001,
+    bevelThickness: safeBevel,
+    bevelSize: safeBevel,
+    bevelSegments: 4,
+    curveSegments: 10,
+  });
+  geo.center();
+
+  // Normalize front/back UVs into [0,1]x[0,1] so procedural canvas maps wrap cleanly
+  const uv = geo.attributes.uv;
+  const pos = geo.attributes.position;
+  const norm = geo.attributes.normal;
+  if (uv && pos && norm) {
+    for (let i = 0; i < pos.count; i++) {
+      const nz = Math.abs(norm.getZ(i));
+      const ny = Math.abs(norm.getY(i));
+      if (nz >= 0.5) {
+        uv.setXY(i, pos.getX(i) / Math.max(1e-4, w) + 0.5, pos.getY(i) / Math.max(1e-4, h) + 0.5);
+      } else if (ny >= 0.5) {
+        uv.setXY(i, pos.getX(i) / Math.max(1e-4, w) + 0.5, pos.getZ(i) / Math.max(1e-4, d) + 0.5);
+      } else {
+        uv.setXY(i, pos.getZ(i) / Math.max(1e-4, d) + 0.5, pos.getY(i) / Math.max(1e-4, h) + 0.5);
+      }
+    }
+    uv.needsUpdate = true;
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+export interface CutawayClipController {
+  readonly plane: THREE.Plane;
+  readonly setProgress: (t: number) => void;
+  readonly attachMaterial: (mat: THREE.Material) => void;
+}
+
+/**
+ * Hardware-free WebGL clipping-plane cutaway helper (zero stencil cost on --gl=swangle).
+ * `progress = 0` keeps shell closed at `max`; `progress = 1` slices open to `min`.
+ */
+export function createCutawayClipController(
+  axis: "x" | "y" | "z" | THREE.Vector3,
+  closedConstant: number,
+  openConstant: number,
+  rimMesh?: THREE.Object3D
+): CutawayClipController {
+  const normal =
+    typeof axis === "string"
+      ? axis === "x"
+        ? new THREE.Vector3(-1, 0, 0)
+        : axis === "y"
+          ? new THREE.Vector3(0, -1, 0)
+          : new THREE.Vector3(0, 0, -1)
+      : axis.clone().normalize();
+
+  const plane = new THREE.Plane(normal, closedConstant);
+  const attachMaterial = (mat: THREE.Material) => {
+    const existing = mat.clippingPlanes ? [...mat.clippingPlanes] : [];
+    if (!existing.includes(plane)) {
+      existing.push(plane);
+    }
+    mat.clippingPlanes = existing;
+    mat.clipShadows = true;
+    mat.side = THREE.DoubleSide;
+    mat.needsUpdate = true;
+  };
+
+  const setProgress = (t: number) => {
+    const k = easeIO(clamp(t));
+    const c = lerp(closedConstant, openConstant, k);
+    plane.constant = c;
+    if (rimMesh) {
+      rimMesh.visible = k > 0.02 && k < 0.99;
+      if (axis === "x") {
+        rimMesh.position.x = c;
+      } else if (axis === "y") {
+        rimMesh.position.y = c;
+      } else if (axis === "z") {
+        rimMesh.position.z = c;
+      } else {
+        rimMesh.position.copy(normal).multiplyScalar(-c);
+      }
+    }
+  };
+
+  setProgress(0);
+  return { plane, setProgress, attachMaterial };
+}
+
+export interface XrayShaderUniforms {
+  uXray: { value: number };
+  uTint: { value: THREE.Color };
+  uRimColor: { value: THREE.Color };
+  uOpacityFloor: { value: number };
+  uRimStrength: { value: number };
+}
+
+export function applyXrayPhysicalShader(
+  material: THREE.MeshPhysicalMaterial,
+  options?: {
+    tintHex?: number;
+    rimHex?: number;
+    opacityFloor?: number;
+    rimStrength?: number;
+    cacheKey?: string;
+    initialXray?: number;
+  }
+): {
+  uniforms: XrayShaderUniforms;
+  setXray: (xray: number) => void;
+} {
+  // Refined charcoal-slate shell fallback (replaces milky frosted teal gelatin)
+  const clampedOpacityFloor = Math.min(0.28, options?.opacityFloor ?? 0.24);
+  const uniforms: XrayShaderUniforms = {
+    uXray: { value: options?.initialXray ?? 0 },
+    uTint: { value: new THREE.Color(options?.tintHex ?? 0x182232) },
+    uRimColor: { value: new THREE.Color(options?.rimHex ?? 0x62a8d8) },
+    uOpacityFloor: { value: clampedOpacityFloor },
+    uRimStrength: { value: Math.min(0.65, options?.rimStrength ?? 0.52) },
+  };
+  const baseRoughness = material.roughness;
+  const baseClearcoat = material.clearcoat;
+  const baseEnv = material.envMapIntensity;
+  const key = options?.cacheKey ?? `xray-slate-${options?.tintHex ?? 0}-${options?.rimHex ?? 0}`;
+
+  material.transparent = true;
+  material.customProgramCacheKey = () => key;
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+uniform float uXray;
+uniform vec3 uTint;
+uniform vec3 uRimColor;
+uniform float uOpacityFloor;
+uniform float uRimStrength;`
+      )
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+diffuseColor.rgb = mix(diffuseColor.rgb, uTint, uXray * 0.85);
+diffuseColor.a *= mix(1.0, uOpacityFloor, uXray);`
+      )
+      .replace(
+        "#include <emissivemap_fragment>",
+        `#include <emissivemap_fragment>
+float xFres = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 2.65);
+float xEdge = mix(0.02, 1.0, xFres);
+totalEmissiveRadiance += uRimColor * xEdge * uXray * uRimStrength;
+diffuseColor.a = clamp(diffuseColor.a + xFres * uXray * 0.24, 0.0, 1.0);`
+      );
+  };
+
+  const setXray = (xray: number) => {
+    const k = clamp(xray);
+    uniforms.uXray.value = k;
+    material.depthWrite = k < 0.42;
+    material.roughness = lerp(baseRoughness, Math.min(0.62, Math.max(0.38, baseRoughness + 0.06)), k);
+    material.clearcoat = lerp(baseClearcoat, 0.08, k);
+    material.envMapIntensity = lerp(baseEnv, 0.22, k);
+  };
+
+  return { uniforms, setXray };
+}
+
+export function buildTaperedTube(
+  pts: readonly THREE.Vector3[],
+  r0: number,
+  r1: number,
+  radialSegments = 12,
+  tubularSegments?: number
+): { geometry: THREE.BufferGeometry; curve: THREE.CatmullRomCurve3 } {
+  const curve = new THREE.CatmullRomCurve3([...pts]);
+  const seg = tubularSegments ?? Math.max(12, pts.length * 6);
+  const geo = new THREE.TubeGeometry(curve, seg, 1, radialSegments, false);
+  const pos = geo.attributes.position;
+  const ringStride = radialSegments + 1;
+  const center = new THREE.Vector3();
+  const vertex = new THREE.Vector3();
+
+  for (let i = 0; i <= seg; i++) {
+    const u = i / seg;
+    curve.getPointAt(u, center);
+    const radius = lerp(r0, r1, u);
+    for (let j = 0; j < ringStride; j++) {
+      const idx = i * ringStride + j;
+      vertex.set(pos.getX(idx), pos.getY(idx), pos.getZ(idx));
+      vertex.sub(center).multiplyScalar(radius).add(center);
+      pos.setXYZ(idx, vertex.x, vertex.y, vertex.z);
+    }
+  }
+  geo.computeVertexNormals();
+  return { geometry: geo, curve };
+}
+
+export function createLimestoneTabletop(seed = 101): THREE.Group {
+  const group = new THREE.Group();
+  const R = 10.0;
+  const WIDTH = 30.0;
+
+  const diffuse = createCanvasTex(
+    512,
+    512,
+    (ctx, w, h) => {
+      const rng = mulberry32(seed);
+      ctx.fillStyle = "#2b3340";
+      ctx.fillRect(0, 0, w, h);
+
+      for (let i = 0; i < 320; i++) {
+        const cx = rng() * w;
+        const cy = rng() * h;
+        const rad = 16 + rng() * 64;
+        ctx.fillStyle =
+          rng() < 0.5
+            ? `rgba(26, 32, 42, ${0.09 + rng() * 0.06})`
+            : `rgba(62, 74, 92, ${0.06 + rng() * 0.05})`;
+        ctx.beginPath();
+        ctx.arc(cx, cy, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      for (let i = 0; i < 3600; i++) {
+        const dark = rng() < 0.55;
+        ctx.fillStyle = dark
+          ? `rgba(14, 18, 24, ${0.1 + rng() * 0.12})`
+          : `rgba(110, 126, 148, ${0.05 + rng() * 0.07})`;
+        const sz = 1 + rng() * 1.4;
+        ctx.fillRect(rng() * w, rng() * h, sz, sz);
+      }
+    },
+    true,
+    [4, 4]
+  );
+
+  const bump = createCanvasTex(
+    512,
+    512,
+    (ctx, w, h) => {
+      const rng = mulberry32(seed + 17);
+      ctx.fillStyle = "#808080";
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 4800; i++) {
+        const v = rng() < 0.5 ? 58 : 198;
+        ctx.fillStyle = `rgba(${v},${v},${v},${0.14 + rng() * 0.18})`;
+        const sz = 1 + rng() * 1.8;
+        ctx.fillRect(rng() * w, rng() * h, sz, sz);
+      }
+    },
+    false,
+    [4, 4]
+  );
+
+  // Curved slate stage floor fallback (hidden when grounded environment set is mounted)
+  const geo = new THREE.CylinderGeometry(R, R, WIDTH, 96, 24, true);
+  geo.rotateZ(-Math.PI / 2);
+  geo.translate(0, -R, 0);
+
+  const mat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    map: diffuse,
+    bumpMap: bump,
+    bumpScale: 0.018,
+    roughness: 0.86,
+    metalness: 0.08,
+    envMapIntensity: 0.24,
+  });
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.receiveShadow = true;
+  group.add(mesh);
+
+  return group;
+}
+
+/**
+ * Compatibility stub: legacy yellow sausage orbs stay hidden so new cutaway rigs
+ * use realistic coins, parts, and chutes instead of floating capsules.
+ */
+export class FlowOrbsSystem {
+  readonly mesh: THREE.InstancedMesh;
+  private curves: readonly THREE.CatmullRomCurve3[] = [];
+
+  constructor(count = 16, seed = 313, colorHex = 0xffc857) {
+    void seed;
+    const geo = new THREE.CapsuleGeometry(0.016, 0.04, 4, 6);
+    const mat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      transparent: true,
+      opacity: 0,
+      toneMapped: false,
+    });
+    this.mesh = new THREE.InstancedMesh(geo, mat, count);
+    this.mesh.visible = false;
+    this.mesh.frustumCulled = false;
+  }
+
+  setCurves(curves: readonly THREE.CatmullRomCurve3[]): void {
+    this.curves = curves;
+  }
+
+  setColor(hex: number | string): void {
+    (this.mesh.material as THREE.MeshBasicMaterial).color.set(hex);
+  }
+
+  update(time: number, intensity: number): void {
+    // Intentionally suppressed per american-markup-cinema rule (no floating capsule chains)
+    void this.curves;
+    void time;
+    void intensity;
+    this.mesh.visible = false;
+  }
+}
+
+/**
+ * Compatibility stub: blinding depthTest:false flare blobs stay permanently hidden
+ * so internal ASIC chips, GPU dies, scale fulcrums, and vault ratchets stay razor crisp.
+ */
+export function createPayoffGlowSprite(): {
+  group: THREE.Group;
+  update: (
+    position: THREE.Vector3,
+    intensity: number,
+    scaleBase?: number,
+    colorHex?: number | string
+  ) => void;
+} {
+  const group = new THREE.Group();
+  group.visible = false;
+
+  const update = (
+    position: THREE.Vector3,
+    intensity: number,
+    scaleBase?: number,
+    colorHex?: number | string
+  ) => {
+    void position;
+    void intensity;
+    void scaleBase;
+    void colorHex;
+    group.visible = false;
+  };
+
+  return { group, update };
+}
+
+/**
+ * Compatibility stub: giant neon bullseye torus rings stay permanently hidden
+ * so 3D frames never look like cheap HUD spam or overlap upper American Markup cards.
+ */
+export class BurstRingsSystem {
+  readonly group = new THREE.Group();
+
+  constructor(ringCount = 0, colorHex = 0xff3b30) {
+    void ringCount;
+    void colorHex;
+    this.group.visible = false;
+  }
+
+  update(
+    time: number,
+    center: THREE.Vector3,
+    intensity: number,
+    maxRadius?: number,
+    cameraQuat?: THREE.Quaternion,
+    colorHex?: number | string
+  ): void {
+    void time;
+    void center;
+    void intensity;
+    void maxRadius;
+    void cameraQuat;
+    void colorHex;
+    this.group.visible = false;
+  }
+}
+
+export interface StudioContext {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene: THREE.Scene;
+  readonly camera: THREE.PerspectiveCamera;
+  readonly skyHero: THREE.CanvasTexture;
+  readonly skyAftermath: THREE.CanvasTexture;
+  readonly keyLight: THREE.DirectionalLight;
+  readonly fillLight: THREE.DirectionalLight;
+  readonly rimLight: THREE.DirectionalLight;
+  readonly hemiLight: THREE.HemisphereLight;
+  readonly glowLight: THREE.PointLight;
+  readonly tabletop: THREE.Group;
+  readonly setEnvironment: (envId: EnvironmentId) => EnvironmentLightingPreset;
+  readonly getEnvironmentId: () => EnvironmentId;
+  readonly renderFrame: (opts: {
+    target: THREE.Vector3;
+    frame: number;
+    aperture?: number;
+    maxblur?: number;
+    bloomStrength?: number;
+    vignette?: number;
+  }) => void;
+  readonly resize: (width: number, height: number) => void;
+  readonly dispose: () => void;
+}
+
+export function applyEnvironmentContext(
+  ctx: Pick<
+    StudioContext,
+    | "renderer"
+    | "scene"
+    | "keyLight"
+    | "fillLight"
+    | "rimLight"
+    | "hemiLight"
+  >,
+  envId: EnvironmentId,
+  backdropTexCache?: Map<EnvironmentId, THREE.CanvasTexture>
+): EnvironmentLightingPreset {
+  const preset = createEnvironmentLightingPreset(envId);
+
+  let bgTex = backdropTexCache?.get(envId);
+  if (!bgTex) {
+    bgTex = createMoodyBackdropTexture(
+      preset.skyTopHex,
+      preset.skyBottomHex,
+      preset.skyAccentHex
+    );
+    backdropTexCache?.set(envId, bgTex);
+  }
+  ctx.scene.background = bgTex;
+
+  if (ctx.scene.fog instanceof THREE.Fog) {
+    ctx.scene.fog.color.setHex(preset.fogHex);
+    ctx.scene.fog.near = preset.fogNear;
+    ctx.scene.fog.far = preset.fogFar;
+  } else {
+    ctx.scene.fog = new THREE.Fog(preset.fogHex, preset.fogNear, preset.fogFar);
+  }
+
+  ctx.keyLight.color.setHex(preset.keyHex);
+  ctx.keyLight.intensity = preset.keyIntensity;
+  ctx.keyLight.position.set(preset.keyPos[0], preset.keyPos[1], preset.keyPos[2]);
+
+  ctx.fillLight.color.setHex(preset.fillHex);
+  ctx.fillLight.intensity = preset.fillIntensity;
+  ctx.fillLight.position.set(preset.fillPos[0], preset.fillPos[1], preset.fillPos[2]);
+
+  ctx.rimLight.color.setHex(preset.rimHex);
+  ctx.rimLight.intensity = preset.rimIntensity;
+  ctx.rimLight.position.set(preset.rimPos[0], preset.rimPos[1], preset.rimPos[2]);
+
+  ctx.hemiLight.color.setHex(preset.hemiSkyHex);
+  ctx.hemiLight.groundColor.setHex(preset.hemiGroundHex);
+  ctx.hemiLight.intensity = preset.hemiIntensity;
+
+  ctx.renderer.toneMappingExposure = preset.exposure;
+  ctx.scene.environmentIntensity = preset.envIntensity;
+
+  return preset;
+}
+
+function disposeObjectTree(root: THREE.Object3D): void {
+  const seenGeos = new Set<THREE.BufferGeometry>();
+  const seenMats = new Set<THREE.Material>();
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (mesh.geometry && !seenGeos.has(mesh.geometry)) {
+      seenGeos.add(mesh.geometry);
+      mesh.geometry.dispose();
+    }
+    const mats = Array.isArray(mesh.material)
+      ? mesh.material
+      : mesh.material
+        ? [mesh.material]
+        : [];
+    for (const mat of mats) {
+      if (seenMats.has(mat)) {
+        continue;
+      }
+      seenMats.add(mat);
+      const std = mat as THREE.MeshPhysicalMaterial;
+      std.map?.dispose();
+      std.bumpMap?.dispose();
+      std.roughnessMap?.dispose();
+      std.metalnessMap?.dispose();
+      std.emissiveMap?.dispose();
+      mat.dispose();
+    }
+  });
+}
+
+export function createStudioContext(
+  canvas: HTMLCanvasElement,
+  width: number,
+  height: number,
+  seed = 101
+): StudioContext {
+  let curW = Math.max(1, Math.round(width));
+  let curH = Math.max(1, Math.round(height));
+  let activeEnvId: EnvironmentId = "retail_checkout";
+  const backdropCache = new Map<EnvironmentId, THREE.CanvasTexture>();
+
+  const renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: true,
+    preserveDrawingBuffer: true,
+    powerPreference: "high-performance",
+  });
+  renderer.setPixelRatio(1);
+  renderer.setSize(curW, curH, false);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.04;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.localClippingEnabled = true;
+
+  const scene = new THREE.Scene();
+  const skyHero = createStudioSkyTexture("hero");
+  const skyAftermath = createStudioSkyTexture("aftermath");
+  scene.background = skyHero;
+  scene.fog = new THREE.Fog(0x141c2b, 9, 22);
+
+  // RoomEnvironment PMREM cached ONCE per mount
+  let envRT: THREE.WebGLRenderTarget | null = null;
+  try {
+    const envScene = new RoomEnvironment();
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    envRT = pmrem.fromScene(envScene, 0.04);
+    scene.environment = envRT.texture;
+    scene.environmentIntensity = 0.28;
+    envScene.dispose();
+    pmrem.dispose();
+  } catch {
+    scene.environment = null;
+  }
+
+  const camera = new THREE.PerspectiveCamera(34, curW / Math.max(1, curH), 0.05, 160);
+
+  // High-contrast 3-point + colored rim kicker lights (defaults synced via setEnvironment)
+  const keyLight = new THREE.DirectionalLight(0xffe4c4, 2.35);
+  keyLight.position.set(-5, 9, 6);
+  keyLight.castShadow = true;
+  keyLight.shadow.mapSize.set(1024, 1024);
+  keyLight.shadow.bias = -0.00035;
+  keyLight.shadow.normalBias = 0.02;
+  keyLight.shadow.radius = 2.0;
+  Object.assign(keyLight.shadow.camera, {
+    left: -4.2,
+    right: 4.2,
+    top: 4.5,
+    bottom: -3.5,
+    near: 1,
+    far: 24,
+  });
+  scene.add(keyLight);
+  scene.add(keyLight.target);
+
+  const fillLight = new THREE.DirectionalLight(0x7ea4cc, 0.32);
+  fillLight.position.set(6, 4, 5);
+  scene.add(fillLight);
+
+  const rimLight = new THREE.DirectionalLight(0x4cc9f0, 1.35);
+  rimLight.position.set(4, 6, -8);
+  scene.add(rimLight);
+
+  const hemiLight = new THREE.HemisphereLight(0x7ea4cc, 0x201a16, 0.18);
+  scene.add(hemiLight);
+
+  // Subtle short-range practical accent light (kept restrained to avoid blowing out cutaways)
+  const glowLight = new THREE.PointLight(0xffc98a, 0, 1.9, 2);
+  scene.add(glowLight);
+
+  // Slate fallback floor (Stage hides this whenever a grounded environment rig is active)
+  const tabletop = createLimestoneTabletop(seed);
+  scene.add(tabletop);
+
+  const setEnvironment: StudioContext["setEnvironment"] = (envId) => {
+    activeEnvId = envId;
+    return applyEnvironmentContext(
+      { renderer, scene, keyLight, fillLight, rimLight, hemiLight },
+      envId,
+      backdropCache
+    );
+  };
+
+  setEnvironment("retail_checkout");
+
+  const renderFrame: StudioContext["renderFrame"] = () => {
+    renderer.render(scene, camera);
+  };
+
+  const resize: StudioContext["resize"] = (nextW, nextH) => {
+    const safeW = Math.max(1, Math.round(nextW));
+    const safeH = Math.max(1, Math.round(nextH));
+    if (safeW === curW && safeH === curH) {
+      return;
+    }
+    curW = safeW;
+    curH = safeH;
+    renderer.setSize(safeW, safeH, false);
+    camera.aspect = safeW / safeH;
+    camera.updateProjectionMatrix();
+  };
+
+  const dispose = () => {
+    disposeObjectTree(scene);
+    skyHero.dispose();
+    skyAftermath.dispose();
+    for (const tex of backdropCache.values()) {
+      tex.dispose();
+    }
+    backdropCache.clear();
+    envRT?.dispose();
+    renderer.dispose();
+  };
+
+  return {
+    renderer,
+    scene,
+    camera,
+    skyHero,
+    skyAftermath,
+    keyLight,
+    fillLight,
+    rimLight,
+    hemiLight,
+    glowLight,
+    tabletop,
+    setEnvironment,
+    getEnvironmentId: () => activeEnvId,
+    renderFrame,
+    resize,
+    dispose,
+  };
+}

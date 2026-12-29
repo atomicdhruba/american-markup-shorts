@@ -23,6 +23,10 @@ export const ProgressBar: React.FC<Props> = ({
     extrapolateRight: "clamp",
   });
 
+  const progress = pct / 100;
+  const showFill = !hideSeriesBadge && progress > 0.001;
+  const showDot = showFill && pct > 1;
+
   const barCol1 = theme ? theme.accentPrimary : accentColor;
   const barCol2 = theme ? theme.accentHot : "#FFE14D";
 
@@ -33,7 +37,8 @@ export const ProgressBar: React.FC<Props> = ({
         top: hideSeriesBadge ? 0 : 146,
         left: hideSeriesBadge ? 0 : 64,
         right: hideSeriesBadge ? 0 : 168,
-        display: "flex",
+        display: hideSeriesBadge ? "none" : "flex",
+        opacity: hideSeriesBadge ? 0 : 1,
         flexDirection: "column",
         gap: 14,
       }}
@@ -86,6 +91,7 @@ export const ProgressBar: React.FC<Props> = ({
           width: "100%",
           height: 6,
           borderRadius: 999,
+          opacity: hideSeriesBadge ? 0 : 1,
           backgroundColor: theme?.isLight
             ? "rgba(11, 18, 32, 0.16)"
             : "rgba(148, 163, 184, 0.22)",
@@ -93,13 +99,15 @@ export const ProgressBar: React.FC<Props> = ({
       >
         <div
           style={{
+            display: showFill ? "block" : "none",
+            opacity: showFill ? 1 : 0,
             width: `${pct}%`,
             height: "100%",
             background: `linear-gradient(90deg, ${barCol1} 0%, ${barCol2} 100%)`,
             borderRadius: 999,
           }}
         />
-        {pct > 1 ? (
+        {showDot ? (
           <div
             style={{
               position: "absolute",

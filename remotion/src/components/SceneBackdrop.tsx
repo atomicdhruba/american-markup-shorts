@@ -1,6 +1,7 @@
 import React from "react";
 import {
   AbsoluteFill,
+  Easing,
   Img,
   interpolate,
   OffthreadVideo,
@@ -22,6 +23,7 @@ type Props = {
   readonly sceneType?: string;
   readonly durationInFrames: number;
   readonly theme?: VisualTheme;
+  readonly cameraBeat?: string | null;
 };
 
 const OPEN_DENSITY_SCENES = new Set(["hook_split", "stat_counter", "quote_highlight", "loop_closer"]);
@@ -33,6 +35,7 @@ const BackdropLayer: React.FC<{
   readonly segmentDuration: number;
   readonly isSecondCut?: boolean;
   readonly isLight?: boolean;
+  readonly xrayProgress?: number;
 }> = ({
   mediaFile,
   mediaType,
@@ -40,9 +43,10 @@ const BackdropLayer: React.FC<{
   segmentDuration,
   isSecondCut = false,
   isLight = false,
+  xrayProgress = 0,
 }) => {
   const frame = useCurrentFrame();
-  const baseStart = isSecondCut ? 1.07 : 1.02;
+  const baseStart = isSecondCut ? 1.07 : sceneIndex === 0 ? 1.0 : 1.03;
   const cutPunch = isSecondCut
     ? interpolate(frame, [0, 4], [1.07, 1.03], {
         extrapolateLeft: "clamp",
@@ -61,13 +65,15 @@ const BackdropLayer: React.FC<{
   const resolvedSrc = staticFile(mediaFile);
 
   const filterCss =
-    sceneIndex === 0
-      ? isLight
-        ? "brightness(1.04) contrast(1.08) saturate(1.02)"
-        : "brightness(1.02) contrast(1.14) saturate(1.08)"
-      : isLight
-        ? "brightness(1.01) contrast(1.06) saturate(1.00)"
-        : "brightness(0.95) contrast(1.12) saturate(1.04)";
+    xrayProgress > 0
+      ? `saturate(${interpolate(xrayProgress, [0, 1], [1, 0.2]).toFixed(3)}) contrast(${interpolate(xrayProgress, [0, 1], [1.12, 1.38]).toFixed(3)}) brightness(${interpolate(xrayProgress, [0, 1], [1, 0.72]).toFixed(3)})`
+      : sceneIndex === 0
+        ? isLight
+          ? "brightness(1.04) contrast(1.08) saturate(1.02)"
+          : "brightness(1.02) contrast(1.14) saturate(1.08)"
+        : isLight
+          ? "brightness(1.01) contrast(1.06) saturate(1.00)"
+          : "brightness(0.95) contrast(1.12) saturate(1.04)";
 
   return (
     <AbsoluteFill
@@ -102,11 +108,22 @@ export const SceneBackdrop: React.FC<Props> = ({
   sceneType,
   durationInFrames,
   theme,
+  cameraBeat,
 }) => {
+  const frame = useCurrentFrame();
   const hasPrimary = Boolean(mediaFile) && mediaType !== "none";
   if (!hasPrimary || !mediaFile) {
     return null;
   }
+
+  const isXray = cameraBeat === "xray";
+  const xrayProgress = isXray
+    ? interpolate(frame, [0, 8], [0, 1], {
+        extrapolateLeft: "clamp",
+        extrapolateRight: "clamp",
+        easing: Easing.bezier(0.22, 1, 0.36, 1),
+      })
+    : 0;
 
   const hasAlt =
     Boolean(mediaFileAlt) && mediaTypeAlt !== "none" && durationInFrames >= 72;
@@ -123,6 +140,7 @@ export const SceneBackdrop: React.FC<Props> = ({
               sceneIndex={sceneIndex}
               segmentDuration={splitFrame}
               isLight={theme?.isLight}
+              xrayProgress={xrayProgress}
             />
           </Sequence>
           <Sequence from={splitFrame} durationInFrames={durationInFrames - splitFrame}>
@@ -133,6 +151,7 @@ export const SceneBackdrop: React.FC<Props> = ({
               segmentDuration={durationInFrames - splitFrame}
               isSecondCut
               isLight={theme?.isLight}
+              xrayProgress={xrayProgress}
             />
           </Sequence>
         </>
@@ -143,8 +162,21 @@ export const SceneBackdrop: React.FC<Props> = ({
           sceneIndex={sceneIndex}
           segmentDuration={durationInFrames}
           isLight={theme?.isLight}
+          xrayProgress={xrayProgress}
         />
       )}
+
+      {/* Cool cyan-slate forensic X-ray dissolve vignette when cameraBeat === "xray" */}
+      {isXray && xrayProgress > 0.01 ? (
+        <AbsoluteFill
+          style={{
+            opacity: xrayProgress,
+            background:
+              "radial-gradient(ellipse at 50% 42%, rgba(14, 165, 233, 0.26) 0%, rgba(6, 24, 44, 0.62) 100%)",
+            pointerEvents: "none",
+          }}
+        />
+      ) : null}
 
       {/* Subtle atmospheric edge bloom (no color recolor wash so natural B-roll tones stay true) */}
       <AbsoluteFill

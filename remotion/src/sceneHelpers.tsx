@@ -94,33 +94,51 @@ export function getBeatSfxFrames(
   const d = scene.data;
   if (scene.scene_type === "hook_split") {
     const variant = String(d.hook_variant ?? "spotlight_stat");
-    const slamFile = variant === "price_shock" ? "sfx/cash.wav" : "sfx/stamp.wav";
+    const slamFile =
+      scene.visualRig === "card_terminal"
+        ? "sfx/card_tap.wav"
+        : variant === "price_shock"
+          ? "sfx/coin_clink.wav"
+          : "sfx/stamp.wav";
     if (scene.durationInFrames > 18) {
-      events.push({ frame: 12, file: slamFile, vol: 0.3 });
+      events.push({ frame: 10, file: slamFile, vol: 0.3 });
     }
     const riserFrame = Math.max(16, scene.durationInFrames - 7);
     if (scene.durationInFrames > riserFrame + 1) {
-      events.push({ frame: riserFrame, file: "sfx/riser_snap.wav", vol: 0.26 });
+      events.push({ frame: riserFrame, file: "sfx/riser_snap.wav", vol: 0.24 });
     }
   } else if (scene.scene_type === "receipt_breakdown") {
     const items = Array.isArray(d.items) ? d.items : [];
+    const leadFoley =
+      scene.visualRig === "receipt_printer" ? "sfx/printer_zip.wav" : "sfx/tick.wav";
+    if (scene.durationInFrames > 12) {
+      events.push({ frame: 5, file: leadFoley, vol: 0.24 });
+    }
     items.forEach((_, idx) => {
-      events.push({ frame: 4 + idx * 6, file: "sfx/tick.wav", vol: 0.16 });
+      if (idx > 0) {
+        events.push({ frame: 6 + idx * 6, file: "sfx/tick.wav", vol: 0.16 });
+      }
     });
     const stampFrame = Math.max(14, Math.min(26, Math.floor(scene.durationInFrames * 0.48)));
     if (scene.durationInFrames > stampFrame + 3) {
-      events.push({ frame: stampFrame, file: "sfx/stamp.wav", vol: 0.34 });
+      events.push({ frame: stampFrame, file: "sfx/stamp.wav", vol: 0.32 });
     }
   } else if (scene.scene_type === "bar_chart") {
     const bars = Array.isArray(d.bars) ? d.bars : [];
     bars.forEach((_, idx) => {
       if (idx > 0) events.push({ frame: idx * 4, file: "sfx/tick.wav", vol: 0.16 });
     });
+    if (scene.visualRig === "money_flow_scale" && scene.durationInFrames > 28) {
+      events.push({ frame: 20, file: "sfx/coin_clink.wav", vol: 0.24 });
+    }
   } else if (scene.scene_type === "flow_diagram") {
     const steps = Array.isArray(d.steps) ? d.steps : [];
     steps.forEach((_, idx) => {
       if (idx > 0) events.push({ frame: idx * 8, file: "sfx/tick.wav", vol: 0.16 });
     });
+    if (scene.visualRig === "subscription_vault" && scene.durationInFrames > 22) {
+      events.push({ frame: 14, file: "sfx/vault_latch.wav", vol: 0.26 });
+    }
   } else if (scene.scene_type === "timeline_stack") {
     const evs = Array.isArray(d.events) ? d.events : [];
     evs.forEach((_, idx) => {
@@ -128,11 +146,19 @@ export function getBeatSfxFrames(
     });
   } else if (scene.scene_type === "dollar_split") {
     if (scene.durationInFrames > 42) {
-      events.push({ frame: 38, file: "sfx/cash.wav", vol: 0.28 });
+      events.push({
+        frame: 30,
+        file: scene.visualRig === "money_flow_scale" ? "sfx/coin_clink.wav" : "sfx/cash.wav",
+        vol: 0.28,
+      });
     }
   } else if (scene.scene_type === "stat_counter") {
     if (scene.durationInFrames > 30) {
-      events.push({ frame: 26, file: "sfx/pop.wav", vol: 0.22 });
+      events.push({
+        frame: 22,
+        file: scene.visualRig === "subscription_vault" ? "sfx/vault_latch.wav" : "sfx/pop.wav",
+        vol: 0.24,
+      });
     }
   } else if (scene.scene_type === "line_chart") {
     if (scene.durationInFrames > 26) {
@@ -140,7 +166,15 @@ export function getBeatSfxFrames(
     }
   } else if (scene.scene_type === "document_zoom") {
     if (scene.durationInFrames > 24 && d.stamp_text) {
-      events.push({ frame: 20, file: "sfx/stamp.wav", vol: 0.28 });
+      events.push({
+        frame: 18,
+        file: scene.visualRig === "receipt_printer" ? "sfx/printer_zip.wav" : "sfx/stamp.wav",
+        vol: 0.28,
+      });
+    }
+  } else if (scene.scene_type === "dot_grid") {
+    if (scene.visualRig === "subscription_vault" && scene.durationInFrames > 20) {
+      events.push({ frame: 12, file: "sfx/vault_latch.wav", vol: 0.24 });
     }
   }
   return events.filter((e) => e.frame > 0 && e.frame < scene.durationInFrames - 1);
