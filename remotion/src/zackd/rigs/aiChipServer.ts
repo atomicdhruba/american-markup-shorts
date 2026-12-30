@@ -1,4 +1,12 @@
 import * as THREE from "three";
+import type { MacroRigHandle, MacroRigUpdateState } from "../macroRigs";
+import {
+  buildPropCacheKey,
+  cleanPropText,
+  drawDynamicTickerCanvas,
+  getCachedPropTexture,
+  type DynamicPropSpec,
+} from "../propCanvas";
 import {
   clamp,
   createCanvasTex,
@@ -8,27 +16,10 @@ import {
   mulberry32,
   sstep,
 } from "../studioCore";
-import type { CameraBeat, CutawayStyle, ShotType, VisualRigId } from "../types";
 
-export interface MacroRigUpdateState {
-  readonly time: number;
-  readonly localProgress: number;
-  readonly beat: CameraBeat;
-  readonly xray: number;
-  readonly payoff: number;
-  readonly accentColor: string;
-  readonly calloutMetric?: string;
-  readonly cutawayStyle?: CutawayStyle;
-  readonly shotType?: ShotType;
-  readonly cameraQuat?: THREE.Quaternion;
-}
-
-export interface MacroRigHandle {
-  readonly id: VisualRigId;
-  readonly root: THREE.Group;
-  readonly focusAnchor: THREE.Object3D;
-  readonly heroHeight: number;
-  readonly update: (state: MacroRigUpdateState) => void;
+function safeAccent(raw: string | undefined, fallback = "#FFE14D"): string {
+  const s = cleanPropText(raw, 12);
+  return /^#[0-9A-Fa-f]{6}$/.test(s) ? s : fallback;
 }
 
 function makeBrushedMetalMaps(
@@ -66,9 +57,20 @@ function makeBrushedMetalMaps(
   return { map, bumpMap };
 }
 
-function makeShroudLabelTex(seed: number): THREE.CanvasTexture {
-  return createCanvasTex(512, 512, (ctx, w, h) => {
-    const rng = mulberry32(seed + 9);
+function getCachedShroudLabelTex(spec: DynamicPropSpec): THREE.CanvasTexture {
+  const key = buildPropCacheKey("server_shroud", spec);
+  const title = cleanPropText(spec.propTitle || "COMPUTE CORE", 18).toUpperCase();
+  const sublabel = cleanPropText(
+    spec.propSublabel || spec.propMetric || "HIGH DENSITY",
+    22
+  ).toUpperCase();
+  const accent = safeAccent(spec.accentColor, "#D9924C");
+  const hasTickerData = Boolean(
+    (spec.propItems && spec.propItems.length >= 2) || spec.propMetric
+  );
+
+  return getCachedPropTexture(key, 512, 512, (ctx, w, h) => {
+    const rng = mulberry32((spec.seed ?? 101) + 9);
     ctx.fillStyle = "#1b2230";
     ctx.fillRect(0, 0, w, h);
     for (let i = 0; i < 420; i++) {
@@ -76,24 +78,40 @@ function makeShroudLabelTex(seed: number): THREE.CanvasTexture {
         rng() < 0.5 ? "rgba(255,255,255,0.025)" : "rgba(0,0,0,0.05)";
       ctx.fillRect(0, rng() * h, w, 1.2);
     }
-    // Subtle dark recessed vent ribs painted along top center
-    ctx.fillStyle = "#0e131c";
-    ctx.fillRect(62, 66, w - 124, 210);
-    for (let x = 76; x < w - 76; x += 18) {
-      ctx.fillStyle = "#2b3547";
-      ctx.fillRect(x, 76, 6, 190);
+
+    if (hasTickerData) {
+      // Render dynamic live tape inside recessed window when topic metrics are supplied
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(62, 66, w - 124, 210);
+      ctx.clip();
+      ctx.translate(62, 66);
+      drawDynamicTickerCanvas(ctx, w - 124, 210, spec);
+      ctx.restore();
+      ctx.strokeStyle = "#2b3547";
+      ctx.lineWidth = 4;
+      ctx.strokeRect(62, 66, w - 124, 210);
+    } else {
+      ctx.fillStyle = "#0e131c";
+      ctx.fillRect(62, 66, w - 124, 210);
+      for (let x = 76; x < w - 76; x += 18) {
+        ctx.fillStyle = "#2b3547";
+        ctx.fillRect(x, 76, 6, 190);
+      }
     }
-    // Clean industrial edge accent stripe
-    ctx.fillStyle = "#d9924c";
-    ctx.fillRect(42, h - 78, w - 84, 6);
+
+    // Crisp visible front strip (stays 100% clear of top fin deck!)
+    ctx.fillStyle = accent;
+    ctx.fillRect(42, h - 46, w - 84, 6);
     ctx.fillStyle = "#e2e8f0";
-    ctx.font = "700 40px 'Space Grotesk', system-ui, sans-serif";
+    ctx.font = `700 ${title.length > 14 ? 30 : 36}px 'Space Grotesk', system-ui, sans-serif`;
     ctx.textAlign = "left";
-    ctx.fillText("AI-X800", 46, h - 98);
+    ctx.fillText(title, 46, h - 64, 232);
     ctx.fillStyle = "#94a3b8";
-    ctx.font = "600 22px 'Space Grotesk', system-ui, sans-serif";
+    ctx.font = `600 ${sublabel.length > 16 ? 18 : 22}px 'Space Grotesk', system-ui, sans-serif`;
     ctx.textAlign = "right";
-    ctx.fillText("8x HBM3e BLADE", w - 46, h - 102);
+    ctx.fillText(sublabel, w - 46, h - 66, 172);
+    ctx.textAlign = "left";
   });
 }
 
@@ -239,10 +257,25 @@ export function buildAiChipServerRig(seed = 101): MacroRigHandle {
   const darkAlumMaps = makeBrushedMetalMaps("#262f3d", seed + 10);
   const brightAlumMaps = makeBrushedMetalMaps("#4e596a", seed + 21);
   const copperMaps = makeBrushedMetalMaps("#c67545", seed + 32, 340);
-  const shroudTex = makeShroudLabelTex(seed + 41);
+  const defaultSpec: DynamicPropSpec = {
+    propTitle: "COMPUTE CORE",
+    propSublabel: "HIGH DENSITY",
+    accentColor: "#FFE14D",
+    seed: seed + 41,
+  };
+  let currentSlotKey = "";
+  const shroudTex = getCachedShroudLabelTex(defaultSpec);
   const pcbTex = makeServerPcbTex(seed + 52);
   const dieTex = makeSiliconDieTex();
   const hbmTex = makeHbmStackTex();
+  const closedLedColor = new THREE.Color(0x38bdf8);
+
+  let lastPropTitle: string | undefined;
+  let lastPropMetric: string | undefined;
+  let lastCalloutMetric: string | undefined;
+  let lastPropSublabel: string | undefined;
+  let lastAccentColor: string | undefined;
+  let lastPropItems: MacroRigUpdateState["propItems"];
 
   // Clipping plane in rig-local space transformed to world space each frame
   const localClipPlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0.72);
@@ -619,7 +652,7 @@ export function buildAiChipServerRig(seed = 101): MacroRigHandle {
   finArray.castShadow = true;
   internals.add(finArray);
 
-  // Directional trace LEDs pulsing crisply along copper busbars (InstancedMesh — NO blobs!)
+  // Directional trace LEDs pulsing crisply along copper busbars (InstancedMesh, no blobs!)
   const ledCount = 24;
   const ledGeo = new THREE.BoxGeometry(0.022, 0.012, 0.036);
   const ledMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
@@ -720,21 +753,61 @@ export function buildAiChipServerRig(seed = 101): MacroRigHandle {
   focusAnchor.position.set(0, 0.29, 0.02);
   root.add(focusAnchor);
 
-  const update = ({
-    time,
-    beat,
-    xray,
-    payoff,
-    accentColor,
-    cutawayStyle = "cross_section",
-  }: MacroRigUpdateState) => {
+  const setProps = (state: MacroRigUpdateState) => {
+    lastPropTitle = state.propTitle;
+    lastPropMetric = state.propMetric;
+    lastCalloutMetric = state.calloutMetric;
+    lastPropSublabel = state.propSublabel;
+    lastAccentColor = state.accentColor;
+    lastPropItems = state.propItems;
+
+    const accent = safeAccent(state.accentColor, "#FFE14D");
+    const nextSpec: DynamicPropSpec = {
+      propTitle: cleanPropText(state.propTitle || "COMPUTE CORE", 18),
+      propSublabel: state.propSublabel ? cleanPropText(state.propSublabel, 22) : undefined,
+      propMetric: state.propMetric ?? state.calloutMetric,
+      propItems: state.propItems,
+      accentColor: accent,
+      seed: seed + 41,
+    };
+    const slotKey = buildPropCacheKey("server_slot", nextSpec);
+    if (slotKey === currentSlotKey) {
+      return;
+    }
+    currentSlotKey = slotKey;
+
+    shroudMat.map = getCachedShroudLabelTex(nextSpec);
+    ledBaseColor.set(accent);
+    dieMat.emissive.copy(ledBaseColor).multiplyScalar(0.32);
+    sliceRimMat.emissive.copy(ledBaseColor).multiplyScalar(0.28);
+  };
+
+  const update = (state: MacroRigUpdateState) => {
+    const {
+      time,
+      beat,
+      xray,
+      payoff,
+      cutawayStyle = "cross_section",
+    } = state;
+
+    if (
+      state.propTitle !== lastPropTitle ||
+      state.propMetric !== lastPropMetric ||
+      state.calloutMetric !== lastCalloutMetric ||
+      state.propSublabel !== lastPropSublabel ||
+      state.accentColor !== lastAccentColor ||
+      state.propItems !== lastPropItems
+    ) {
+      setProps(state);
+    }
+
     const xk = clamp(xray);
     const openAmt =
       beat === "establishing" ? 0 : easeIO(clamp(xk * 1.12));
 
-    // Accent tint for directional trace pulses
-    ledBaseColor.set(accentColor || "#FFE14D");
-    statusLedMat.color.copy(openAmt > 0.25 ? ledBaseColor : new THREE.Color(0x38bdf8));
+    // Accent tint for directional trace pulses (zero per-frame allocations)
+    statusLedMat.color.copy(openAmt > 0.25 ? ledBaseColor : closedLedColor);
     statusLedMat.emissive.copy(statusLedMat.color);
     statusLedMat.emissiveIntensity = 0.65 + 0.35 * Math.sin(time * 5.0);
 
@@ -822,6 +895,7 @@ export function buildAiChipServerRig(seed = 101): MacroRigHandle {
     root,
     focusAnchor,
     heroHeight: 0.42,
+    setProps,
     update,
   };
 }

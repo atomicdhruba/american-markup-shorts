@@ -407,11 +407,15 @@ const HookSplitDeck: React.FC<{
 const ReceiptDeck: React.FC<{
   readonly data: Record<string, unknown>;
   readonly durationInFrames: number;
-}> = ({ data, durationInFrames }) => {
+  readonly scene: RenderedScene;
+}> = ({ data, durationInFrames, scene }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
   const title = cleanText(data.receipt_title || "CUSTOMER RECEIPT").toUpperCase();
+  const receiptMeta = cleanText(
+    data.receipt_code || scene.propSublabel || scene.calloutMetric || "ITEMIZED AUDIT"
+  ).toUpperCase();
   const rawItems = Array.isArray(data.items) ? (data.items as ReceiptItem[]) : [];
   // Keep up to 3 items, always guaranteeing highlighted fee line stays visible
   const highlighted = rawItems.filter((it) => it.highlight);
@@ -479,7 +483,7 @@ const ReceiptDeck: React.FC<{
                 whiteSpace: "nowrap",
               }}
             >
-              TERM #04 · AUTH
+              {receiptMeta}
             </span>
             <span
               style={{
@@ -2287,7 +2291,13 @@ export const AmericanMarkupHud: React.FC<Props> = ({
 
     switch (scene.scene_type) {
       case "receipt_breakdown":
-        return <ReceiptDeck data={scene.data} durationInFrames={scene.durationInFrames} />;
+        return (
+          <ReceiptDeck
+            data={scene.data}
+            durationInFrames={scene.durationInFrames}
+            scene={scene}
+          />
+        );
       case "dollar_split":
         return <DollarSplitDeck data={scene.data} accent={hudAccent} hudTheme={hudTheme} />;
       case "bar_chart":

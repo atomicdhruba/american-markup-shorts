@@ -1,4 +1,12 @@
 import * as THREE from "three";
+import type { MacroRigHandle, MacroRigUpdateState } from "../macroRigs";
+import {
+  buildPropCacheKey,
+  cleanPropText,
+  deriveRatioFromItems,
+  getCachedPropTexture,
+  type DynamicPropSpec,
+} from "../propCanvas";
 import {
   clamp,
   createCanvasTex,
@@ -7,27 +15,21 @@ import {
   lerp,
   mulberry32,
 } from "../studioCore";
-import type { CameraBeat, CutawayStyle, ShotType, VisualRigId } from "../types";
 
-export interface MacroRigUpdateState {
-  readonly time: number;
-  readonly localProgress: number;
-  readonly beat: CameraBeat;
-  readonly xray: number;
-  readonly payoff: number;
-  readonly accentColor: string;
-  readonly calloutMetric?: string;
-  readonly cutawayStyle?: CutawayStyle;
-  readonly shotType?: ShotType;
-  readonly cameraQuat?: THREE.Quaternion;
+function safeAccent(raw: string | undefined, fallback = "#FFE14D"): string {
+  const s = cleanPropText(raw, 12);
+  return /^#[0-9A-Fa-f]{6}$/.test(s) ? s : fallback;
 }
 
-export interface MacroRigHandle {
-  readonly id: VisualRigId;
-  readonly root: THREE.Group;
-  readonly focusAnchor: THREE.Object3D;
-  readonly heroHeight: number;
-  readonly update: (state: MacroRigUpdateState) => void;
+function resolveCoinGlyph(spec: DynamicPropSpec): string {
+  const blob = `${spec.propMetric ?? ""} ${(spec.propItems ?? []).map((it) => it.value).join(" ")}`;
+  if (blob.includes("€")) return "€";
+  if (blob.includes("£")) return "£";
+  if (blob.includes("¥")) return "¥";
+  if (blob.includes("¢")) return "¢";
+  if (blob.includes("$")) return "$";
+  if (blob.includes("%")) return "%";
+  return "$";
 }
 
 function makeSlateMaps(seed: number): {
@@ -111,8 +113,11 @@ function makeBrushedBrassMaps(seed: number): {
   return { map, bumpMap };
 }
 
-function makeGaugeArcTex(): THREE.CanvasTexture {
-  return createCanvasTex(512, 256, (ctx, w, h) => {
+function getCachedGaugeArcTex(leftPct: number, accent: string): THREE.CanvasTexture {
+  const lInt = Math.round(clamp(leftPct, 0.12, 0.88) * 100);
+  const rInt = 100 - lInt;
+  const key = `scale_gauge|${lInt}|${rInt}|${accent}`;
+  return getCachedPropTexture(key, 512, 256, (ctx, w, h) => {
     ctx.fillStyle = "#161b23";
     ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = "#d9a646";
@@ -122,27 +127,35 @@ function makeGaugeArcTex(): THREE.CanvasTexture {
     const cx = w / 2;
     const cy = 22;
     const r = 185;
+    const bias = (rInt - lInt) / 100; // >0 right heavier, <0 left heavier
     for (let i = -8; i <= 8; i++) {
       const a = Math.PI / 2 + i * 0.085;
       const major = i % 2 === 0;
       const r0 = major ? r - 30 : r - 18;
-      // Right skewed side tinted subtle amber/gold highlighting bank bias
-      ctx.strokeStyle = i >= 3 ? "#ffe14d" : i === 0 ? "#ffffff" : "#9aa8bc";
+      const isBiasSide =
+        Math.abs(bias) >= 0.05 &&
+        ((bias > 0 && i >= 2) || (bias < 0 && i <= -2));
+      ctx.strokeStyle = isBiasSide ? accent : i === 0 ? "#ffffff" : "#9aa8bc";
       ctx.lineWidth = major ? 5 : 2.5;
       ctx.beginPath();
       ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
       ctx.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r);
       ctx.stroke();
     }
+
+    ctx.font = "900 32px monospace";
+    ctx.textAlign = "left";
+    ctx.fillStyle = lInt > rInt ? accent : "#cbd5e1";
+    ctx.fillText(`${lInt}%`, 26, h - 24);
+    ctx.textAlign = "right";
+    ctx.fillStyle = rInt > lInt ? accent : "#cbd5e1";
+    ctx.fillText(`${rInt}%`, w - 26, h - 24);
+    ctx.textAlign = "left";
   });
 }
 
-function makeCoinMaps(): {
-  faceMap: THREE.CanvasTexture;
-  faceBump: THREE.CanvasTexture;
-  edgeBump: THREE.CanvasTexture;
-} {
-  const faceMap = createCanvasTex(256, 256, (ctx, w, h) => {
+function getCachedCoinFaceMap(glyph: string): THREE.CanvasTexture {
+  return getCachedPropTexture(`scale_coin_face|${glyph}`, 256, 256, (ctx, w, h) => {
     const cx = w / 2;
     const cy = h / 2;
     const gr = ctx.createRadialGradient(cx * 0.85, cy * 0.78, 10, cx, cy, 128);
@@ -157,12 +170,16 @@ function makeCoinMaps(): {
     ctx.arc(cx, cy, 108, 0, Math.PI * 2);
     ctx.stroke();
     ctx.fillStyle = "#4d3209";
-    ctx.font = "800 132px 'Anton', 'Space Grotesk', system-ui, sans-serif";
+    ctx.font = `800 ${glyph.length > 1 ? 86 : 132}px 'Anton', 'Space Grotesk', system-ui, sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("$", cx, cy + 8);
+    ctx.fillText(glyph, cx, cy + 8);
   });
-  const faceBump = createCanvasTex(
+}
+
+function getCachedCoinFaceBump(glyph: string): THREE.CanvasTexture {
+  return getCachedPropTexture(
+    `scale_coin_bump|${glyph}`,
     256,
     256,
     (ctx, w, h) => {
@@ -176,14 +193,17 @@ function makeCoinMaps(): {
       ctx.arc(cx, cy, 108, 0, Math.PI * 2);
       ctx.stroke();
       ctx.fillStyle = "#f2f2f2";
-      ctx.font = "800 132px 'Anton', 'Space Grotesk', system-ui, sans-serif";
+      ctx.font = `800 ${glyph.length > 1 ? 86 : 132}px 'Anton', 'Space Grotesk', system-ui, sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText("$", cx, cy + 8);
+      ctx.fillText(glyph, cx, cy + 8);
     },
-    false
+    { srgb: false }
   );
-  const edgeBump = createCanvasTex(
+}
+
+function makeCoinEdgeBump(): THREE.CanvasTexture {
+  return createCanvasTex(
     256,
     64,
     (ctx, w, h) => {
@@ -196,7 +216,6 @@ function makeCoinMaps(): {
     },
     false
   );
-  return { faceMap, faceBump, edgeBump };
 }
 
 function createHorizontalCoilGeometry(
@@ -222,8 +241,20 @@ export function buildMoneyFlowScaleRig(seed = 101): MacroRigHandle {
 
   const slate = makeSlateMaps(seed + 50);
   const brass = makeBrushedBrassMaps(seed + 61);
-  const gaugeTex = makeGaugeArcTex();
-  const coinMaps = makeCoinMaps();
+  let leftPct = 0.30;
+  let currentSlotKey = "";
+  const gaugeTex = getCachedGaugeArcTex(leftPct, "#FFE14D");
+  const coinEdgeBump = makeCoinEdgeBump();
+  const coinFaceTex = getCachedCoinFaceMap("$");
+  const coinFaceBumpTex = getCachedCoinFaceBump("$");
+
+  let lastPropTitle: string | undefined;
+  let lastPropMetric: string | undefined;
+  let lastCalloutMetric: string | undefined;
+  let lastPropSublabel: string | undefined;
+  let lastAccentColor: string | undefined;
+  let lastPropRatio: number | undefined;
+  let lastPropItems: MacroRigUpdateState["propItems"];
 
   // Front clipping plane reveals hidden counterweight + bias spring inside stepped slate base
   const localClipPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 0.36);
@@ -270,21 +301,22 @@ export function buildMoneyFlowScaleRig(seed = 101): MacroRigHandle {
   });
 
   const coinFaceMat = new THREE.MeshStandardMaterial({
-    map: coinMaps.faceMap,
-    bumpMap: coinMaps.faceBump,
+    map: coinFaceTex,
+    bumpMap: coinFaceBumpTex,
     bumpScale: 0.012,
     metalness: 0.92,
     roughness: 0.22,
   });
   const coinEdgeMat = new THREE.MeshStandardMaterial({
     color: 0xd69f38,
-    bumpMap: coinMaps.edgeBump,
+    bumpMap: coinEdgeBump,
     bumpScale: 0.014,
     metalness: 0.92,
     roughness: 0.28,
   });
   const coinMats = [coinEdgeMat, coinFaceMat, coinFaceMat];
-  const coinGeo = new THREE.CylinderGeometry(0.088, 0.088, 0.022, 24);
+  // Radius 0.082 / thickness 0.019 keeps even 10 stacked coins strictly clear of the 3 hanger rods!
+  const coinGeo = new THREE.CylinderGeometry(0.082, 0.082, 0.019, 24);
 
   // --- Stepped dark slate pedestal (max outer radius 0.31u seated strictly at y = 0!) ---
   const baseShellGroup = new THREE.Group();
@@ -351,18 +383,19 @@ export function buildMoneyFlowScaleRig(seed = 101): MacroRigHandle {
   slideRail.position.set(0, 0.092, 0.05);
   internals.add(slideRail);
 
-  // Right-shifted heavy calibrated brass counterweight block creating the 70/30 bias!
+  // Offset calibrated brass counterweight block creating dynamic ratio bias
   const biasWeight = new THREE.Mesh(
     createRoundedBoxGeometry(0.145, 0.096, 0.11, 0.016, 0.006),
     brassMat
   );
-  biasWeight.position.set(0.07, 0.092, 0.05);
+  biasWeight.position.set(0.04, 0.092, 0.05);
   biasWeight.castShadow = true;
   internals.add(biasWeight);
 
   // Coiled helical brass bias spring pulling left side of counterweight
+  const biasSpringRestLen = 0.13;
   const biasSpring = new THREE.Mesh(
-    createHorizontalCoilGeometry(0.032, 0.18, 7, 0.0055),
+    createHorizontalCoilGeometry(0.032, biasSpringRestLen, 7, 0.0055),
     steelMat
   );
   biasSpring.position.set(-0.20, 0.092, 0.05);
@@ -397,13 +430,14 @@ export function buildMoneyFlowScaleRig(seed = 101): MacroRigHandle {
   root.add(finial);
 
   // Calibrated front brass degree gauge plate mounted on column behind swinging needle
+  const gaugePlateMat = new THREE.MeshStandardMaterial({
+    map: gaugeTex,
+    roughness: 0.36,
+    metalness: 0.45,
+  });
   const gaugePlate = new THREE.Mesh(
     new THREE.BoxGeometry(0.26, 0.125, 0.016),
-    new THREE.MeshStandardMaterial({
-      map: gaugeTex,
-      roughness: 0.36,
-      metalness: 0.45,
-    })
+    gaugePlateMat
   );
   gaugePlate.position.set(0, 0.66, 0.068);
   root.add(gaugePlate);
@@ -430,19 +464,20 @@ export function buildMoneyFlowScaleRig(seed = 101): MacroRigHandle {
   needle.position.set(0, -0.12, 0.082);
   beamPivot.add(needle);
 
-  // --- Suspended Left (Shopper ~30%) & Right (Bank ~70%) Brass Dish Pans ---
+  // --- Suspended Left & Right Brass Dish Pans (max 10 coins per pan clearing rods!) ---
   const panProfile = [
     new THREE.Vector2(0.0, 0.0),
-    new THREE.Vector2(0.15, 0.008),
-    new THREE.Vector2(0.20, 0.042),
-    new THREE.Vector2(0.19, 0.046),
-    new THREE.Vector2(0.142, 0.018),
+    new THREE.Vector2(0.165, 0.008),
+    new THREE.Vector2(0.215, 0.042),
+    new THREE.Vector2(0.205, 0.046),
+    new THREE.Vector2(0.155, 0.018),
     new THREE.Vector2(0.0, 0.012),
   ];
   const panGeo = new THREE.LatheGeometry(panProfile, 32);
 
   const hookOffsetX = 0.50;
-  const suspendLen = 0.36;
+  const suspendLen = 0.44;
+  const MAX_PAN_COINS = 10;
 
   const leftPanGroup = new THREE.Group();
   const rightPanGroup = new THREE.Group();
@@ -450,7 +485,7 @@ export function buildMoneyFlowScaleRig(seed = 101): MacroRigHandle {
   rightPanGroup.position.set(hookOffsetX, 0, 0);
   beamPivot.add(leftPanGroup, rightPanGroup);
 
-  const buildPanAssembly = (parent: THREE.Group, staticCoins: number, rngSeed: number) => {
+  const buildPanAssembly = (parent: THREE.Group, initialCount: number, rngSeed: number): THREE.InstancedMesh => {
     const pan = new THREE.Mesh(panGeo, brassMat);
     pan.position.y = -suspendLen;
     pan.castShadow = true;
@@ -461,14 +496,14 @@ export function buildMoneyFlowScaleRig(seed = 101): MacroRigHandle {
     hookEye.position.set(0, -0.024, 0);
     parent.add(hookEye);
 
-    // 3 taut suspension rods attaching hook eyelet to brass rim lugs
+    // 3 taut suspension rods anchored at r=0.195 so all 10 stacked coins clear them cleanly
     const topPt = new THREE.Vector3(0, -0.025, 0);
     for (let i = 0; i < 3; i++) {
       const a = (i / 3) * Math.PI * 2 + Math.PI / 6;
       const botPt = new THREE.Vector3(
-        Math.cos(a) * 0.175,
+        Math.cos(a) * 0.195,
         -suspendLen + 0.036,
-        Math.sin(a) * 0.175
+        Math.sin(a) * 0.195
       );
       const dir = new THREE.Vector3().subVectors(botPt, topPt);
       const len = dir.length();
@@ -482,28 +517,30 @@ export function buildMoneyFlowScaleRig(seed = 101): MacroRigHandle {
     }
 
     const rng = mulberry32(rngSeed);
-    const stack = new THREE.InstancedMesh(coinGeo, coinMats, staticCoins);
-    const dummy = new THREE.Object3D();
-    for (let i = 0; i < staticCoins; i++) {
-      dummy.position.set(
-        (rng() - 0.5) * 0.014,
-        -suspendLen + 0.024 + i * 0.023,
-        (rng() - 0.5) * 0.014
+    const stack = new THREE.InstancedMesh(coinGeo, coinMats, MAX_PAN_COINS);
+    const stackDummy = new THREE.Object3D();
+    for (let i = 0; i < MAX_PAN_COINS; i++) {
+      stackDummy.position.set(
+        (rng() - 0.5) * 0.012,
+        -suspendLen + 0.022 + i * 0.020,
+        (rng() - 0.5) * 0.012
       );
-      dummy.rotation.set(0, rng() * Math.PI * 2, 0);
-      dummy.scale.setScalar(1);
-      dummy.updateMatrix();
-      stack.setMatrixAt(i, dummy.matrix);
+      stackDummy.rotation.set(0, rng() * Math.PI * 2, 0);
+      stackDummy.scale.setScalar(1);
+      stackDummy.updateMatrix();
+      stack.setMatrixAt(i, stackDummy.matrix);
     }
+    stack.count = clamp(initialCount, 1, MAX_PAN_COINS);
     stack.instanceMatrix.needsUpdate = true;
     stack.castShadow = true;
     stack.receiveShadow = true;
     parent.add(stack);
+    return stack;
   };
 
-  // Visual 30/70 coin distribution (3 shopper coins vs 7 bank coins)
-  buildPanAssembly(leftPanGroup, 3, seed + 81);
-  buildPanAssembly(rightPanGroup, 7, seed + 92);
+  // Initial dynamic coin stacks updated via setProps()
+  const leftCoinStack = buildPanAssembly(leftPanGroup, 3, seed + 81);
+  const rightCoinStack = buildPanAssembly(rightPanGroup, 7, seed + 92);
 
   // --- 14 Individual Physical Ridged 3D Coins Arcing Left -> Right (InstancedMesh!) ---
   const arcCoinCount = 14;
@@ -519,13 +556,69 @@ export function buildMoneyFlowScaleRig(seed = 101): MacroRigHandle {
   focusAnchor.position.set(0, 0.58, 0);
   root.add(focusAnchor);
 
-  const update = ({
-    time,
-    localProgress,
-    beat,
-    xray,
-    cutawayStyle = "cross_section",
-  }: MacroRigUpdateState) => {
+  const setProps = (state: MacroRigUpdateState) => {
+    lastPropTitle = state.propTitle;
+    lastPropMetric = state.propMetric;
+    lastCalloutMetric = state.calloutMetric;
+    lastPropSublabel = state.propSublabel;
+    lastAccentColor = state.accentColor;
+    lastPropRatio = state.propRatio;
+    lastPropItems = state.propItems;
+
+    const accent = safeAccent(state.accentColor, "#FFE14D");
+    const metric = state.propMetric ?? state.calloutMetric;
+    leftPct = clamp(
+      state.propRatio ?? deriveRatioFromItems(state.propItems, metric, 0.30),
+      0.12,
+      0.88
+    );
+
+    const nextSpec: DynamicPropSpec = {
+      propTitle: state.propTitle,
+      propMetric: metric,
+      propSublabel: state.propSublabel,
+      propItems: state.propItems,
+      accentColor: accent,
+      seed,
+    };
+    const slotKey = `${buildPropCacheKey("scale_slot", nextSpec)}|${leftPct.toFixed(3)}`;
+    if (slotKey === currentSlotKey) {
+      return;
+    }
+    currentSlotKey = slotKey;
+
+    const leftCoins = clamp(Math.round(leftPct * MAX_PAN_COINS), 1, MAX_PAN_COINS - 1);
+    const rightCoins = clamp(MAX_PAN_COINS - leftCoins, 1, MAX_PAN_COINS - 1);
+    leftCoinStack.count = leftCoins;
+    rightCoinStack.count = rightCoins;
+
+    gaugePlateMat.map = getCachedGaugeArcTex(leftPct, accent);
+    const glyph = resolveCoinGlyph(nextSpec);
+    coinFaceMat.map = getCachedCoinFaceMap(glyph);
+    coinFaceMat.bumpMap = getCachedCoinFaceBump(glyph);
+  };
+
+  const update = (state: MacroRigUpdateState) => {
+    const {
+      time,
+      localProgress,
+      beat,
+      xray,
+      cutawayStyle = "cross_section",
+    } = state;
+
+    if (
+      state.propTitle !== lastPropTitle ||
+      state.propMetric !== lastPropMetric ||
+      state.calloutMetric !== lastCalloutMetric ||
+      state.propSublabel !== lastPropSublabel ||
+      state.accentColor !== lastAccentColor ||
+      state.propRatio !== lastPropRatio ||
+      state.propItems !== lastPropItems
+    ) {
+      setProps(state);
+    }
+
     const xk = clamp(xray);
     const openAmt = beat === "establishing" ? 0 : easeIO(clamp(xk * 1.15));
 
@@ -560,16 +653,17 @@ export function buildMoneyFlowScaleRig(seed = 101): MacroRigHandle {
     normalMatrix.getNormalMatrix(root.matrixWorld);
     worldClipPlane.copy(localClipPlane).applyMatrix4(root.matrixWorld, normalMatrix);
 
-    // Smooth spring-damped merchant balance tilt toward ~70/30 right bank skew
-    let tilt = -0.04;
+    // Smooth spring-damped merchant balance tilt proportional to actual left/right ratio
+    const rightBias = 1 - leftPct - leftPct; // +0.40 at 30/70, 0.00 at 50/50, -0.70 at 85/15
+    const targetTilt = clamp(-rightBias * 0.50, -0.28, 0.28);
+    let tilt = targetTilt * 0.18;
     if (beat === "establishing") {
-      tilt = -0.04 + Math.sin(time * 2.1) * 0.018;
+      tilt = targetTilt * 0.18 + Math.sin(time * 2.1) * 0.018;
     } else {
-      const target = -0.215; // crisp ~12.3 deg bank tilt (full pan clearance above pedestal!)
       const u = clamp(beat === "xray" ? Math.max(xk * 0.9, localProgress) : 0.65 + localProgress * 0.35);
       // Deterministic underdamped harmonic step settle (~2 realistic overshoots)
       const damped = 1 - Math.exp(-4.2 * u) * Math.cos(10.5 * u);
-      tilt = lerp(-0.04, target, clamp(damped, -0.15, 1.16)) + Math.sin(time * 2.0) * 0.008;
+      tilt = lerp(targetTilt * 0.18, targetTilt, clamp(damped, -0.15, 1.16)) + Math.sin(time * 2.0) * 0.008;
     }
 
     beamPivot.rotation.z = tilt;
@@ -577,27 +671,30 @@ export function buildMoneyFlowScaleRig(seed = 101): MacroRigHandle {
     leftPanGroup.rotation.z = -tilt;
     rightPanGroup.rotation.z = -tilt;
 
-    // Hidden counterweight shifts right + compresses/stretches helical spring dynamically
-    const biasShift = lerp(0.02, 0.105, Math.abs(tilt) / 0.22);
+    // Hidden counterweight shifts proportionally to actual tilt + stretches/compresses helical spring
+    const biasShift = clamp((-tilt / 0.28) * 0.095, -0.085, 0.105);
     biasWeight.position.x = biasShift;
     const springLen = (biasShift - 0.0725) - (-0.20);
-    biasSpring.scale.x = clamp(springLen / 0.18, 0.55, 1.65);
+    biasSpring.scale.x = clamp(springLen / biasSpringRestLen, 0.35, 1.85);
 
-    // Launch & land cleanly above the beam/hook eyes and clear of all 6 pan suspension rods
+    // Launch & land cleanly above the beam/hook eyes (flowing toward the heavier pan!)
+    const flowLeftToRight = rightBias >= 0;
+    const startX = flowLeftToRight ? -hookOffsetX : hookOffsetX;
+    const endX = flowLeftToRight ? hookOffsetX : -hookOffsetX;
+    const startOffset = flowLeftToRight ? 0.02 : -0.02;
     startWorld.set(
-      -hookOffsetX * Math.cos(tilt) + 0.02,
-      0.86 - hookOffsetX * Math.sin(tilt) + 0.08,
+      startX * Math.cos(tilt) + startOffset,
+      0.86 + startX * Math.sin(tilt) + 0.08,
       0
     );
     endWorld.set(
-      hookOffsetX * Math.cos(tilt) - 0.02,
-      0.86 + hookOffsetX * Math.sin(tilt) + 0.08,
+      endX * Math.cos(tilt) - startOffset,
+      0.86 + endX * Math.sin(tilt) + 0.08,
       0
     );
 
     // Individual rigid coins pour in evenly phase-spaced parabolic ballistic arcs
-    // (min pairwise center dist >= 0.187u, rod clearance >= 0.154u, beam clearance >= 0.089u).
-    const activeCount = beat === "establishing" ? 3 : 5;
+    const activeCount = Math.abs(rightBias) < 0.04 ? 2 : beat === "establishing" ? 3 : 5;
     const arcSpeed = 0.56;
     const apexBoost = 0.25;
     for (let i = 0; i < arcCoinCount; i++) {
@@ -638,6 +735,7 @@ export function buildMoneyFlowScaleRig(seed = 101): MacroRigHandle {
     root,
     focusAnchor,
     heroHeight: 0.56,
+    setProps,
     update,
   };
 }

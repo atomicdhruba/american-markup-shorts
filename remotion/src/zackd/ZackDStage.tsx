@@ -19,16 +19,21 @@ import {
 } from "./studioCore";
 import {
   resolveSceneStagePlan,
+  resolveTransitionKind,
   resolveZackDDirective,
+  TRANSITION_CYCLE,
+  type CameraFraming,
   type CutawayStyle,
   type EnvironmentId,
   type SceneStageSlot,
   type ShotBeat,
   type ShotType,
+  type TransitionKind,
   type VisualRigId,
   type ZackDCaptionWord,
   type ZackDStageProps,
 } from "./types";
+import type { MacroRigUpdateState } from "./macroRigs";
 
 interface StudioRigCache {
   studio: StudioContext;
@@ -38,6 +43,7 @@ interface StudioRigCache {
   getEnvironment: (id: EnvironmentId) => EnvironmentRig;
   rigs: Map<VisualRigId, MacroRigHandle>;
   getRig: (id: VisualRigId) => MacroRigHandle;
+  lastRigSlotKeys: Map<VisualRigId, string>;
 }
 
 function getCaptionMouthOpen(
@@ -82,29 +88,51 @@ function findActiveSlot(
   };
 }
 
-type CinemaTransitionKind =
-  | "dolly_push"
-  | "whip_left"
-  | "whip_right"
-  | "crane_lift"
-  | "zoom_match";
-
-// Deterministic transition cycle synced identically with MotionPrimitives / ShortComposition
-const TRANSITION_CYCLE: readonly CinemaTransitionKind[] = [
-  "dolly_push",
-  "whip_left",
-  "whip_right",
-  "crane_lift",
-  "whip_left",
-  "zoom_match",
-];
-
-const OUTGOING_TRANSITION_FRAMES = 6;
-const INCOMING_TRANSITION_FRAMES = 9;
+const OUTGOING_TRANSITION_FRAMES = 8;
+const INCOMING_TRANSITION_FRAMES = 10;
 const SHOT_BEAT_BLEND_FRAMES = 10;
 
-function getTransitionKindForScene(sceneIndex: number): CinemaTransitionKind {
-  return TRANSITION_CYCLE[(Math.max(1, sceneIndex) - 1) % TRANSITION_CYCLE.length];
+const VALID_TRANSITION_SET: ReadonlySet<TransitionKind> = new Set(TRANSITION_CYCLE);
+
+function normalizeTransitionKind(
+  kind: TransitionKind | undefined,
+  sceneIndex: number
+): TransitionKind {
+  if (kind && VALID_TRANSITION_SET.has(kind)) {
+    return kind;
+  }
+  return resolveTransitionKind(sceneIndex);
+}
+
+function easeInExpo(k: number): number {
+  const c = clamp(k);
+  return c <= 0 ? 0 : Math.pow(2, 10 * (c - 1));
+}
+
+function easeOutQuart(k: number): number {
+  const c = clamp(k);
+  return 1 - Math.pow(1 - c, 4);
+}
+
+function buildRigSlotKey(slot: SceneStageSlot, accentColor: string): string {
+  const itemsKey = (slot.propItems ?? [])
+    .slice(0, 4)
+    .map((it) => `${it.label}=${it.value}:${it.highlight ? 1 : 0}`)
+    .join(";");
+  return [
+    slot.sceneIndex,
+    slot.rig,
+    slot.propTitle ?? "",
+    slot.propMetric ?? "",
+    slot.propSublabel ?? "",
+    slot.propVariant ?? "",
+    slot.lightingMood,
+    slot.cameraFraming,
+    slot.cutawayStyle,
+    slot.calloutMetric ?? "",
+    accentColor,
+    itemsKey,
+  ].join("|");
 }
 
 interface ActiveShotBeatInfo {
@@ -186,12 +214,16 @@ function computeCameraPose(
   heroHeight: number,
   isPortrait: boolean,
   showClay: boolean,
+  soloHumanAftermath: boolean,
   shotType: ShotType,
   subProgress: number,
   fullK: number,
   time: number
 ): CameraPose {
   const ek = easeIO(subProgress);
+  const framing: CameraFraming = slot.cameraFraming;
+  const sideSign = slot.angleVariant % 2 === 0 ? -1 : 1;
+
   let dist = fit.baseDist;
   let az = 0.28;
   let el = 0.24;
@@ -201,83 +233,182 @@ function computeCameraPose(
   let targetY = isPortrait ? heroHeight + fit.targetYOffset : heroHeight * 0.96;
   let targetZ = 0;
 
-  if (showClay) {
-    if (slot.beat === "aftermath") {
-      // Frame solo sculpted shopper centered behind the retail counter holding wallet & receipt
+  if (soloHumanAftermath) {
+    // Grounded solo sculpted human behind counter matching Frame 0 lighting/environment
+    targetX = 0.02;
+    targetY = isPortrait ? 0.39 : 0.45;
+    targetZ = -0.78;
+    fov = 34;
+    if (framing === "macro_tight") {
+      az = lerp(0.14, -0.04, fullK);
+      el = lerp(0.1, 0.12, fullK);
+      dist = lerp(4.42, 4.18, fullK);
+      fov = 33;
+      roll = -0.005;
+    } else if (framing === "low_hero") {
+      az = lerp(-0.18, 0.04, fullK);
+      el = lerp(0.08, 0.11, fullK);
+      dist = lerp(4.62, 4.38, fullK);
+      roll = -0.008;
+    } else if (framing === "top_cutaway") {
+      az = lerp(0.22, -0.1, fullK);
+      el = lerp(0.26, 0.2, fullK);
+      dist = lerp(4.8, 4.52, fullK);
+      roll = 0.005;
+    } else if (framing === "over_shoulder") {
+      az = lerp(-0.32, -0.16, fullK);
+      el = lerp(0.13, 0.15, fullK);
+      dist = lerp(4.74, 4.44, fullK);
+      roll = 0.006;
+    } else if (framing === "side_profile") {
+      az = lerp(0.56 * sideSign, 0.34 * sideSign, fullK);
+      el = lerp(0.12, 0.14, fullK);
+      dist = lerp(4.78, 4.48, fullK);
+      roll = -0.006 * sideSign;
+    } else if (framing === "establishing_wide") {
+      az = lerp(0.2, -0.06, fullK);
+      el = lerp(0.14, 0.16, fullK);
+      dist = lerp(4.96, 4.66, fullK);
+      roll = 0.006;
+    } else {
+      // aftermath_pullback: subtle pullback echoing Frame 0 establishing framing
       az = lerp(0.16, -0.06, fullK);
-      el = lerp(0.11, 0.14, fullK);
-      dist = lerp(4.85, 4.48, fullK);
-      fov = 34;
-      targetX = 0.02;
-      targetY = isPortrait ? 0.42 : 0.46;
-      targetZ = -0.78;
-      roll = 0.006;
-    } else {
-      az = lerp(0.22, 0.12, fullK);
-      el = lerp(0.15, 0.14, fullK);
-      dist = lerp(4.95, 4.55, fullK);
-      fov = 34;
-      targetX = 0.06;
-      targetY = isPortrait ? 0.28 : 0.44;
-      targetZ = -0.2;
+      el = lerp(0.11, 0.15, fullK);
+      dist = lerp(4.48, 4.92, fullK);
+      fov = lerp(33.5, 34.5, fullK);
       roll = 0.006;
     }
-  } else if (slot.beat === "establishing") {
-    if (shotType === "hand_macro" || shotType === "mechanism_cu") {
-      az = lerp(0.32, 0.14, ek);
-      el = lerp(0.28, 0.2, ek);
-      dist = lerp(fit.baseDist * 0.96, fit.baseDist * 0.88, ek);
-      fov = fit.baseFov - 1;
-      targetY = heroHeight + fit.targetYOffset * 0.9;
-      roll = 0.012;
-    } else {
-      az = lerp(0.36, 0.22, ek) + Math.sin(time * 0.6) * 0.012;
-      el = lerp(0.24, 0.22, ek);
-      dist = lerp(fit.baseDist * 1.06, fit.baseDist * 0.98, ek);
-      fov = fit.baseFov;
-      roll = 0.008;
-    }
-  } else if (slot.beat === "xray") {
-    if (shotType === "cutaway_orbit") {
-      az = lerp(0.22, -0.34, ek);
-      el = lerp(0.22, 0.28, ek);
-      dist = lerp(fit.baseDist * 0.98, fit.baseDist * 0.92, ek);
-      fov = fit.baseFov;
-      roll = -0.01;
-    } else {
-      az = lerp(-0.32, -0.12, ek);
-      el = lerp(0.26, 0.2, ek);
-      dist = lerp(fit.baseDist * 0.92, fit.baseDist * 0.86, ek);
-      fov = fit.baseFov - 1;
-      targetY = heroHeight + fit.targetYOffset * 0.7;
-      roll = -0.006;
-    }
-  } else {
-    // Escalating result beats across distinct rigs/angles every ~1.5-2.5s
-    const angleBase = slot.angleVariant % 3;
-    if (shotType === "scale_drop_cu") {
-      az = lerp(angleBase === 1 ? 0.56 : -0.44, angleBase === 1 ? 0.34 : -0.22, ek);
-      el = lerp(0.2, 0.26, ek);
-      dist = lerp(fit.baseDist * 1.04, fit.baseDist * 0.94, ek);
-      roll = angleBase === 1 ? 0.014 : -0.014;
-    } else if (shotType === "mechanism_cu") {
-      az = lerp(angleBase === 2 ? -0.62 : 0.42, angleBase === 2 ? -0.36 : 0.22, ek);
-      el = lerp(0.28, 0.22, ek);
-      dist = lerp(fit.baseDist * 0.96, fit.baseDist * 0.88, ek);
-      fov = fit.baseFov - 1;
-      roll = 0.008;
-    } else {
-      az =
-        angleBase === 0
-          ? lerp(-0.5, -0.28, ek)
-          : angleBase === 1
-            ? lerp(0.58, 0.34, ek)
-            : lerp(-0.68, -0.42, ek);
-      el = angleBase === 1 ? lerp(0.32, 0.24, ek) : lerp(0.2, 0.24, ek);
-      dist = lerp(fit.baseDist * 1.02, fit.baseDist * 0.94, ek);
-      roll = angleBase === 1 ? 0.012 : -0.012;
-    }
+    return { dist, az, el, fov, roll, targetX, targetY, targetZ };
   }
+
+  if (showClay) {
+    // Sculpted human behind counter (z = -0.92) paired with foreground-offset hero rig
+    targetX = 0.04;
+    targetY = isPortrait ? 0.3 : 0.44;
+    targetZ = -0.22;
+    fov = 34;
+    if (framing === "over_shoulder") {
+      az = lerp(-0.34, -0.18, ek);
+      el = lerp(0.17, 0.14, ek);
+      dist = lerp(5.04, 4.66, ek);
+      targetX = 0.02;
+      targetZ = -0.24;
+      roll = 0.008;
+    } else if (framing === "macro_tight") {
+      az = lerp(0.24, 0.1, ek);
+      el = lerp(0.16, 0.14, ek);
+      dist = lerp(4.76, 4.48, ek);
+      fov = 33;
+      roll = -0.004;
+    } else if (framing === "low_hero") {
+      az = lerp(-0.22, -0.08, ek);
+      el = lerp(0.08, 0.11, ek);
+      dist = lerp(4.96, 4.62, ek);
+      roll = -0.008;
+    } else if (framing === "top_cutaway") {
+      az = lerp(0.26, -0.08, ek);
+      el = lerp(0.28, 0.34, ek);
+      dist = lerp(5.16, 4.82, ek);
+      roll = 0.006;
+    } else if (framing === "side_profile") {
+      az = lerp(0.56 * sideSign, 0.36 * sideSign, ek);
+      el = lerp(0.15, 0.17, ek);
+      dist = lerp(5.12, 4.78, ek);
+      roll = -0.008 * sideSign;
+    } else if (framing === "aftermath_pullback") {
+      az = lerp(0.18, 0.04, ek);
+      el = lerp(0.14, 0.18, ek);
+      dist = lerp(4.68, 5.14, ek);
+      roll = 0.006;
+    } else {
+      az = lerp(0.24, 0.12, fullK);
+      el = lerp(0.15, 0.14, fullK);
+      dist = lerp(5.02, 4.62, fullK);
+      roll = 0.006;
+    }
+    return { dist, az, el, fov, roll, targetX, targetY, targetZ };
+  }
+
+  // Modulate all 7 CameraFraming presets cleanly over RIG_PORTRAIT_FITS
+  switch (framing) {
+    case "establishing_wide":
+      az = lerp(0.38, 0.2, ek) + Math.sin(time * 0.55) * 0.012;
+      el = lerp(0.24, 0.21, ek);
+      dist = fit.baseDist * lerp(1.1, 1.0, ek);
+      fov = fit.baseFov + 1;
+      targetY = heroHeight + fit.targetYOffset - 0.02;
+      roll = 0.008;
+      break;
+    case "macro_tight":
+      az = lerp(0.28, 0.1, ek);
+      el = lerp(0.22, 0.18, ek);
+      dist = fit.baseDist * lerp(0.96, 0.89, ek);
+      fov = fit.baseFov - 1.2;
+      targetY = heroHeight + fit.targetYOffset * 0.72;
+      roll = -0.006;
+      break;
+    case "low_hero":
+      az = lerp(-0.32 * sideSign, -0.14 * sideSign, ek);
+      el = lerp(0.08, 0.12, ek);
+      dist = fit.baseDist * lerp(1.04, 0.96, ek);
+      fov = fit.baseFov + 1.2;
+      targetY = heroHeight + fit.targetYOffset - 0.04;
+      roll = -0.01 * sideSign;
+      break;
+    case "top_cutaway":
+      az = lerp(0.24, -0.22, ek);
+      el = lerp(0.46, 0.52, ek);
+      dist = fit.baseDist * lerp(1.06, 0.98, ek);
+      fov = fit.baseFov;
+      targetY = heroHeight + fit.targetYOffset * 0.85;
+      roll = 0.006;
+      break;
+    case "over_shoulder":
+      az = lerp(-0.54, -0.32, ek);
+      el = lerp(0.2, 0.16, ek);
+      dist = fit.baseDist * lerp(1.06, 0.96, ek);
+      fov = fit.baseFov + 0.5;
+      targetX = fit.targetX - 0.06;
+      targetY = heroHeight + fit.targetYOffset - 0.02;
+      roll = 0.008;
+      break;
+    case "side_profile":
+      az = lerp(0.84 * sideSign, 0.58 * sideSign, ek);
+      el = lerp(0.18, 0.22, ek);
+      dist = fit.baseDist * lerp(1.08, 0.98, ek);
+      fov = fit.baseFov;
+      targetY = heroHeight + fit.targetYOffset * 0.9;
+      roll = -0.008 * sideSign;
+      break;
+    case "aftermath_pullback":
+      az = lerp(0.18, -0.08, ek);
+      el = lerp(0.14, 0.2, ek);
+      dist = fit.baseDist * lerp(0.98, 1.14, ek);
+      fov = fit.baseFov + lerp(-0.8, 1.4, ek);
+      targetY = heroHeight + fit.targetYOffset - 0.03;
+      roll = 0.006;
+      break;
+  }
+
+  // Subtle shot-beat micro-choreography within each scene (bounded for safe HUD/caption margins)
+  if (shotType === "hand_macro" || shotType === "mechanism_cu") {
+    dist *= 0.96;
+    el = clamp(el - 0.02, 0.07, 0.55);
+    fov -= 0.4;
+  } else if (shotType === "cutaway_orbit") {
+    az += lerp(0.08, -0.1, ek);
+    el = clamp(el + 0.03, 0.07, 0.56);
+  } else if (shotType === "scale_drop_cu") {
+    az += sideSign * 0.06;
+    dist *= 1.02;
+  } else if (shotType === "aftermath_pullback" && framing !== "aftermath_pullback") {
+    dist *= lerp(1.0, 1.08, ek);
+  }
+
+  // Clamp framing bounds so hero strictly stays within Y: 530..1280 and X: 64..912
+  dist = clamp(dist, fit.baseDist * 0.86, fit.baseDist * 1.2);
+  el = clamp(el, 0.07, 0.56);
+  fov = clamp(fov, 29, 40);
 
   return { dist, az, el, fov, roll, targetX, targetY, targetZ };
 }
@@ -297,7 +428,7 @@ function blendCameraPoses(a: CameraPose, b: CameraPose, k: number): CameraPose {
 
 function applyTransitionMotion(
   pose: CameraPose,
-  kind: CinemaTransitionKind,
+  kind: TransitionKind,
   k: number,
   phase: "outgoing" | "incoming"
 ): void {
@@ -306,6 +437,9 @@ function applyTransitionMotion(
   }
   const isOut = phase === "outgoing";
   switch (kind) {
+    case "hard_match":
+      pose.dist *= isOut ? 1 - 0.02 * k : 1 + 0.02 * k;
+      break;
     case "whip_left":
       pose.az += isOut ? k * 0.62 : -k * 0.56;
       pose.roll += isOut ? k * 0.045 : -k * 0.042;
@@ -316,18 +450,25 @@ function applyTransitionMotion(
       pose.roll += isOut ? -k * 0.045 : k * 0.042;
       pose.dist *= isOut ? 1 - 0.04 * k : 1 + 0.04 * k;
       break;
-    case "dolly_push":
-      pose.dist *= isOut ? 1 - 0.36 * k : 1 + 0.24 * k;
-      pose.fov += isOut ? -4 * k : 4 * k;
+    case "dolly_through":
+      pose.dist *= isOut ? 1 - 0.34 * k : 1 + 0.24 * k;
+      pose.fov += isOut ? -4.5 * k : 4 * k;
       break;
-    case "crane_lift":
-      pose.el += isOut ? k * 0.22 : -k * 0.18;
-      pose.targetY += isOut ? k * 0.34 : -k * 0.28;
+    case "crane_tilt":
+      pose.el += isOut ? k * 0.22 : -k * 0.16;
+      pose.targetY += isOut ? k * 0.28 : -k * 0.22;
       pose.roll += isOut ? k * 0.012 : -k * 0.01;
       break;
-    case "zoom_match":
-      pose.dist *= isOut ? 1 - 0.34 * k : 1 - 0.24 * k;
-      pose.fov += isOut ? -5 * k : -3.5 * k;
+    case "iris_reveal":
+      pose.dist *= isOut ? 1 - 0.16 * k : 1 + 0.16 * k;
+      pose.fov += isOut ? -3 * k : 3 * k;
+      pose.el += isOut ? -0.02 * k : 0.02 * k;
+      break;
+    case "light_leak_warm":
+      pose.az += isOut ? k * 0.24 : -k * 0.2;
+      pose.dist *= isOut ? 1 - 0.1 * k : 1 + 0.08 * k;
+      pose.roll += isOut ? k * 0.016 : -k * 0.014;
+      pose.fov += isOut ? -1.8 * k : 1.8 * k;
       break;
   }
 }
@@ -338,9 +479,15 @@ const RIG_PORTRAIT_FITS: Record<VisualRigId, RigPortraitFit> = {
   card_terminal: { baseDist: 4.55, targetYOffset: -0.14, targetX: 0.04, baseFov: 33 },
   receipt_printer: { baseDist: 4.95, targetYOffset: -0.06, targetX: 0.05, baseFov: 34 },
   shrink_package: { baseDist: 4.85, targetYOffset: -0.1, targetX: 0.08, baseFov: 34 },
-  ai_chip_server: { baseDist: 6.55, targetYOffset: -0.06, targetX: 0.14, baseFov: 34 },
   subscription_vault: { baseDist: 5.75, targetYOffset: -0.06, targetX: -0.14, baseFov: 34 },
   money_flow_scale: { baseDist: 5.18, targetYOffset: -0.02, targetX: 0.05, baseFov: 34 },
+  ai_chip_server: { baseDist: 6.55, targetYOffset: -0.06, targetX: 0.14, baseFov: 34 },
+  stock_ticker_tower: { baseDist: 5.35, targetYOffset: -0.06, targetX: 0.04, baseFov: 34 },
+  airline_cabin_seat: { baseDist: 5.45, targetYOffset: -0.05, targetX: 0.04, baseFov: 34 },
+  medical_billing_desk: { baseDist: 5.2, targetYOffset: -0.08, targetX: 0.04, baseFov: 34 },
+  drive_thru_kiosk: { baseDist: 5.35, targetYOffset: -0.06, targetX: 0.04, baseFov: 34 },
+  shipping_container: { baseDist: 5.65, targetYOffset: -0.08, targetX: 0.06, baseFov: 34 },
+  filing_ledger_press: { baseDist: 5.25, targetYOffset: -0.07, targetX: 0.04, baseFov: 34 },
 };
 
 export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
@@ -366,6 +513,8 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
         visualRig: props.visualRig,
         environmentId: props.environmentId,
         cutawayStyle: props.cutawayStyle,
+        lightingMood: props.lightingMood,
+        characterOutfitHex: props.characterOutfitHex,
         xrayFocus: props.xrayFocus,
         seed: props.seed,
         scenes: props.scenes,
@@ -380,6 +529,8 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
       props.visualRig,
       props.environmentId,
       props.cutawayStyle,
+      props.lightingMood,
+      props.characterOutfitHex,
       props.xrayFocus,
       props.seed,
       props.scenes,
@@ -449,7 +600,9 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
     getRig(directive.rig);
     const initEnv = getEnvironment(directive.environmentId);
     initEnv.setVisible(true);
-    studio.setEnvironment(directive.environmentId);
+    studio.setEnvironment(directive.environmentId, directive.lightingMood);
+
+    const lastRigSlotKeys = new Map<VisualRigId, string>();
 
     cacheRef.current = {
       studio,
@@ -461,6 +614,7 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
       getEnvironment,
       rigs,
       getRig,
+      lastRigSlotKeys,
     };
 
     return () => {
@@ -485,6 +639,7 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
       getEnvironment,
       rigs,
       getRig,
+      lastRigSlotKeys,
     } = cache;
     studio.resize(width, height);
 
@@ -500,10 +655,13 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
       slot.cutawayStyle
     );
 
-    // Switch grounded environment set lazily + matching high-contrast 3-point lighting preset
+    // Switch grounded environment set lazily + matching lightingMood preset (zero per-frame re-creation)
     const activeEnv = getEnvironment(slot.environmentId);
-    if (studio.getEnvironmentId() !== slot.environmentId) {
-      studio.setEnvironment(slot.environmentId);
+    if (
+      studio.getEnvironmentId() !== slot.environmentId ||
+      studio.getLightingMood() !== slot.lightingMood
+    ) {
+      studio.setEnvironment(slot.environmentId, slot.lightingMood);
     }
     for (const [envId, env] of environments) {
       env.setVisible(envId === slot.environmentId);
@@ -511,7 +669,7 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
     activeEnv.update(time, slot.beat);
 
     // On solo human aftermath closer, hide all macro rigs so S6 never echoes S0's terminal
-    const soloHumanAftermath = slot.beat === "aftermath";
+    const soloHumanAftermath = slot.beat === "aftermath" && slot.showCharacter;
     for (const [id, handle] of rigs) {
       handle.root.visible = !soloHumanAftermath && id === slot.rig;
     }
@@ -544,7 +702,7 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
 
     // True human-to-prop scale standing cleanly BEHIND counter rear edge (z = -0.58)
     // clayCharacter: feet=0, waist=0.88, crown=1.715 -> root at y=-0.84 clears slab cleanly
-    const showClay = soloHumanAftermath || (slot.beat === "establishing" && slot.showClayOverlay);
+    const showClay = soloHumanAftermath || slot.showCharacter;
     const activeClay = showClay ? getClay() : loadedClay;
     if (activeClay) {
       activeClay.root.visible = showClay;
@@ -555,6 +713,13 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
         activeClay.root.position.set(0, -0.84, -0.78);
         activeClay.root.rotation.set(0, 0.16, 0);
         activeClay.root.scale.setScalar(1.02);
+      } else if (slot.cameraFraming === "over_shoulder") {
+        activeClay.root.position.set(-0.5, -0.84, -0.92);
+        activeClay.root.rotation.set(0, 0.38, 0);
+        activeClay.root.scale.setScalar(0.94);
+        activeRig.root.position.set(0.34, 0, 0.28);
+        activeRig.root.rotation.set(0, -0.22, 0);
+        activeRig.root.scale.setScalar(0.86);
       } else {
         activeClay.root.position.set(-0.46, -0.84, -0.92);
         activeClay.root.rotation.set(0, 0.28, 0);
@@ -580,6 +745,7 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
       activeRig.heroHeight,
       isPortrait,
       showClay,
+      soloHumanAftermath,
       activeShot.shotType,
       activeShot.subProgress,
       fullK,
@@ -594,6 +760,7 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
               activeRig.heroHeight,
               isPortrait,
               showClay,
+              soloHumanAftermath,
               activeShot.prevShotType,
               1,
               fullK,
@@ -604,24 +771,34 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
           )
         : currPose;
 
-    // Deterministic 3D outgoing exit (final 6f) & incoming settle (first 9f) synced to transition bridge
+    // Asymmetric 3D transition curves: 8f ease-in-expo exit -> 10f ease-out-quart settle
     const sceneIdx = slot.sceneIndex;
+    const outStart = Math.max(0, slot.durationInFrames - OUTGOING_TRANSITION_FRAMES);
     const outK =
-      sceneIdx < plan.length - 1
-        ? sstep(
-            Math.max(0, slot.durationInFrames - OUTGOING_TRANSITION_FRAMES),
-            slot.durationInFrames,
-            localFrame
-          )
+      sceneIdx < plan.length - 1 && localFrame >= outStart
+        ? easeInExpo(clamp((localFrame - outStart) / OUTGOING_TRANSITION_FRAMES))
         : 0;
     const inK =
-      sceneIdx > 0 ? 1 - easeOut(clamp(localFrame / INCOMING_TRANSITION_FRAMES)) : 0;
+      sceneIdx > 0 && localFrame < INCOMING_TRANSITION_FRAMES
+        ? 1 - easeOutQuart(clamp(localFrame / INCOMING_TRANSITION_FRAMES))
+        : 0;
 
     if (outK > 0) {
-      applyTransitionMotion(pose, getTransitionKindForScene(sceneIdx + 1), outK, "outgoing");
+      const nextSlot = plan[sceneIdx + 1];
+      applyTransitionMotion(
+        pose,
+        normalizeTransitionKind(nextSlot?.transitionIn, sceneIdx + 1),
+        outK,
+        "outgoing"
+      );
     }
     if (inK > 0) {
-      applyTransitionMotion(pose, getTransitionKindForScene(sceneIdx), inK, "incoming");
+      applyTransitionMotion(
+        pose,
+        normalizeTransitionKind(slot.transitionIn, sceneIdx),
+        inK,
+        "incoming"
+      );
     }
 
     let { dist, el, fov, targetY } = pose;
@@ -636,8 +813,8 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
     }
 
     dist = Math.max(1.8, dist);
-    el = clamp(el, 0.04, 0.68);
-    fov = clamp(fov, 24, 48);
+    el = clamp(el, 0.04, 0.62);
+    fov = clamp(fov, 26, 46);
 
     studio.camera.fov = fov;
     studio.camera.aspect = width / height;
@@ -652,9 +829,9 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
     studio.camera.rotateZ(roll);
     studio.camera.updateProjectionMatrix();
 
-    // Update hero rig with cutaway style & active shot type (skip when hidden on solo closer)
+    // Update hero rig with full dynamic prop, lighting, and framing state (skip when hidden on solo closer)
     if (!soloHumanAftermath) {
-      activeRig.update({
+      const rigState: MacroRigUpdateState = {
         time,
         localProgress,
         beat: slot.beat,
@@ -665,18 +842,26 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
         cutawayStyle: activeShot.cutawayStyle,
         shotType: activeShot.shotType,
         cameraQuat: studio.camera.quaternion,
-      });
+        propTitle: slot.propTitle,
+        propMetric: slot.propMetric,
+        propSublabel: slot.propSublabel,
+        propVariant: slot.propVariant,
+        propItems: slot.propItems,
+        lightingMood: slot.lightingMood,
+        cameraFraming: slot.cameraFraming,
+      };
+      const slotKey = buildRigSlotKey(slot, directive.accentColor);
+      if (lastRigSlotKeys.get(slot.rig) !== slotKey) {
+        activeRig.setProps?.(rigState);
+        lastRigSlotKeys.set(slot.rig, slotKey);
+      }
+      activeRig.update(rigState);
     }
 
     if (showClay && activeClay) {
       const timeMs = (currentFrame / Math.max(1, effectiveFps)) * 1000;
       const mouthOpen = getCaptionMouthOpen(slot.captions, timeMs, time);
-      const mood: ClayCharacterMood =
-        soloHumanAftermath
-          ? "shock"
-          : activeShot.shotType === "hand_macro"
-            ? "worried"
-            : "neutral";
+      const mood: ClayCharacterMood = slot.characterMood;
       activeClay.update({
         time,
         beat: slot.beat,
@@ -684,8 +869,13 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
         mouthOpen,
         payoff,
         cameraQuat: studio.camera.quaternion,
-        showWallet: soloHumanAftermath,
+        showWallet: soloHumanAftermath && slot.characterProp === "wallet",
         mood,
+        characterProp: slot.characterProp,
+        outfitHex: slot.characterOutfitHex,
+        propTitle: slot.propTitle,
+        propMetric: slot.propMetric,
+        propItems: slot.propItems,
       });
     }
 

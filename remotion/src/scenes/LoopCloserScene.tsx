@@ -68,9 +68,8 @@ export const LoopCloserScene: React.FC<Props> = ({ data, accentColor, theme }) =
         style={{
           padding: "26px 28px",
           borderRadius: 20,
-          background: "rgba(6, 10, 22, 0.78)",
+          background: "rgba(11, 15, 23, 0.94)",
           border: `1.5px solid ${activeAccent}44`,
-          backdropFilter: "blur(8px)",
           boxShadow: "0 20px 52px rgba(0, 0, 0, 0.72)",
           display: "flex",
           flexDirection: "column",

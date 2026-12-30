@@ -714,6 +714,7 @@ def test_daily_quota_guard_blocks_upload_over_limit(tmp_path, monkeypatch) -> No
         youtube_daily_quota_limit=4800,
         youtube_synthetic_media=False,
         youtube_public_stats_viewable=False,
+        youtube_upload_enabled=True,
         telegram_bot_token="",
         telegram_chat_id="",
         pexels_api_key="",
@@ -721,6 +722,7 @@ def test_daily_quota_guard_blocks_upload_over_limit(tmp_path, monkeypatch) -> No
         fps=30,
         dry_run=False,
     )
+    monkeypatch.setenv("YOUTUBE_UPLOAD_ENABLED", "true")
     (tmp_path / "sql").mkdir(parents=True)
     (tmp_path / "sql" / "001_init.sql").write_text("", encoding="utf-8")
 
@@ -4547,9 +4549,12 @@ def test_zackd_visual_resolver_dto_and_xray_sfx(tmp_path) -> None:
     from pipeline.models import (
         RemotionProps,
         RenderedSceneProps,
+        _ZACKD_ALL_ENVIRONMENTS,
+        _ZACKD_ALL_RIGS,
         _ZACKD_EVERGREEN_SPECS,
         _ZACKD_VALID_MODES,
         _ZACKD_VALID_RIGS,
+        resolve_topic_rig_pool,
         resolve_zackd_visual_spec,
     )
     from pipeline.script_generator import _resolve_zackd_fields
@@ -4683,31 +4688,36 @@ def test_zackd_visual_resolver_dto_and_xray_sfx(tmp_path) -> None:
         "result",
         "aftermath",
     ]
-    assert [s.visualRig for s in multi.scenes[:6]] == [
+    fintech_pool = set(
+        resolve_topic_rig_pool(bp.title, slug="evergreen-credit-card-interchange-fees", sub_niche=bp.sub_niche)
+    )
+    assert fintech_pool == {"card_terminal", "receipt_printer", "money_flow_scale", "subscription_vault"}
+    assert [s.visualRig for s in multi.scenes[:4]] == [
         "card_terminal",
         "receipt_printer",
         "money_flow_scale",
         "subscription_vault",
-        "shrink_package",
-        "ai_chip_server",
     ]
-    assert [s.environmentId for s in multi.scenes[:6]] == [
+    assert {s.visualRig for s in multi.scenes[:6]} == fintech_pool
+    assert [s.environmentId for s in multi.scenes[:4]] == [
         "retail_checkout",
         "subscription_office",
         "warehouse_scale_bay",
         "bank_vault_desk",
-        "grocery_aisle",
-        "datacenter_aisle",
     ]
-    assert len({s.visualRig for s in multi.scenes[:6]}) == 6
-    assert len({s.environmentId for s in multi.scenes[:6]}) == 6
-    for idx in range(1, len(multi.scenes) - 1):
+    assert len({s.environmentId for s in multi.scenes[:6]}) >= 4
+    assert all(s.environmentId in _ZACKD_ALL_ENVIRONMENTS for s in multi.scenes)
+    for idx in range(1, len(multi.scenes)):
         assert multi.scenes[idx].visualRig != multi.scenes[idx - 1].visualRig
+        assert (multi.scenes[idx].visualRig, multi.scenes[idx].cameraFraming) != (
+            multi.scenes[idx - 1].visualRig,
+            multi.scenes[idx - 1].cameraFraming,
+        )
     assert multi.scenes[6].visualMode == "clay_cartoon"
     assert multi.scenes[6].environmentId == "retail_checkout"
     assert multi.scenes[6].sfx == "whoosh"
     assert multi.scenes[6].visualRig != multi.scenes[5].visualRig
-    assert all(s.visualRig in _ZACKD_VALID_RIGS for s in multi.scenes)
+    assert all(s.visualRig in _ZACKD_ALL_RIGS for s in multi.scenes)
 
     # Also verify receipt_breakdown in middle scenes routes to receipt_printer
     receipt_mid_bp = bp.model_copy(
@@ -4760,9 +4770,12 @@ def test_zackd_non_repeating_middle_rigs_environments_shot_beats_and_foley() -> 
     from pipeline.models import (
         RemotionProps,
         RenderedSceneProps,
+        _ZACKD_ALL_ENVIRONMENTS,
+        _ZACKD_ALL_RIGS,
         _ZACKD_VALID_CUTAWAYS,
         _ZACKD_VALID_ENVIRONMENTS,
         _ZACKD_VALID_RIGS,
+        resolve_topic_rig_pool,
     )
     from pipeline.script_generator import (
         DollarSplitPayload,
@@ -4800,14 +4813,14 @@ def test_zackd_non_repeating_middle_rigs_environments_shot_beats_and_foley() -> 
                 used_middle_rigs=used,
                 avoid_next_rig=avoid_next,
             )
-            assert rig in _ZACKD_VALID_RIGS
+            assert rig in _ZACKD_ALL_RIGS
             assert rig != prev_rig, f"Duplicate consecutive rig {rig} in niche={niche} at idx={idx}"
             if avoid_next is not None:
                 assert rig != avoid_next
             routed_rigs.append(rig)
             used.append(rig)
             prev_rig = rig
-        # Rotates broadly across the 6 rigs instead of getting stuck on one silhouette
+        # Rotates broadly across the 12-rig catalog instead of getting stuck on one silhouette
         assert len(set(routed_rigs)) >= 5
 
     # Explicit duplicate visual_rig overrides in middle scenes must still be broken cleanly
@@ -4838,12 +4851,19 @@ def test_zackd_non_repeating_middle_rigs_environments_shot_beats_and_foley() -> 
         scenes=forced_dup_scenes,
     )
     deduped = _apply_zackd_props(forced_props, bp, topic_slug="evergreen-credit-card-interchange-fees")
+    fintech_pool = set(
+        resolve_topic_rig_pool(bp.title, slug="evergreen-credit-card-interchange-fees", sub_niche=bp.sub_niche)
+    )
     assert deduped.scenes[2].visualRig == "money_flow_scale"
     assert deduped.scenes[3].visualRig != "money_flow_scale"
-    assert len({sc.visualRig for sc in deduped.scenes[:6]}) == 6
-    assert len({sc.environmentId for sc in deduped.scenes[:6]}) == 6
+    assert {sc.visualRig for sc in deduped.scenes[:6]} == fintech_pool
+    assert len({sc.environmentId for sc in deduped.scenes[:6]}) >= 4
     for idx in range(1, len(deduped.scenes)):
         assert deduped.scenes[idx].visualRig != deduped.scenes[idx - 1].visualRig
+        assert (deduped.scenes[idx].visualRig, deduped.scenes[idx].cameraFraming) != (
+            deduped.scenes[idx - 1].visualRig,
+            deduped.scenes[idx - 1].cameraFraming,
+        )
 
     # (b) environmentId, cutawayStyle, shotBeats population on _demo_blueprint() & _apply_zackd_props()
     assert bp.environment_id == "retail_checkout"
@@ -4877,14 +4897,14 @@ def test_zackd_non_repeating_middle_rigs_environments_shot_beats_and_foley() -> 
     )
     assert demo_props.environmentId == "retail_checkout"
     assert demo_props.cutawayStyle == "cross_section"
-    assert len({sc.visualRig for sc in demo_props.scenes[:6]}) == 6
-    assert len({sc.environmentId for sc in demo_props.scenes[:6]}) == 6
+    assert {sc.visualRig for sc in demo_props.scenes[:6]} == fintech_pool
+    assert len({sc.environmentId for sc in demo_props.scenes[:6]}) >= 4
     assert demo_props.scenes[0].visualRig == "card_terminal"
     assert demo_props.scenes[1].visualRig == "receipt_printer"
     assert demo_props.scenes[-1].visualMode == "clay_cartoon"
     assert demo_props.scenes[-1].environmentId == "retail_checkout"
 
-    # (b2) Unannotated 8-scene run still enforces zero repeats across S0..S5 & rotates cutawayStyle past scene 6
+    # (b2) Unannotated 8-scene run still enforces topic-coherent rigs & rotates cutawayStyle past scene 4
     raw_8_scenes = [
         RenderedSceneProps(
             scene_type=s.scene_type,
@@ -4910,12 +4930,17 @@ def test_zackd_non_repeating_middle_rigs_environments_shot_beats_and_foley() -> 
         bp,
         topic_slug="evergreen-credit-card-interchange-fees",
     )
-    assert len({sc.visualRig for sc in unannotated_8.scenes[:6]}) == 6
-    assert len({sc.environmentId for sc in unannotated_8.scenes[:6]}) == 6
-    assert unannotated_8.scenes[6].cutawayStyle != unannotated_8.scenes[5].cutawayStyle
-    assert unannotated_8.scenes[7].cutawayStyle != unannotated_8.scenes[6].cutawayStyle
+    assert {sc.visualRig for sc in unannotated_8.scenes[:6]} == fintech_pool
+    assert len({sc.environmentId for sc in unannotated_8.scenes[:6]}) >= 4
+    assert len({sc.cutawayStyle for sc in unannotated_8.scenes}) >= 2
+    for idx in range(1, len(unannotated_8.scenes)):
+        assert unannotated_8.scenes[idx].visualRig != unannotated_8.scenes[idx - 1].visualRig
+        assert (unannotated_8.scenes[idx].visualRig, unannotated_8.scenes[idx].cameraFraming) != (
+            unannotated_8.scenes[idx - 1].visualRig,
+            unannotated_8.scenes[idx - 1].cameraFraming,
+        )
     for sc in demo_props.scenes:
-        assert sc.environmentId in _ZACKD_VALID_ENVIRONMENTS
+        assert sc.environmentId in _ZACKD_ALL_ENVIRONMENTS
         assert sc.cutawayStyle in _ZACKD_VALID_CUTAWAYS
         assert len(sc.shotBeats) == 2
         assert sc.shotBeats[0].startRatio == 0.0
@@ -5105,7 +5130,7 @@ def test_zackd_non_repeating_middle_rigs_environments_shot_beats_and_foley() -> 
 
 def test_script_engine_dash_sanitization_and_diversity_routing() -> None:
     from pipeline.longform import LongFormBlueprintDTO, LongFormChapterDTO, _dto_to_longform_blueprint
-    from pipeline.models import resolve_default_environment
+    from pipeline.models import resolve_default_environment, resolve_topic_rig_pool
     from pipeline.script_generator import (
         _ZACKD_RIG_FOLEY,
         BarChartPayload,
@@ -5287,17 +5312,23 @@ def test_script_engine_dash_sanitization_and_diversity_routing() -> None:
         scenes=[hook_scene, receipt_scene, dollar_scene, stat_scene_custom, bar_scene, flow_scene, closer_scene],
     )
     short_bp = _dto_to_blueprint(short_dto)
+    short_pool = set(resolve_topic_rig_pool(short_bp.title, sub_niche=short_bp.sub_niche))
     assert "\u2014" not in short_bp.thumbnail_hook and "\u2013" not in short_bp.thumbnail_hook
     assert short_bp.thumbnail_hook == "CASH PAYS 2 to 3%"
-    assert len({sc.visual_rig for sc in short_bp.scenes[:6]}) == 6
+    assert short_pool == {"card_terminal", "receipt_printer", "money_flow_scale", "subscription_vault"}
+    assert {sc.visual_rig for sc in short_bp.scenes[:6]} == short_pool
     for i in range(1, len(short_bp.scenes)):
         assert short_bp.scenes[i].visual_rig != short_bp.scenes[i - 1].visual_rig
+        assert (short_bp.scenes[i].visual_rig, short_bp.scenes[i].camera_framing) != (
+            short_bp.scenes[i - 1].visual_rig,
+            short_bp.scenes[i - 1].camera_framing,
+        )
     assert short_bp.scenes[0].environment_id == "retail_checkout"
     assert short_bp.scenes[-1].environment_id == "retail_checkout"
     for sc in short_bp.scenes[1:-1]:
         assert sc.environment_id == resolve_default_environment(sc.visual_rig)  # type: ignore[arg-type]
-    assert all(sc.cutaway_style == "cross_section" for sc in short_bp.scenes[:6])
-    assert short_bp.scenes[6].cutaway_style == "exploded"
+    assert all(sc.cutaway_style == "cross_section" for sc in short_bp.scenes[:4])
+    assert len({sc.cutaway_style for sc in short_bp.scenes}) >= 2
     assert short_bp.scenes[0].sfx == "hook_hit"
     assert short_bp.scenes[1].sfx == "xray_scan"
     assert short_bp.scenes[2].sfx == _ZACKD_RIG_FOLEY[short_bp.scenes[2].visual_rig]
@@ -5358,22 +5389,26 @@ def test_script_engine_dash_sanitization_and_diversity_routing() -> None:
         ],
     )
     lf_bp = _dto_to_longform_blueprint(lf_dto)
+    lf_pool = set(resolve_topic_rig_pool(lf_bp.title, sub_niche=lf_bp.sub_niche))
     for ch in lf_bp.chapters:
         assert "\u2014" not in ch.chapter_title and "\u2013" not in ch.chapter_title
     assert "\u2014" not in lf_bp.thumbnail_hook and "\u2013" not in lf_bp.thumbnail_hook
     flat = lf_bp.scenes
     assert len(flat) == 10
-    assert len({sc.visual_rig for sc in flat[:6]}) == 6
+    assert {sc.visual_rig for sc in flat[:6]} <= lf_pool
+    assert len({sc.visual_rig for sc in flat[:6]}) >= 4
     for i in range(1, len(flat)):
         assert flat[i].visual_rig != flat[i - 1].visual_rig
+        assert (flat[i].visual_rig, flat[i].camera_framing) != (
+            flat[i - 1].visual_rig,
+            flat[i - 1].camera_framing,
+        )
     assert flat[0].environment_id == "bank_vault_desk"
     assert flat[-1].environment_id == "bank_vault_desk"
     for sc in flat[1:-1]:
         assert sc.environment_id == resolve_default_environment(sc.visual_rig)  # type: ignore[arg-type]
-    assert all(sc.cutaway_style == "cross_section" for sc in flat[:6])
-    assert flat[6].cutaway_style == "exploded"
-    assert flat[7].cutaway_style == "xray_shell"
-    assert flat[8].cutaway_style == "cross_section"
+    assert all(sc.cutaway_style == "cross_section" for sc in flat[:4])
+    assert len({sc.cutaway_style for sc in flat}) >= 2
     assert flat[1].sfx == "xray_scan"
     assert flat[2].sfx == _ZACKD_RIG_FOLEY[flat[2].visual_rig]
     assert flat[3].sfx == "pop"
@@ -5457,7 +5492,462 @@ def test_extract_json_object_repairs_trailing_commas_and_unwraps_envelopes() -> 
     }
 
 
+def test_youtube_upload_pause_fail_closed_and_workflows(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from datetime import datetime, timezone
+    from pathlib import Path
+    from types import SimpleNamespace
 
+    from pipeline import main as pm
+    from pipeline.community_polls import CommunityPollPayload
+    from pipeline.config import load_settings
+    from pipeline.models import (
+        CriticVerdict,
+        RemotionProps,
+        RenderedSceneProps,
+        TopicCandidate,
+    )
+
+    # 1. Config defaults fail-closed to False
+    monkeypatch.delenv("YOUTUBE_UPLOAD_ENABLED", raising=False)
+    assert load_settings().youtube_upload_enabled is False
+    monkeypatch.setenv("YOUTUBE_UPLOAD_ENABLED", "false")
+    assert load_settings().youtube_upload_enabled is False
+
+    # 2. run_daily() with dry_run=False and youtube_upload_enabled=False skips upload_short()
+    #    while STILL calling send_short_preview and send_community_pack
+    bp = pm._demo_blueprint()
+    topic = TopicCandidate(
+        slug="pause-check-topic",
+        title=bp.title,
+        source_name="Test",
+        source_url="https://example.com/fees",
+        summary="Merchants absorb credit card processing fees inside shelf prices.",
+    )
+    events: list[str] = []
+
+    class PauseCheckDB:
+        def __init__(self, _url: str):
+            pass
+
+        def ensure_schema(self, _sql: Path) -> None:
+            pass
+
+        def get_video_by_run_id(self, run_id: str):
+            return None
+
+        def get_recent_topic_slugs_and_titles(self, limit: int = 300):
+            return []
+
+        def get_prompt_weights(self):
+            return {}
+
+        def insert_topic_if_new(self, cand, status="queued"):
+            return "00000000-0000-0000-0000-000000000002"
+
+        def get_daily_quota_usage(self, usage_date):
+            return {"units_used": 0, "uploads_count": 0}
+
+        def upsert_video_run(self, **kw) -> None:
+            assert kw["publish_status"] == "rendered"
+            assert kw["youtube_video_id"] is None
+            events.append("upsert_video_run")
+
+    fake_settings = SimpleNamespace(
+        root_dir=tmp_path,
+        remotion_dir=tmp_path / "remotion",
+        models_dir=tmp_path / "models",
+        assets_dir=tmp_path / "assets",
+        out_dir=tmp_path / "out",
+        database_url="postgresql://mock/mock",
+        gemini_api_key="dummy",
+        gemini_model="gemini-2.5-flash",
+        kokoro_model_path=tmp_path / "m.onnx",
+        kokoro_voices_path=tmp_path / "v.bin",
+        kokoro_voice="af_heart",
+        kokoro_voice_pool=["af_heart"],
+        kokoro_speed=1.05,
+        youtube_client_id="cid",
+        youtube_client_secret="csec",
+        youtube_refresh_token="rtok",
+        youtube_privacy_status="scheduled",
+        youtube_publish_time_utc="20:00",
+        youtube_daily_quota_limit=4800,
+        youtube_synthetic_media=False,
+        youtube_public_stats_viewable=False,
+        youtube_upload_enabled=False,
+        telegram_bot_token="tok",
+        telegram_chat_id="12345",
+        telegram_extra_chat_ids=(),
+        pexels_api_key="",
+        remotion_concurrency=1,
+        fps=30,
+        dry_run=False,
+    )
+    (tmp_path / "sql").mkdir(parents=True)
+    (tmp_path / "sql" / "001_init.sql").write_text("", encoding="utf-8")
+
+    class MondayDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime(2026, 12, 28, 12, 0, tzinfo=tz or timezone.utc)  # Monday
+
+    monkeypatch.setattr(pm, "datetime", MondayDateTime)
+    monkeypatch.setattr(pm, "load_settings", lambda: fake_settings)
+    monkeypatch.setattr(pm, "ensure_audio_assets", lambda p: None)
+    monkeypatch.setattr(pm, "ensure_kokoro_models", lambda p: (tmp_path / "m.onnx", tmp_path / "v.bin"))
+    monkeypatch.setattr(pm, "NeonDB", PauseCheckDB)
+    monkeypatch.setattr(pm, "fetch_candidate_topics", lambda: [topic])
+    monkeypatch.setattr(
+        pm,
+        "create_verified_blueprint",
+        lambda **kw: (topic, bp, CriticVerdict(approved=True, factual_score=9, retention_score=9, policy_safe=True, reasons=[])),
+    )
+    monkeypatch.setattr(
+        pm,
+        "synthesize_short_audio",
+        lambda **kw: RemotionProps(
+            runId=kw["run_id"],
+            fps=30,
+            totalDurationInFrames=900,
+            accentColor="#22C55E",
+            seriesBadge="AMERICAN MARKUP",
+            musicFile="sfx/ambient_bed.wav",
+            scenes=[
+                RenderedSceneProps(
+                    scene_type="hook_split",
+                    durationInFrames=900,
+                    startFrame=0,
+                    audioFile="render_audio/scene_0.wav",
+                    sfx="whoosh",
+                    captions=[],
+                    data={},
+                )
+            ],
+        ),
+    )
+    monkeypatch.setattr(pm, "prepare_remotion_public", lambda **kw: tmp_path / "props.json")
+    monkeypatch.setattr(pm, "populate_scene_broll", lambda **kw: kw["props"])
+    monkeypatch.setattr(pm, "render_short_mp4", lambda **kw: kw["output_mp4"])
+    monkeypatch.setattr(pm, "generate_thumbnail", lambda **kw: kw["output_path"])
+    monkeypatch.setattr(pm, "verify_rendered_mp4", lambda *a, **kw: {"ok": True, "errors": [], "warnings": [], "metrics": {}})
+    monkeypatch.setattr(
+        pm,
+        "upload_short",
+        lambda **kw: (_ for _ in ()).throw(AssertionError("upload_short must NOT run when YOUTUBE_UPLOAD_ENABLED=false")),
+    )
+    monkeypatch.setattr(pm, "send_short_preview", lambda **kw: events.append("send_short_preview") or True)
+    monkeypatch.setattr(
+        pm,
+        "generate_community_pack",
+        lambda **kw: CommunityPollPayload(
+            poll_question="Who pays the 3% card fee?",
+            poll_options=["Cash buyers", "Card users", "Issuing banks", "Retailers"],
+            poll_follow_up_reply="Merchants fold swipe fees directly into shelf tags.",
+            image_post_caption="Card fees shift into shelf prices across US retail.",
+        ),
+    )
+    monkeypatch.setattr(pm, "send_community_pack", lambda **kw: events.append("send_community_pack") or True)
+
+    rc = pm.run_daily(pm.parse_args(["--run-id=test-pause-01"]))
+    assert rc == 0
+    assert events == ["upsert_video_run", "send_short_preview", "send_community_pack"]
+
+    # 3. GitHub workflows pass YOUTUBE_UPLOAD_ENABLED (default false) and set SKIP_RENDERED="true" when disabled
+    repo_root = Path(__file__).resolve().parent.parent
+    for wf_name in ("daily_short.yml", "weekly_deep_dive.yml"):
+        wf_text = (repo_root / ".github" / "workflows" / wf_name).read_text(encoding="utf-8")
+        assert "YOUTUBE_UPLOAD_ENABLED: ${{ vars.YOUTUBE_UPLOAD_ENABLED || 'false' }}" in wf_text
+        assert 'YOUTUBE_UPLOAD_ENABLED="${{ vars.YOUTUBE_UPLOAD_ENABLED || \'false\' }}"' in wf_text
+        assert 'if [ "$DRY_RUN" = "true" ] || [ "$YOUTUBE_UPLOAD_ENABLED" != "true" ]; then' in wf_text
+        assert 'SKIP_RENDERED="true"' in wf_text
+
+
+def test_topic_coherent_choreography_and_prop_synthesis() -> None:
+    from pipeline.models import resolve_topic_rig_pool
+    from pipeline.script_generator import (
+        BarChartPayload,
+        BarItemPayload,
+        DollarSplitPayload,
+        DollarSplitSegmentPayload,
+        GeminiBlueprintDTO,
+        GeminiSceneDTO,
+        HookSplitPayload,
+        LoopCloserPayload,
+        ReceiptBreakdownPayload,
+        ReceiptLineItemPayload,
+        StatCounterPayload,
+        _dto_to_blueprint,
+        synthesize_scene_prop_fields,
+    )
+
+    cases = [
+        (
+            "Why lawyers charge 800 dollars an hour",
+            "us_business_money",
+            {"filing_ledger_press", "medical_billing_desk", "receipt_printer", "money_flow_scale", "subscription_vault"},
+            {"shrink_package", "ai_chip_server"},
+            HookSplitPayload(
+                kicker="BILLABLE HOUR",
+                headline="WHY LAWYERS BILL $800",
+                left_label="Base Cost",
+                left_value="$240",
+                right_label="Client Rate",
+                right_value="$800",
+            ),
+            ReceiptBreakdownPayload(
+                receipt_title="LAW FIRM INVOICE",
+                items=[
+                    ReceiptLineItemPayload(label="Associate", amount="$320", highlight=False, tag="TIME"),
+                    ReceiptLineItemPayload(label="Partner", amount="$480", highlight=True, tag="MARKUP"),
+                ],
+                total_label="Hourly Total",
+                total_value="$800",
+                stamp_text="BILLED",
+            ),
+            DollarSplitPayload(
+                split_title="HOURLY SPLIT",
+                total_bill="$800/HR",
+                segments=[
+                    DollarSplitSegmentPayload(label="Partner", share_pct=60, display_amount="$480", highlight=True),
+                    DollarSplitSegmentPayload(label="Overhead", share_pct=40, display_amount="$320", highlight=False),
+                ],
+                footnote="BigLaw billing structure",
+            ),
+            StatCounterPayload(
+                eyebrow="UTILIZATION",
+                number_prefix="",
+                target_number=92,
+                number_suffix="%",
+                decimals=0,
+                caption="Billable hour target across associates",
+            ),
+            "$800",
+        ),
+        (
+            "Why airlines charge extra baggage fees",
+            "consumer_economics",
+            {"airline_cabin_seat", "receipt_printer", "money_flow_scale", "filing_ledger_press"},
+            {"shrink_package", "ai_chip_server", "card_terminal"},
+            HookSplitPayload(
+                kicker="GATE FEE",
+                headline="BAG FEES JUMP TO $65",
+                left_label="Base Fare",
+                left_value="$89",
+                right_label="Carry-On",
+                right_value="$65",
+            ),
+            ReceiptBreakdownPayload(
+                receipt_title="CABIN ADD-ONS",
+                items=[
+                    ReceiptLineItemPayload(label="Seat Fee", amount="$29", highlight=False, tag="OPT"),
+                    ReceiptLineItemPayload(label="Bag Fee", amount="$65", highlight=True, tag="GATE"),
+                ],
+                total_label="Extras Total",
+                total_value="$94",
+                stamp_text="UNBUNDLED",
+            ),
+            DollarSplitPayload(
+                split_title="REVENUE SPLIT",
+                total_bill="$94",
+                segments=[
+                    DollarSplitSegmentPayload(label="Bag Fees", share_pct=69, display_amount="$65", highlight=True),
+                    DollarSplitSegmentPayload(label="Seat Pick", share_pct=31, display_amount="$29", highlight=False),
+                ],
+                footnote="Domestic budget ticket add-ons",
+            ),
+            StatCounterPayload(
+                eyebrow="MARGIN BOOST",
+                number_prefix="",
+                target_number=38,
+                number_suffix="%",
+                decimals=0,
+                caption="Ancillary share of carrier profit",
+            ),
+            "$65",
+        ),
+        (
+            "NVIDIA GPU margins",
+            "ai_business_models",
+            {"ai_chip_server", "stock_ticker_tower", "money_flow_scale", "shipping_container"},
+            {"shrink_package", "airline_cabin_seat", "card_terminal"},
+            HookSplitPayload(
+                kicker="SILICON MARGIN",
+                headline="H100 CHIPS CLEAR 75%",
+                left_label="Chip Cost",
+                left_value="$4K",
+                right_label="List Price",
+                right_value="$30K",
+            ),
+            ReceiptBreakdownPayload(
+                receipt_title="DATA CENTER BILL",
+                items=[
+                    ReceiptLineItemPayload(label="Wafer", amount="$4K", highlight=False, tag="FAB"),
+                    ReceiptLineItemPayload(label="CUDA Stack", amount="$26K", highlight=True, tag="MOAT"),
+                ],
+                total_label="GPU Price",
+                total_value="$30K",
+                stamp_text="75% GM",
+            ),
+            DollarSplitPayload(
+                split_title="CHIP ECONOMICS",
+                total_bill="$30K",
+                segments=[
+                    DollarSplitSegmentPayload(label="Gross Margin", share_pct=75, display_amount="$22.5K", highlight=True),
+                    DollarSplitSegmentPayload(label="Hardware", share_pct=25, display_amount="$7.5K", highlight=False),
+                ],
+                footnote="Enterprise AI rack unit",
+            ),
+            StatCounterPayload(
+                eyebrow="GROSS MARGIN",
+                number_prefix="",
+                target_number=75,
+                number_suffix="%",
+                decimals=0,
+                caption="Data center accelerator margin",
+            ),
+            "$30K",
+        ),
+    ]
+
+    for title, sub_niche, expected_pool, forbidden_rigs, hook, receipt, split, stat, expected_metric in cases:
+        pool = resolve_topic_rig_pool(title, sub_niche=sub_niche)
+        assert set(pool) == expected_pool
+        assert set(pool).isdisjoint(forbidden_rigs)
+
+        dto = GeminiBlueprintDTO(
+            hook_style="hidden_mechanism",
+            sub_niche=sub_niche,
+            accent_color="#22C55E",
+            title=title,
+            description=f"Breakdown of {title} unit economics in the United States.",
+            tags=["economics", "business", "us money", "margins", "pricing"],
+            pinned_comment="What surprised you most about this cost breakdown?",
+            scenes=[
+                GeminiSceneDTO(
+                    scene_type="hook_split",
+                    narration="How does this bill climb so fast overnight?",
+                    sfx="whoosh",
+                    hook_split=hook,
+                ),
+                GeminiSceneDTO(
+                    scene_type="receipt_breakdown",
+                    narration="the invoice stacks hidden overhead and markup lines right on top of the base cost,",
+                    sfx="whoosh",
+                    receipt_breakdown=receipt,
+                ),
+                GeminiSceneDTO(
+                    scene_type="dollar_split",
+                    narration="sending most of every dollar straight into margin instead of direct labor or parts,",
+                    sfx="whoosh",
+                    dollar_split=split,
+                ),
+                GeminiSceneDTO(
+                    scene_type="stat_counter",
+                    narration="keeping recurring margins elevated even when headline competition looks fierce across the sector,",
+                    sfx="whoosh",
+                    stat_counter=stat,
+                ),
+                GeminiSceneDTO(
+                    scene_type="loop_closer",
+                    narration="which is the exact pricing engine behind",
+                    sfx="whoosh",
+                    loop_closer=LoopCloserPayload(
+                        takeaway_label="PAYOFF",
+                        payoff_headline="Follow The Real Margin",
+                        loop_prompt="CHECK THE BILL ->",
+                    ),
+                ),
+            ],
+        )
+        bp = _dto_to_blueprint(dto)
+        assigned_rigs = [sc.visual_rig for sc in bp.scenes]
+        assert set(assigned_rigs) <= expected_pool
+        assert set(assigned_rigs).isdisjoint(forbidden_rigs)
+        assert len(set(assigned_rigs)) >= 3
+        for idx in range(1, len(bp.scenes)):
+            assert (bp.scenes[idx].visual_rig, bp.scenes[idx].camera_framing) != (
+                bp.scenes[idx - 1].visual_rig,
+                bp.scenes[idx - 1].camera_framing,
+            )
+
+        # Grounded prop synthesis produces real topic numbers without leaked placeholders
+        hook_props = synthesize_scene_prop_fields("hook_split", hook.model_dump())
+        assert hook_props["prop_metric"] == expected_metric
+        assert hook_props["prop_title"]
+        assert hook_props["prop_sublabel"]
+        assert hook_props["prop_items"]
+
+        for sc in bp.scenes:
+            serialized = str(sc.model_dump()).upper()
+            assert "CRUNCH 18 OZ" not in serialized
+            assert "CARD FEES TAX CASH" not in serialized
+            assert "$100" not in (sc.prop_metric or "")
+            assert "$100" not in (sc.prop_title or "")
+
+
+def test_policy_check_placeholder_leaks_and_evergreen_pool_consistency() -> None:
+    from pipeline.discovery import EVERGREEN_BANK
+    from pipeline.main import _demo_blueprint
+    from pipeline.models import _ZACKD_EVERGREEN_SPECS, resolve_topic_rig_pool, resolve_zackd_visual_spec
+
+    base = _demo_blueprint()
+
+    # 1. Placeholder leak rejection on unrelated topics
+    legal_bp = base.model_copy(
+        update={
+            "title": "Why Lawyers Charge $800 an Hour",
+            "scenes": [
+                base.scenes[0].model_copy(update={"headline": "CARD FEES TAX CASH"}),
+                base.scenes[1].model_copy(update={"prop_title": "CRUNCH 18 OZ"}),
+                *base.scenes[2:],
+            ],
+        }
+    )
+    issues = _deterministic_policy_check(
+        legal_bp,
+        topic_title="Why Lawyers Charge $800 an Hour",
+        topic_slug="lawyers-charge-800-hour",
+    )
+    assert any("CARD FEES TAX CASH" in msg for msg in issues)
+    assert any("CRUNCH 18 OZ" in msg for msg in issues)
+
+    # Allowed on matching topics (no placeholder leak error raised)
+    shrink_bp = base.model_copy(
+        update={
+            "title": "Why Cereal Boxes Shrink From 18 oz",
+            "scenes": [
+                base.scenes[0].model_copy(update={"headline": "SMALLER BOX SAME PRICE"}),
+                base.scenes[1].model_copy(update={"prop_title": "CRUNCH 18 OZ"}),
+                *base.scenes[2:],
+            ],
+        }
+    )
+    shrink_issues = _deterministic_policy_check(
+        shrink_bp,
+        topic_title="Why Cereal Boxes Shrink From 18 oz",
+        topic_slug="evergreen-shrinkflation-hidden-price",
+    )
+    assert not any("CRUNCH 18 OZ" in msg for msg in shrink_issues)
+
+    # 2. 100% topic-pool consistency across all 32 EVERGREEN_BANK slugs (both title+slug and slug-only)
+    assert len(EVERGREEN_BANK) == 32
+    assert {t.slug for t in EVERGREEN_BANK} == set(_ZACKD_EVERGREEN_SPECS.keys())
+    for topic in EVERGREEN_BANK:
+        spec = resolve_zackd_visual_spec(topic.title, slug=topic.slug)
+        pool_from_title = resolve_topic_rig_pool(topic.title, slug=topic.slug)
+        pool_from_slug = resolve_topic_rig_pool(
+            topic.slug.replace("evergreen-", "").replace("-", " "),
+            slug=topic.slug,
+        )
+        assert spec["visual_rig"] in pool_from_title, f"{topic.slug}: {spec['visual_rig']} missing from {pool_from_title}"
+        assert spec["visual_rig"] in pool_from_slug, f"{topic.slug}: {spec['visual_rig']} missing from {pool_from_slug}"
+
+    # 3. Non-evergreen legal/airline/NVIDIA queries stay strictly domain-coherent
+    assert "shrink_package" not in resolve_topic_rig_pool("Why lawyers charge 800 dollars an hour")
+    assert "ai_chip_server" not in resolve_topic_rig_pool("Why lawyers charge 800 dollars an hour")
+    assert "filing_ledger_press" in resolve_topic_rig_pool("Why lawyers charge 800 dollars an hour")
+    assert "airline_cabin_seat" in resolve_topic_rig_pool("Why airlines charge extra baggage fees")
+    assert "ai_chip_server" in resolve_topic_rig_pool("NVIDIA GPU margins")
 
 
 

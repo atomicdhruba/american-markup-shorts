@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import type { EnvironmentId } from "./types";
+import type { EnvironmentId, LightingMood } from "./types";
 
 export const UP = new THREE.Vector3(0, 1, 0);
 
@@ -343,12 +343,257 @@ const ENVIRONMENT_LIGHTING_PRESETS: Record<EnvironmentId, EnvironmentLightingPre
     exposure: 1.05,
     envIntensity: 0.26,
   },
+  trading_floor_wall: {
+    id: "trading_floor_wall",
+    skyTopHex: "#0b1922",
+    skyBottomHex: "#050b12",
+    skyAccentHex: "#0f3f4a",
+    fogHex: 0x07131c,
+    fogNear: 8,
+    fogFar: 22,
+    keyHex: 0xe0f2fe,
+    keyIntensity: 2.15,
+    keyPos: [-4, 9, 6],
+    fillHex: 0x10b981,
+    fillIntensity: 0.34,
+    fillPos: [6, 4, 5],
+    rimHex: 0x22d3ee,
+    rimIntensity: 1.55,
+    rimPos: [5, 6, -8],
+    hemiSkyHex: 0x38bdf8,
+    hemiGroundHex: 0x0a141c,
+    hemiIntensity: 0.16,
+    exposure: 1.06,
+    envIntensity: 0.3,
+  },
+  airport_gate_desk: {
+    id: "airport_gate_desk",
+    skyTopHex: "#243b55",
+    skyBottomHex: "#101b29",
+    skyAccentHex: "#4d789f",
+    fogHex: 0x19293d,
+    fogNear: 10,
+    fogFar: 26,
+    keyHex: 0xf0f7ff,
+    keyIntensity: 2.45,
+    keyPos: [-3, 11, 6],
+    fillHex: 0x93c5fd,
+    fillIntensity: 0.44,
+    fillPos: [6, 5, 5],
+    rimHex: 0xfde68a,
+    rimIntensity: 1.0,
+    rimPos: [4, 7, -8],
+    hemiSkyHex: 0xbfdbfe,
+    hemiGroundHex: 0x1e293b,
+    hemiIntensity: 0.26,
+    exposure: 1.06,
+    envIntensity: 0.34,
+  },
+  clinic_pharmacy_counter: {
+    id: "clinic_pharmacy_counter",
+    skyTopHex: "#1b333a",
+    skyBottomHex: "#0d1a20",
+    skyAccentHex: "#2d6a78",
+    fogHex: 0x13262c,
+    fogNear: 9,
+    fogFar: 23,
+    keyHex: 0xf4fcff,
+    keyIntensity: 2.5,
+    keyPos: [-2, 10, 6],
+    fillHex: 0x99f6e4,
+    fillIntensity: 0.38,
+    fillPos: [6, 5, 5],
+    rimHex: 0x38bdf8,
+    rimIntensity: 1.15,
+    rimPos: [4, 6, -8],
+    hemiSkyHex: 0xcffafe,
+    hemiGroundHex: 0x162429,
+    hemiIntensity: 0.24,
+    exposure: 1.06,
+    envIntensity: 0.32,
+  },
+  port_customs_dock: {
+    id: "port_customs_dock",
+    skyTopHex: "#232a33",
+    skyBottomHex: "#0f1318",
+    skyAccentHex: "#473b2d",
+    fogHex: 0x171c24,
+    fogNear: 9,
+    fogFar: 25,
+    keyHex: 0xffd28c,
+    keyIntensity: 2.4,
+    keyPos: [-5, 10, 5],
+    fillHex: 0x7c90a8,
+    fillIntensity: 0.3,
+    fillPos: [6, 4, 5],
+    rimHex: 0xf59e0b,
+    rimIntensity: 1.35,
+    rimPos: [5, 5, -8],
+    hemiSkyHex: 0x8ea0b5,
+    hemiGroundHex: 0x1b1a18,
+    hemiIntensity: 0.18,
+    exposure: 1.05,
+    envIntensity: 0.27,
+  },
+};
+
+export interface LightingMoodOverride {
+  readonly skyTopHex: string;
+  readonly skyBottomHex: string;
+  readonly skyAccentHex: string;
+  readonly fogHex: number;
+  readonly keyHex: number;
+  readonly keyIntensity: number;
+  readonly fillHex: number;
+  readonly fillIntensity: number;
+  readonly rimHex: number;
+  readonly rimIntensity: number;
+  readonly hemiSkyHex: number;
+  readonly hemiGroundHex: number;
+  readonly hemiIntensity: number;
+  readonly exposure: number;
+  readonly envIntensity: number;
+}
+
+export const LIGHTING_MOOD_OVERRIDES: Record<LightingMood, LightingMoodOverride> = {
+  warm_retail: {
+    skyTopHex: "#232938",
+    skyBottomHex: "#0f131f",
+    skyAccentHex: "#4a3b2c",
+    fogHex: 0x171c29,
+    keyHex: 0xffe4c4,
+    keyIntensity: 2.35,
+    fillHex: 0x86a8cc,
+    fillIntensity: 0.34,
+    rimHex: 0xffb74d,
+    rimIntensity: 1.2,
+    hemiSkyHex: 0x9ab4d4,
+    hemiGroundHex: 0x241c15,
+    hemiIntensity: 0.2,
+    exposure: 1.05,
+    envIntensity: 0.3,
+  },
+  cold_tech: {
+    skyTopHex: "#0b182a",
+    skyBottomHex: "#050a14",
+    skyAccentHex: "#15406b",
+    fogHex: 0x091322,
+    keyHex: 0xdbeafe,
+    keyIntensity: 2.15,
+    fillHex: 0x38bdf8,
+    fillIntensity: 0.32,
+    rimHex: 0x22d3ee,
+    rimIntensity: 1.65,
+    hemiSkyHex: 0x60a5fa,
+    hemiGroundHex: 0x0a1220,
+    hemiIntensity: 0.15,
+    exposure: 1.04,
+    envIntensity: 0.29,
+  },
+  noir_vault: {
+    skyTopHex: "#14161d",
+    skyBottomHex: "#07090d",
+    skyAccentHex: "#382c1a",
+    fogHex: 0x0d1016,
+    keyHex: 0xffd28a,
+    keyIntensity: 2.6,
+    fillHex: 0x526580,
+    fillIntensity: 0.2,
+    rimHex: 0xf59e0b,
+    rimIntensity: 1.45,
+    hemiSkyHex: 0x5c6f8c,
+    hemiGroundHex: 0x120e0a,
+    hemiIntensity: 0.12,
+    exposure: 1.08,
+    envIntensity: 0.24,
+  },
+  clinical_white: {
+    skyTopHex: "#203942",
+    skyBottomHex: "#0f1e24",
+    skyAccentHex: "#428391",
+    fogHex: 0x162b33,
+    keyHex: 0xf8fdff,
+    keyIntensity: 2.55,
+    fillHex: 0xa5f3fc,
+    fillIntensity: 0.48,
+    rimHex: 0x38bdf8,
+    rimIntensity: 1.1,
+    hemiSkyHex: 0xe0f2fe,
+    hemiGroundHex: 0x1b2b30,
+    hemiIntensity: 0.28,
+    exposure: 1.07,
+    envIntensity: 0.35,
+  },
+  market_neon: {
+    skyTopHex: "#0a1c1e",
+    skyBottomHex: "#050b10",
+    skyAccentHex: "#0f4c3f",
+    fogHex: 0x071518,
+    keyHex: 0xd1fae5,
+    keyIntensity: 2.2,
+    fillHex: 0x10b981,
+    fillIntensity: 0.36,
+    rimHex: 0xf59e0b,
+    rimIntensity: 1.55,
+    hemiSkyHex: 0x34d399,
+    hemiGroundHex: 0x0a1412,
+    hemiIntensity: 0.17,
+    exposure: 1.06,
+    envIntensity: 0.3,
+  },
+  daylight_terminal: {
+    skyTopHex: "#2b4564",
+    skyBottomHex: "#122030",
+    skyAccentHex: "#5b89b5",
+    fogHex: 0x1d3147,
+    keyHex: 0xfff8ec,
+    keyIntensity: 2.5,
+    fillHex: 0xbfdbfe,
+    fillIntensity: 0.46,
+    rimHex: 0x7dd3fc,
+    rimIntensity: 1.05,
+    hemiSkyHex: 0xdbeafe,
+    hemiGroundHex: 0x202c3a,
+    hemiIntensity: 0.28,
+    exposure: 1.06,
+    envIntensity: 0.36,
+  },
+  amber_industrial: {
+    skyTopHex: "#28211b",
+    skyBottomHex: "#100d0a",
+    skyAccentHex: "#4d3b24",
+    fogHex: 0x1c1712,
+    keyHex: 0xffcf86,
+    keyIntensity: 2.55,
+    fillHex: 0x7c8b9e,
+    fillIntensity: 0.26,
+    rimHex: 0xffe14d,
+    rimIntensity: 1.38,
+    hemiSkyHex: 0x8fa0b2,
+    hemiGroundHex: 0x1c1610,
+    hemiIntensity: 0.15,
+    exposure: 1.06,
+    envIntensity: 0.26,
+  },
 };
 
 export function createEnvironmentLightingPreset(
-  envId: EnvironmentId
+  envId: EnvironmentId,
+  lightingMood?: LightingMood | null
 ): EnvironmentLightingPreset {
-  return ENVIRONMENT_LIGHTING_PRESETS[envId] ?? ENVIRONMENT_LIGHTING_PRESETS.retail_checkout;
+  const base =
+    ENVIRONMENT_LIGHTING_PRESETS[envId] ?? ENVIRONMENT_LIGHTING_PRESETS.retail_checkout;
+  if (!lightingMood) {
+    return base;
+  }
+  const ov = LIGHTING_MOOD_OVERRIDES[lightingMood];
+  if (!ov) {
+    return base;
+  }
+  return {
+    ...base,
+    ...ov,
+  };
 }
 
 export function createMoodyBackdropTexture(
@@ -824,8 +1069,12 @@ export interface StudioContext {
   readonly hemiLight: THREE.HemisphereLight;
   readonly glowLight: THREE.PointLight;
   readonly tabletop: THREE.Group;
-  readonly setEnvironment: (envId: EnvironmentId) => EnvironmentLightingPreset;
+  readonly setEnvironment: (
+    envId: EnvironmentId,
+    lightingMood?: LightingMood | null
+  ) => EnvironmentLightingPreset;
   readonly getEnvironmentId: () => EnvironmentId;
+  readonly getLightingMood: () => LightingMood | null;
   readonly renderFrame: (opts: {
     target: THREE.Vector3;
     frame: number;
@@ -849,18 +1098,20 @@ export function applyEnvironmentContext(
     | "hemiLight"
   >,
   envId: EnvironmentId,
-  backdropTexCache?: Map<EnvironmentId, THREE.CanvasTexture>
+  backdropTexCache?: Map<string, THREE.CanvasTexture>,
+  lightingMood?: LightingMood | null
 ): EnvironmentLightingPreset {
-  const preset = createEnvironmentLightingPreset(envId);
+  const preset = createEnvironmentLightingPreset(envId, lightingMood);
+  const cacheKey = `${envId}|${lightingMood ?? "default"}`;
 
-  let bgTex = backdropTexCache?.get(envId);
+  let bgTex = backdropTexCache?.get(cacheKey);
   if (!bgTex) {
     bgTex = createMoodyBackdropTexture(
       preset.skyTopHex,
       preset.skyBottomHex,
       preset.skyAccentHex
     );
-    backdropTexCache?.set(envId, bgTex);
+    backdropTexCache?.set(cacheKey, bgTex);
   }
   ctx.scene.background = bgTex;
 
@@ -933,7 +1184,8 @@ export function createStudioContext(
   let curW = Math.max(1, Math.round(width));
   let curH = Math.max(1, Math.round(height));
   let activeEnvId: EnvironmentId = "retail_checkout";
-  const backdropCache = new Map<EnvironmentId, THREE.CanvasTexture>();
+  let activeLightingMood: LightingMood | null = null;
+  const backdropCache = new Map<string, THREE.CanvasTexture>();
 
   const isSoftwareGl = detectSoftwareWebGL(canvas);
   const renderScale = isSoftwareGl ? 0.58 : 1.0;
@@ -1035,12 +1287,14 @@ export function createStudioContext(
   const tabletop = createLimestoneTabletop(seed);
   scene.add(tabletop);
 
-  const setEnvironment: StudioContext["setEnvironment"] = (envId) => {
+  const setEnvironment: StudioContext["setEnvironment"] = (envId, lightingMood = null) => {
     activeEnvId = envId;
+    activeLightingMood = lightingMood ?? null;
     return applyEnvironmentContext(
       { renderer, scene, keyLight, fillLight, rimLight, hemiLight },
       envId,
-      backdropCache
+      backdropCache,
+      activeLightingMood
     );
   };
 
@@ -1094,6 +1348,7 @@ export function createStudioContext(
     tabletop,
     setEnvironment,
     getEnvironmentId: () => activeEnvId,
+    getLightingMood: () => activeLightingMood,
     renderFrame,
     resize,
     dispose,

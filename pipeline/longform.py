@@ -59,6 +59,8 @@ class LongFormBlueprintDTO(BaseModel):
     visual_rig: str | None = None
     environment_id: str | None = None
     cutaway_style: str | None = None
+    lighting_mood: str | None = None
+    character_outfit_hex: str | None = None
     xray_focus: str | None = None
     chapters: list[LongFormChapterDTO]
 
@@ -109,6 +111,8 @@ def _dto_to_longform_blueprint(dto: LongFormBlueprintDTO, *, topic_slug: str = "
         dto.xray_focus,
         raw_env=dto.environment_id,
         raw_cutaway=dto.cutaway_style,
+        raw_lighting_mood=dto.lighting_mood,
+        raw_outfit_hex=dto.character_outfit_hex,
         title=clean_title,
         topic_slug=topic_slug,
         sub_niche=dto.sub_niche.strip(),
@@ -120,6 +124,11 @@ def _dto_to_longform_blueprint(dto: LongFormBlueprintDTO, *, topic_slug: str = "
         primary_rig=visual["visual_rig"],
         primary_env=visual["environment_id"],
         primary_cutaway=visual["cutaway_style"],
+        title=clean_title,
+        topic_slug=topic_slug,
+        sub_niche=dto.sub_niche.strip(),
+        primary_lighting_mood=visual["lighting_mood"],
+        outfit_hex=visual["character_outfit_hex"],
     )
     return LongFormBlueprint.model_validate(
         {
@@ -136,6 +145,8 @@ def _dto_to_longform_blueprint(dto: LongFormBlueprintDTO, *, topic_slug: str = "
             "visual_rig": visual["visual_rig"],
             "environment_id": visual["environment_id"],
             "cutaway_style": visual["cutaway_style"],
+            "lighting_mood": visual["lighting_mood"],
+            "character_outfit_hex": visual["character_outfit_hex"],
             "xray_focus": visual["xray_focus"],
             "synthetic_media_disclosure": False,
             "chapters": chapters,
@@ -223,7 +234,7 @@ SPOKEN DOCUMENTARY VOICE & CASCADING STORY LOOP PLAYBOOK (CRITICAL):
 4. CASCADING CHAPTER LOOPS, PER-SCENE 3D CUTAWAY SETS + PROOF CARDS & ZERO-DEAD-AIR RE-HOOKS (4 chapters, `chapter_title` 4-36 chars each, ZERO em-dashes or en-dashes anywhere on-screen, in `chapter_title`, or in captions):
    - DUAL-LAYER SYNC: Write crisp spoken documentary voiceover matched to **per-scene 3D cutaway exhibit sets + upper American Markup proof cards**. Every spoken dollar/percent/count MUST match the upper card stats digit-for-digit ("$1.6 billion" spoken = "$1.6B" on screen).
    - Keep narration calm, confident, deadpan cause-and-effect: `"what happens when..."` physical action -> hidden internal cross-section cutaway (`sfx="xray_scan"` on the mechanism reveal) -> real economic result -> clean callback payoff. Use comma-bridged spoken continuity across 1.5-2.5s visual cuts (ending a clause on a comma "," when bridging into the next cut) so audio never stalls while the 3D rig swaps!
-   - PER-SCENE 3D METADATA: Set `scene_type`, `visual_rig`, `environment_id`, `cutaway_style`, and close-up foley `sfx` on EVERY scene. Rotate across all 6 rigs (`"card_terminal"`, `"receipt_printer"`, `"money_flow_scale"`, `"subscription_vault"`, `"shrink_package"`, `"ai_chip_server"`) with ZERO consecutive duplicate `visual_rig` values (including across chapter boundaries!), unique rigs across Scenes 0..5, grounded `environment_id` matching each rig (keeping Scene 0 & final closer matched for replay loop), `cutaway_style="cross_section"` default (rotate `"exploded"` / `"xray_shell"` beyond index 5), and matched close-up foley `sfx` (`hook_hit`, `xray_scan`, `card_tap`, `printer_zip`, `coin_clink`, `vault_latch`, `stamp`, `whoosh`, `pop`, `tick`, `cash`, `riser_snap`).
+   - PER-SCENE 3D METADATA: Set `scene_type`, `visual_rig`, `environment_id`, `cutaway_style`, `lighting_mood`, `camera_framing`, `transition_in`, `show_character`, `character_mood`, `character_prop`, `prop_title`, `prop_metric`, `prop_sublabel`, `prop_variant`, `prop_items`, and close-up foley `sfx` on EVERY scene. Pick **3 to 5 topic-relevant rigs** from the 12 archetypes matching this story's real domain (`filing_ledger_press`, `medical_billing_desk`, `airline_cabin_seat`, `stock_ticker_tower`, `shipping_container`, `drive_thru_kiosk`, `ai_chip_server`, `card_terminal`, `subscription_vault`, `shrink_package`, `receipt_printer`, `money_flow_scale`). Keep every scene visually distinct by changing `visual_rig` OR `(prop_variant + camera_framing + lighting_mood + cutaway_style)` with ZERO back-to-back duplicate `(visual_rig, camera_framing)` pairs (including across chapter boundaries!). Ground every `prop_title`/`prop_metric`/`prop_sublabel`/`prop_items` row in THIS scene's real numbers (zero placeholder literals or em/en-dashes). Match `environment_id` across all 10 sets (keeping Scene 0 & final closer matched for replay loop), default `cutaway_style="cross_section"`, and match close-up foley `sfx` (`hook_hit`, `xray_scan`, `card_tap`, `printer_zip`, `coin_clink`, `vault_latch`, `stamp`, `whoosh`, `pop`, `tick`, `cash`, `riser_snap`).
    - Chapter 1 ("Stakes & Macro Big Question"): 3 scenes opening with `hook_split` (<=240 chars) landing real consumer stakes + planting `callback_detail` WITHOUT giving away the answer yet. End with an urgent unresolved question jumping directly into Chapter 2.
    - Chapter 2 ("Assumption A vs. Twist B"): 3-4 scenes contrasting what buyers assume (`expected_path_a`) before dissolving into the earned dollar split/receipt breakdown (`actual_twist_b` via `receipt_breakdown`, `dollar_split`, `flow_diagram`, using `sfx="xray_scan"` on the reveal). End immediately with a sharp escalation Re-Hook (e.g., "If stores hate losing that cut, why don't they just refuse it?").
    - Chapter 3 ("Escalated Micro-Loop & Moat"): 3-4 scenes revealing margins, moats, and leverage (`bar_chart`, `comparison_table`, `timeline_stack`). End on a curiosity bridge straight into Chapter 4.
@@ -238,8 +249,10 @@ SPOKEN DOCUMENTARY VOICE & CASCADING STORY LOOP PLAYBOOK (CRITICAL):
 - `hook_style`: one of "shock_metric", "contrarian_myth", "hidden_mechanism", "costly_mistake".
 - `sub_niche`: one of "us_business_money", "consumer_economics", "fintech_and_cards", "ai_business_models", "big_tech_money".
 - `visual_mode`: `"clay_cartoon"` or `"macro_object"`.
-- `visual_rig`: one of `"card_terminal"`, `"receipt_printer"`, `"shrink_package"`, `"ai_chip_server"`, `"subscription_vault"`, `"money_flow_scale"`.
-- `environment_id`: grounded US set matching the topic, one of `"retail_checkout"`, `"grocery_aisle"`, `"bank_vault_desk"`, `"datacenter_aisle"`, `"subscription_office"`, `"warehouse_scale_bay"`.
+- `visual_rig`: choose from all 12 archetypes: `"card_terminal"`, `"receipt_printer"`, `"shrink_package"`, `"subscription_vault"`, `"money_flow_scale"`, `"ai_chip_server"`, `"stock_ticker_tower"`, `"airline_cabin_seat"`, `"medical_billing_desk"`, `"drive_thru_kiosk"`, `"shipping_container"`, `"filing_ledger_press"`.
+- `environment_id`: grounded US set matching the topic, one of `"retail_checkout"`, `"grocery_aisle"`, `"bank_vault_desk"`, `"datacenter_aisle"`, `"subscription_office"`, `"warehouse_scale_bay"`, `"trading_floor_wall"`, `"airport_gate_desk"`, `"clinic_pharmacy_counter"`, `"port_customs_dock"`.
+- `lighting_mood`: `"warm_retail"`, `"cold_tech"`, `"noir_vault"`, `"clinical_white"`, `"market_neon"`, `"daylight_terminal"`, or `"amber_industrial"`.
+- `character_outfit_hex`: curated hex color like `"#2B6CB0"`, `"#B45309"`, `"#0F766E"`, `"#6D28D9"`, `"#BE123C"`, or `"#334155"`.
 - `cutaway_style`: `"cross_section"` (preferred default), `"exploded"`, or `"xray_shell"`.
 - `xray_focus`: concise 3 to 6 word internal mechanism label <=48 chars with NO em-dashes or en-dashes (e.g. `"per-swipe toll, zero loans"`).
 - `accent_color`: hex like "#38BDF8", "#22C55E", "#F59E0B", "#A855F7", or "#F43F5E".

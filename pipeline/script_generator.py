@@ -22,12 +22,20 @@ from .models import (
     LongFormBlueprint,
     ShortBlueprint,
     TopicCandidate,
+    _HEX_COLOR_RE,
+    _ZACKD_ALL_ENVIRONMENTS,
+    _ZACKD_ALL_RIGS,
+    _ZACKD_EVERGREEN_SPECS,
+    _ZACKD_VALID_CAMERA_FRAMINGS,
+    _ZACKD_VALID_CHARACTER_MOODS,
+    _ZACKD_VALID_CHARACTER_PROPS,
     _ZACKD_VALID_CUTAWAYS,
-    _ZACKD_VALID_ENVIRONMENTS,
+    _ZACKD_VALID_LIGHTING_MOODS,
     _ZACKD_VALID_MODES,
-    _ZACKD_VALID_RIGS,
+    _ZACKD_VALID_TRANSITION_KINDS,
     _clean_youtube_title,
     resolve_default_environment,
+    resolve_topic_rig_pool,
     resolve_zackd_visual_spec,
 )
 from .packaging_linter import lint_packaging_pair, score_candidate_bundle, score_spoken_hook
@@ -114,7 +122,16 @@ def _should_track_gemini_circuit(clients: list[Any]) -> bool:
 
 RETRIABLE_HTTP_CODES = {403, 404, 429, 500, 503, 504}
 
-SCENE_FIELD_SPECS = """SCENE FIELD ENUM & STRICT LENGTH CONTRACT (every scene sets `scene_type`, `narration`, `sfx`="whoosh"|"pop"|"tick"|"stamp"|"cash"|"hook_hit"|"riser_snap"|"xray_scan"|"card_tap"|"printer_zip"|"coin_clink"|"vault_latch" — pick physical close-up foley matching the beat: `card_tap` card/NFC contact, `printer_zip` thermal receipt feed/tear, `coin_clink` coin/scale drop, `vault_latch` vault/subscription lock, `xray_scan` cutaway reveal, `hook_hit` Frame 0 impact — optional `environment_id` & `cutaway_style`="cross_section"|"exploded"|"xray_shell" (`"cross_section"` preferred), `callout_metric`<=24 short badge like "$3.00 FEE" or "72% MARGIN" with NO em-dashes or en-dashes, `broll_query`<=60, and ONLY its matching payload):
+SCENE_FIELD_SPECS = """SCENE FIELD ENUM & STRICT LENGTH CONTRACT (every scene sets `scene_type`, `narration`, `sfx`="whoosh"|"pop"|"tick"|"stamp"|"cash"|"hook_hit"|"riser_snap"|"xray_scan"|"card_tap"|"printer_zip"|"coin_clink"|"vault_latch" — pick physical close-up foley matching the beat: `card_tap` card/NFC contact, `printer_zip` thermal receipt feed/tear, `coin_clink` coin/scale drop, `vault_latch` vault/subscription lock, `xray_scan` cutaway reveal, `hook_hit` Frame 0 impact — plus per-scene 3D stage & prop directives:
+- `visual_rig`: choose 3-5 topic-relevant rigs from the 12 archetypes: "card_terminal"|"receipt_printer"|"shrink_package"|"subscription_vault"|"money_flow_scale"|"ai_chip_server"|"stock_ticker_tower"|"airline_cabin_seat"|"medical_billing_desk"|"drive_thru_kiosk"|"shipping_container"|"filing_ledger_press"
+- `environment_id`: one of "retail_checkout"|"grocery_aisle"|"bank_vault_desk"|"datacenter_aisle"|"subscription_office"|"warehouse_scale_bay"|"trading_floor_wall"|"airport_gate_desk"|"clinic_pharmacy_counter"|"port_customs_dock"
+- `cutaway_style`: "cross_section"|"exploded"|"xray_shell" (`"cross_section"` default)
+- `lighting_mood`: "warm_retail"|"cold_tech"|"noir_vault"|"clinical_white"|"market_neon"|"daylight_terminal"|"amber_industrial"
+- `camera_framing`: "establishing_wide"|"macro_tight"|"low_hero"|"top_cutaway"|"over_shoulder"|"side_profile"|"aftermath_pullback" (NEVER repeat the same `(visual_rig, camera_framing)` pair back-to-back!)
+- `transition_in`: "hard_match"|"whip_left"|"whip_right"|"dolly_through"|"crane_tilt"|"iris_reveal"|"light_leak_warm"
+- `show_character`: bool, `character_mood`: "neutral"|"worried"|"shock"|"smug"|"skeptical", `character_prop`: "none"|"wallet"|"receipt"|"card"|"phone_bill"|"boarding_pass"|"bag"|"dossier", `character_outfit_hex`: "#RRGGBB"
+- `prop_title`<=24, `prop_metric`<=16, `prop_sublabel`<=28, `prop_variant`<=24, `prop_items`: up to 4 `{label<=24, value<=16, highlight}` rows carrying THIS scene's exact real topic numbers (NEVER generic placeholder text or em/en-dashes!)
+- `callout_metric`<=24 short badge like "$800/HR" or "72% MARGIN" with NO em-dashes or en-dashes, `broll_query`<=60, and ONLY its matching payload):
 - `hook_split` (`hook_variant`="price_shock"|"receipt_zoom"|"split_stack"|"spotlight_stat", `kicker`<=28, `headline`<=42 crisp 2-5 punchy words NOT repeated in narration, `left_label`/`right_label`<=22, `left_value`/`right_value`<=16 MUST show concrete numeric/price contrast like "$100" vs "$138", NEVER abstract words; `sfx`="hook_hit"; `broll_query` MUST be a tangible physical object/retail scene like "cardboard delivery box" or "retail checkout scanner", NEVER "phone", "app", "screen", or "analytics")
 - `receipt_breakdown` (`receipt_title`<=34, 2-4 `items` with `label`<=26, `amount`<=14, `highlight` bool, `tag`<=14; `total_label`<=20, `total_value`<=14, `stamp_text`<=20)
 - `dollar_split` (`split_title`<=40, `total_bill`<=18, 2-4 `segments` with `label`<=20, `share_pct` 1-100 summing ~100, `display_amount`<=14, `highlight` bool; `footnote`<=48)
@@ -338,6 +355,12 @@ class DocumentZoomPayload(BaseModel):
     footnote: str
 
 
+class PropItemDTO(BaseModel):
+    label: str
+    value: str
+    highlight: bool = False
+
+
 class GeminiSceneDTO(BaseModel):
     scene_type: str
     narration: str
@@ -347,6 +370,18 @@ class GeminiSceneDTO(BaseModel):
     visual_rig: Optional[str] = None
     environment_id: Optional[str] = None
     cutaway_style: Optional[str] = None
+    prop_title: Optional[str] = None
+    prop_metric: Optional[str] = None
+    prop_sublabel: Optional[str] = None
+    prop_variant: Optional[str] = None
+    prop_items: Optional[list[PropItemDTO]] = None
+    lighting_mood: Optional[str] = None
+    camera_framing: Optional[str] = None
+    show_character: Optional[bool] = None
+    character_mood: Optional[str] = None
+    character_prop: Optional[str] = None
+    character_outfit_hex: Optional[str] = None
+    transition_in: Optional[str] = None
     broll_query: Optional[str] = None
     hook_split: Optional[HookSplitPayload] = None
     stat_counter: Optional[StatCounterPayload] = None
@@ -391,6 +426,8 @@ class GeminiBlueprintDTO(BaseModel):
     visual_rig: Optional[str] = None
     environment_id: Optional[str] = None
     cutaway_style: Optional[str] = None
+    lighting_mood: Optional[str] = None
+    character_outfit_hex: Optional[str] = None
     xray_focus: Optional[str] = None
     scenes: list[GeminiSceneDTO]
 
@@ -449,14 +486,6 @@ def _strip_dashes_recursive(obj: Any) -> Any:
     return obj
 
 
-_ZACKD_RIG_ORDER: tuple[str, ...] = (
-    "card_terminal",
-    "receipt_printer",
-    "money_flow_scale",
-    "subscription_vault",
-    "shrink_package",
-    "ai_chip_server",
-)
 _ZACKD_CUTAWAY_ROTATION: tuple[str, ...] = (
     "cross_section",
     "exploded",
@@ -469,9 +498,249 @@ _ZACKD_RIG_FOLEY: dict[str, str] = {
     "subscription_vault": "vault_latch",
     "shrink_package": "stamp",
     "ai_chip_server": "card_tap",
+    "stock_ticker_tower": "tick",
+    "airline_cabin_seat": "stamp",
+    "medical_billing_desk": "printer_zip",
+    "drive_thru_kiosk": "card_tap",
+    "shipping_container": "vault_latch",
+    "filing_ledger_press": "stamp",
 }
+_ZACKD_DEFAULT_MOOD_BY_ENV: dict[str, str] = {
+    "retail_checkout": "warm_retail",
+    "grocery_aisle": "warm_retail",
+    "bank_vault_desk": "noir_vault",
+    "datacenter_aisle": "cold_tech",
+    "subscription_office": "warm_retail",
+    "warehouse_scale_bay": "amber_industrial",
+    "trading_floor_wall": "market_neon",
+    "airport_gate_desk": "daylight_terminal",
+    "clinic_pharmacy_counter": "clinical_white",
+    "port_customs_dock": "amber_industrial",
+}
+_ZACKD_ALT_MOOD_ROTATION: tuple[str, ...] = (
+    "warm_retail",
+    "cold_tech",
+    "noir_vault",
+    "clinical_white",
+    "market_neon",
+    "daylight_terminal",
+    "amber_industrial",
+)
+_ZACKD_MIDDLE_FRAMINGS: tuple[str, ...] = (
+    "macro_tight",
+    "side_profile",
+    "low_hero",
+    "top_cutaway",
+    "over_shoulder",
+    "establishing_wide",
+)
+_ZACKD_TRANSITION_CYCLE: tuple[str, ...] = (
+    "dolly_through",
+    "whip_left",
+    "hard_match",
+    "crane_tilt",
+    "whip_right",
+    "iris_reveal",
+    "light_leak_warm",
+)
+_ZACKD_OUTFIT_PALETTE: tuple[str, ...] = (
+    "#2B6CB0",
+    "#B45309",
+    "#0F766E",
+    "#6D28D9",
+    "#BE123C",
+    "#334155",
+)
+_ZACKD_RIG_CHAR_PROPS: dict[str, str] = {
+    "card_terminal": "card",
+    "receipt_printer": "receipt",
+    "shrink_package": "bag",
+    "subscription_vault": "wallet",
+    "money_flow_scale": "receipt",
+    "ai_chip_server": "phone_bill",
+    "stock_ticker_tower": "phone_bill",
+    "airline_cabin_seat": "boarding_pass",
+    "medical_billing_desk": "dossier",
+    "drive_thru_kiosk": "bag",
+    "shipping_container": "dossier",
+    "filing_ledger_press": "dossier",
+}
+_ZACKD_BEAT_PROP_VARIANTS: tuple[str, ...] = (
+    "opening_bill",
+    "xray_cutaway",
+    "fee_split",
+    "proof_ledger",
+    "audit_detail",
+    "escalation",
+    "loop_aftermath",
+)
+_ZACKD_RIG_ORDER: tuple[str, ...] = (
+    "card_terminal",
+    "receipt_printer",
+    "money_flow_scale",
+    "subscription_vault",
+    "shrink_package",
+    "ai_chip_server",
+    "stock_ticker_tower",
+    "airline_cabin_seat",
+    "medical_billing_desk",
+    "drive_thru_kiosk",
+    "shipping_container",
+    "filing_ledger_press",
+)
 _PREMATURE_CLOSURE_RE = re.compile(r"\b(?:because|which means|therefore)\b", flags=re.IGNORECASE)
 _EM_EN_DASH_RE = re.compile(r"[\u2014\u2013]")
+
+
+def pick_topic_outfit_hex(seed: str) -> str:
+    """Deterministically select one curated protagonist outfit color for a topic/run."""
+    digest = hashlib.sha256((seed or "american-markup").encode("utf-8")).digest()
+    return _ZACKD_OUTFIT_PALETTE[int.from_bytes(digest[:4], "big") % len(_ZACKD_OUTFIT_PALETTE)]
+
+
+def _clean_prop_item(label: Any, value: Any, highlight: bool = False) -> dict[str, Any] | None:
+    clean_lbl = _clip_ui_text(_strip_dashes(str(label or "")), 24)
+    clean_val = _clip_ui_text(_strip_dashes(str(value or "")), 16)
+    if not clean_lbl or not clean_val:
+        return None
+    return {"label": clean_lbl, "value": clean_val, "highlight": bool(highlight)}
+
+
+def synthesize_scene_prop_fields(scene_type: str, data: dict[str, Any]) -> dict[str, Any]:
+    """Derive dash-free 3D prop text fields and <=4 items directly from a scene's real data payload."""
+    d = data or {}
+    st = (scene_type or "").strip().lower()
+    title = ""
+    metric = ""
+    sublabel = ""
+    raw_items: list[tuple[Any, Any, bool]] = []
+
+    if st == "hook_split":
+        title = str(d.get("headline") or d.get("kicker") or "")
+        metric = str(d.get("right_value") or d.get("left_value") or "")
+        sublabel = str(d.get("kicker") or "")
+        if d.get("left_label") and d.get("left_value"):
+            raw_items.append((d.get("left_label"), d.get("left_value"), False))
+        if d.get("right_label") and d.get("right_value"):
+            raw_items.append((d.get("right_label"), d.get("right_value"), True))
+    elif st == "receipt_breakdown":
+        title = str(d.get("receipt_title") or "")
+        metric = str(d.get("total_value") or "")
+        sublabel = str(d.get("stamp_text") or d.get("total_label") or "")
+        for it in (d.get("items") or [])[:4]:
+            if isinstance(it, dict):
+                raw_items.append((it.get("label"), it.get("amount"), bool(it.get("highlight"))))
+    elif st == "dollar_split":
+        title = str(d.get("split_title") or "")
+        metric = str(d.get("total_bill") or "")
+        sublabel = str(d.get("footnote") or "")
+        for seg in (d.get("segments") or [])[:4]:
+            if isinstance(seg, dict):
+                val = seg.get("display_amount")
+                if not val and seg.get("share_pct") is not None:
+                    val = f"{_coerce_float(seg.get('share_pct'), 0):.0f}%"
+                raw_items.append((seg.get("label"), val, bool(seg.get("highlight"))))
+    elif st == "bar_chart":
+        title = str(d.get("chart_title") or "")
+        bars = [b for b in (d.get("bars") or [])[:4] if isinstance(b, dict)]
+        hl_bar = next((b for b in bars if b.get("highlight")), bars[0] if bars else None)
+        metric = str((hl_bar or {}).get("display_value") or "")
+        sublabel = str(d.get("footnote") or "")
+        for b in bars:
+            raw_items.append((b.get("label"), b.get("display_value"), bool(b.get("highlight"))))
+    elif st == "line_chart":
+        title = str(d.get("chart_title") or "")
+        pts = [p for p in (d.get("points") or []) if isinstance(p, dict)]
+        metric = str(d.get("trend_badge") or (pts[-1].get("display_value") if pts else "") or "")
+        sublabel = str(d.get("footnote") or "")
+        for p in pts[-4:]:
+            raw_items.append((p.get("label"), p.get("display_value"), bool(p.get("highlight"))))
+    elif st == "stat_counter":
+        eyebrow = str(d.get("eyebrow") or "")
+        prefix = str(d.get("number_prefix") or "")
+        suffix = str(d.get("number_suffix") or "")
+        dec = max(0, min(2, int(round(_coerce_float(d.get("decimals"), 0.0)))))
+        num = _coerce_float(d.get("target_number"), 0.0)
+        formatted_num = f"{num:,.{dec}f}" if dec > 0 else f"{num:,.0f}"
+        metric = f"{prefix}{formatted_num}{suffix}"
+        title = eyebrow
+        sublabel = str(d.get("caption") or "")
+        raw_items.append((eyebrow or "METRIC", metric, True))
+    elif st == "dot_grid":
+        title = str(d.get("grid_title") or "")
+        metric = str(d.get("stat_headline") or "")
+        sublabel = str(d.get("stat_label") or d.get("subtext") or "")
+        raw_items.append((d.get("stat_label") or "SHARE", metric or f"{d.get('highlighted_count', '')}%", True))
+    elif st == "document_zoom":
+        title = str(d.get("source_header") or "")
+        metric = str(d.get("stamp_text") or d.get("doc_date") or "")
+        sublabel = str(d.get("highlight_text") or d.get("footnote") or "")
+        raw_items.append((d.get("doc_date") or "FILING", d.get("stamp_text") or "VERIFIED", True))
+    elif st == "comparison_table":
+        title = str(d.get("table_title") or "")
+        lh = str(d.get("left_header") or "")
+        rh = str(d.get("right_header") or "")
+        sublabel = f"{lh} vs {rh}".strip() if (lh and rh) else (lh or rh)
+        rows = [r for r in (d.get("rows") or [])[:4] if isinstance(r, dict)]
+        if rows:
+            first_pair = f"{rows[0].get('left_value', '')} vs {rows[0].get('right_value', '')}".strip()
+            metric = first_pair if len(first_pair) <= 16 else str(rows[0].get("right_value") or rows[0].get("left_value") or "")
+        for r in rows:
+            winner = str(r.get("winner") or "tie").lower()
+            val = r.get("right_value") if winner == "right" else r.get("left_value")
+            raw_items.append((r.get("feature"), val, winner != "tie"))
+    elif st == "flow_diagram":
+        title = str(d.get("diagram_title") or "")
+        steps = [s for s in (d.get("steps") or [])[:4] if isinstance(s, dict)]
+        metric = f"{len(steps)} STEPS" if steps else ""
+        sublabel = str(steps[0].get("detail") or "") if steps else ""
+        for i, step in enumerate(steps):
+            raw_items.append((step.get("title"), f"Step {i + 1}", i == len(steps) - 1))
+    elif st == "timeline_stack":
+        title = str(d.get("timeline_title") or "")
+        events = [e for e in (d.get("events") or []) if isinstance(e, dict)]
+        if events:
+            span = f"{events[0].get('year', '')} to {events[-1].get('year', '')}".strip()
+            metric = span if len(span) <= 16 else str(events[-1].get("year") or "")
+            sublabel = str(events[-1].get("event") or "")
+        for i, ev in enumerate(events[-4:]):
+            raw_items.append((ev.get("event"), ev.get("year"), i == min(len(events), 4) - 1))
+    elif st == "callout_card":
+        title = str(d.get("badge") or "")
+        metric = str(d.get("callout_metric") or d.get("highlight_phrase") or "")
+        sublabel = str(d.get("headline") or d.get("subtext") or "")
+        if title and metric:
+            raw_items.append((title, metric, True))
+    elif st == "quote_highlight":
+        title = str(d.get("attribution") or "")
+        metric = str(d.get("callout_metric") or "FILING QUOTE")
+        sublabel = str(d.get("context") or d.get("quote") or "")
+        if title:
+            raw_items.append((title, "SOURCE", True))
+    elif st == "loop_closer":
+        title = str(d.get("takeaway_label") or "")
+        metric = str(d.get("callout_metric") or "TAKEAWAY")
+        sublabel = str(d.get("payoff_headline") or "")
+        if title and metric:
+            raw_items.append((title, metric, True))
+
+    if not metric and d.get("callout_metric"):
+        metric = str(d.get("callout_metric"))
+
+    items: list[dict[str, Any]] = []
+    for lbl, val, hl in raw_items:
+        cleaned = _clean_prop_item(lbl, val, hl)
+        if cleaned is not None:
+            items.append(cleaned)
+        if len(items) >= 4:
+            break
+
+    return {
+        "prop_title": _clip_ui_text(_strip_dashes(title), 24) if title else None,
+        "prop_metric": _clip_ui_text(_strip_dashes(metric), 16) if metric else None,
+        "prop_sublabel": _clip_ui_text(_strip_dashes(sublabel), 28) if sublabel else None,
+        "prop_items": items or None,
+    }
 
 
 def _find_dash_in_obj(obj: Any, path: str = "") -> str | None:
@@ -491,81 +760,246 @@ def _find_dash_in_obj(obj: Any, path: str = "") -> str | None:
     return None
 
 
+def _pick_pool_rig(
+    *,
+    explicit_rig: str | None,
+    topic_pool: list[str],
+    used_counts: dict[str, int],
+    prev_rig: str | None,
+    scene_index: int,
+    avoid_rig: str | None = None,
+) -> str:
+    """Pick the most coherent unused/least-used rig from the topic's domain pool."""
+    safe_pool = list(topic_pool) or ["receipt_printer", "money_flow_scale"]
+    if explicit_rig and explicit_rig in safe_pool and explicit_rig != prev_rig:
+        return explicit_rig
+
+    candidates = [r for r in safe_pool if r != prev_rig] or safe_pool
+    min_count = min(used_counts.get(r, 0) for r in candidates)
+    least_used = [r for r in candidates if used_counts.get(r, 0) == min_count]
+    if explicit_rig and explicit_rig in least_used and explicit_rig != avoid_rig:
+        return explicit_rig
+    filtered = [r for r in least_used if r != avoid_rig] if avoid_rig else least_used
+    pick_list = filtered or least_used
+    return pick_list[scene_index % len(pick_list)]
+
+
+def _pick_scene_framing(
+    *,
+    scene_index: int,
+    is_opener: bool,
+    is_closer: bool,
+    rig: str,
+    prev_rig: str | None,
+    prev_framing: str | None,
+    explicit_framing: str | None,
+) -> str:
+    """Choose a dynamic camera framing that never repeats (rig, framing) back-to-back."""
+    if explicit_framing and explicit_framing in _ZACKD_VALID_CAMERA_FRAMINGS:
+        if not (rig == prev_rig and explicit_framing == prev_framing):
+            return explicit_framing
+    if is_opener:
+        return "establishing_wide"
+    if is_closer:
+        return "aftermath_pullback" if not (rig == prev_rig and prev_framing == "aftermath_pullback") else "low_hero"
+    for offset in range(len(_ZACKD_MIDDLE_FRAMINGS)):
+        cand = _ZACKD_MIDDLE_FRAMINGS[(scene_index + offset) % len(_ZACKD_MIDDLE_FRAMINGS)]
+        if cand != prev_framing:
+            return cand
+    return "macro_tight"
+
+
 def _assign_scene_visual_diversity(
     scenes: list[dict[str, Any]],
     *,
     primary_rig: str,
     primary_env: str,
     primary_cutaway: str,
+    title: str = "",
+    topic_slug: str = "",
+    sub_niche: str = "consumer_economics",
+    primary_lighting_mood: str = "",
+    outfit_hex: str = "",
 ) -> list[dict[str, Any]]:
-    """Assign distinct 3D rigs, grounded US environments, cutaway rotation, and physical foley."""
+    """Choreograph 3-5 topic-coherent 3D rigs, sets, moods, framings, props, transitions, and foley."""
     total = len(scenes)
     if total == 0:
         return scenes
 
-    resolved_primary_rig = primary_rig if primary_rig in _ZACKD_VALID_RIGS else _ZACKD_RIG_ORDER[0]
+    raw_pool = list(resolve_topic_rig_pool(title=title, slug=topic_slug, sub_niche=sub_niche))
+    is_evergreen = (topic_slug or "").strip().lower() in _ZACKD_EVERGREEN_SPECS
+    if primary_rig in _ZACKD_ALL_RIGS and (primary_rig in raw_pool or is_evergreen or not (title or topic_slug)):
+        resolved_primary_rig = primary_rig
+    else:
+        resolved_primary_rig = raw_pool[0] if raw_pool else "receipt_printer"
+
+    topic_pool: list[str] = [resolved_primary_rig]
+    for cand in raw_pool:
+        if cand not in topic_pool:
+            topic_pool.append(cand)
+
     resolved_primary_env = (
         primary_env
-        if primary_env in _ZACKD_VALID_ENVIRONMENTS
+        if primary_env in _ZACKD_ALL_ENVIRONMENTS
         else resolve_default_environment(resolved_primary_rig)  # type: ignore[arg-type]
     )
     resolved_primary_cutaway = (
         primary_cutaway if primary_cutaway in _ZACKD_VALID_CUTAWAYS else _ZACKD_CUTAWAY_ROTATION[0]
     )
+    resolved_primary_mood = (
+        primary_lighting_mood
+        if primary_lighting_mood in _ZACKD_VALID_LIGHTING_MOODS
+        else _ZACKD_DEFAULT_MOOD_BY_ENV.get(resolved_primary_env, "warm_retail")
+    )
+    resolved_outfit = (
+        outfit_hex if (outfit_hex and _HEX_COLOR_RE.match(outfit_hex)) else pick_topic_outfit_hex(topic_slug or title or resolved_primary_rig)
+    )
     base_cutaway_idx = _ZACKD_CUTAWAY_ROTATION.index(resolved_primary_cutaway)
 
-    used_counts: dict[str, int] = {r: 0 for r in _ZACKD_RIG_ORDER}
+    used_counts: dict[str, int] = {}
     prev_rig: str | None = None
-    unique_window_end = min(len(_ZACKD_RIG_ORDER) - 1, max(0, total - 2))
+    prev_framing: str | None = None
+    prev_mood: str | None = None
 
     for idx, sc in enumerate(scenes):
         raw_rig = str(sc.get("visual_rig") or "").strip().lower()
-        explicit_rig = raw_rig if raw_rig in _ZACKD_VALID_RIGS else None
+        explicit_rig = raw_rig if raw_rig in _ZACKD_ALL_RIGS else None
         raw_env = str(sc.get("environment_id") or "").strip().lower()
-        explicit_env = raw_env if raw_env in _ZACKD_VALID_ENVIRONMENTS else None
+        explicit_env = raw_env if raw_env in _ZACKD_ALL_ENVIRONMENTS else None
         raw_cutaway = str(sc.get("cutaway_style") or "").strip().lower()
         explicit_cutaway = raw_cutaway if raw_cutaway in _ZACKD_VALID_CUTAWAYS else None
+        raw_mood = str(sc.get("lighting_mood") or "").strip().lower()
+        explicit_mood = raw_mood if raw_mood in _ZACKD_VALID_LIGHTING_MOODS else None
+        raw_framing = str(sc.get("camera_framing") or "").strip().lower()
+        explicit_framing = raw_framing if raw_framing in _ZACKD_VALID_CAMERA_FRAMINGS else None
+        raw_trans = str(sc.get("transition_in") or "").strip().lower()
+        explicit_trans = raw_trans if raw_trans in _ZACKD_VALID_TRANSITION_KINDS else None
+        raw_char_mood = str(sc.get("character_mood") or "").strip().lower()
+        explicit_char_mood = raw_char_mood if raw_char_mood in _ZACKD_VALID_CHARACTER_MOODS else None
+        raw_char_prop = str(sc.get("character_prop") or "").strip().lower()
+        explicit_char_prop = raw_char_prop if raw_char_prop in _ZACKD_VALID_CHARACTER_PROPS else None
+        raw_outfit = str(sc.get("character_outfit_hex") or "").strip()
+        explicit_outfit = raw_outfit if _HEX_COLOR_RE.match(raw_outfit) else None
 
         is_opener = idx == 0
         is_closer = total > 1 and idx == total - 1
+        relevant_explicit_rig = (
+            explicit_rig if (explicit_rig is not None and (explicit_rig in topic_pool or not (title or topic_slug))) else None
+        )
 
         if is_opener:
-            rig = explicit_rig or resolved_primary_rig
-        elif explicit_rig is not None and explicit_rig != prev_rig:
-            rig = explicit_rig
+            rig = relevant_explicit_rig or resolved_primary_rig
+        elif is_closer:
+            rig = _pick_pool_rig(
+                explicit_rig=relevant_explicit_rig,
+                topic_pool=topic_pool,
+                used_counts=used_counts,
+                prev_rig=prev_rig,
+                scene_index=idx,
+                avoid_rig=resolved_primary_rig if len(topic_pool) > 2 else None,
+            )
         else:
-            candidates = [r for r in _ZACKD_RIG_ORDER if r != prev_rig]
-            if idx <= unique_window_end:
-                unused = [r for r in candidates if used_counts[r] == 0]
-                pool = unused or candidates
-            else:
-                pool = candidates
-            rig = min(pool, key=lambda r: (used_counts[r], _ZACKD_RIG_ORDER.index(r)))
+            rig = _pick_pool_rig(
+                explicit_rig=relevant_explicit_rig,
+                topic_pool=topic_pool,
+                used_counts=used_counts,
+                prev_rig=prev_rig,
+                scene_index=idx,
+            )
 
+        reused_rig = used_counts.get(rig, 0) > 0
         sc["visual_rig"] = rig
         used_counts[rig] = used_counts.get(rig, 0) + 1
-        prev_rig = rig
 
         if explicit_env is not None:
-            sc["environment_id"] = explicit_env
+            sc_env = explicit_env
         elif is_opener or is_closer:
-            sc["environment_id"] = resolved_primary_env
+            sc_env = resolved_primary_env
         else:
-            sc["environment_id"] = resolve_default_environment(rig)  # type: ignore[arg-type]
+            sc_env = resolve_default_environment(rig)  # type: ignore[arg-type]
+        sc["environment_id"] = sc_env
+
+        sc_framing = _pick_scene_framing(
+            scene_index=idx,
+            is_opener=is_opener,
+            is_closer=is_closer,
+            rig=rig,
+            prev_rig=prev_rig,
+            prev_framing=prev_framing,
+            explicit_framing=explicit_framing,
+        )
+        sc["camera_framing"] = sc_framing
+
+        if explicit_mood is not None:
+            sc_mood = explicit_mood
+        elif is_opener or is_closer:
+            sc_mood = resolved_primary_mood
+        else:
+            base_mood = _ZACKD_DEFAULT_MOOD_BY_ENV.get(sc_env, resolved_primary_mood)
+            if reused_rig or base_mood == prev_mood:
+                mood_idx = (_ZACKD_ALT_MOOD_ROTATION.index(base_mood) + used_counts[rig]) % len(_ZACKD_ALT_MOOD_ROTATION)
+                sc_mood = _ZACKD_ALT_MOOD_ROTATION[mood_idx]
+            else:
+                sc_mood = base_mood
+        sc["lighting_mood"] = sc_mood
 
         if explicit_cutaway is not None:
             sc["cutaway_style"] = explicit_cutaway
-        elif idx >= 6:
+        elif reused_rig or idx >= 5:
             sc["cutaway_style"] = _ZACKD_CUTAWAY_ROTATION[
-                (base_cutaway_idx + (idx - 5)) % len(_ZACKD_CUTAWAY_ROTATION)
+                (base_cutaway_idx + used_counts[rig] + (1 if idx >= 5 else 0)) % len(_ZACKD_CUTAWAY_ROTATION)
             ]
         else:
             sc["cutaway_style"] = resolved_primary_cutaway
+
+        raw_variant = _clip_ui_text(_strip_dashes(sc.get("prop_variant") or ""), 24).lower()
+        if raw_variant:
+            sc["prop_variant"] = raw_variant
+        elif is_opener:
+            sc["prop_variant"] = "opening_bill"
+        elif is_closer:
+            sc["prop_variant"] = "loop_aftermath"
+        else:
+            base_var = _ZACKD_BEAT_PROP_VARIANTS[idx % len(_ZACKD_BEAT_PROP_VARIANTS)]
+            sc["prop_variant"] = f"{base_var}_{used_counts[rig]}" if reused_rig else base_var
+
+        derived_props = synthesize_scene_prop_fields(str(sc.get("scene_type") or ""), sc)
+        for p_key in ("prop_title", "prop_metric", "prop_sublabel"):
+            curr_val = _clip_ui_text(_strip_dashes(sc.get(p_key) or ""), 28 if p_key == "prop_sublabel" else (24 if p_key == "prop_title" else 16))
+            final_val = curr_val or derived_props.get(p_key)
+            if final_val:
+                sc[p_key] = final_val
+        curr_items = sc.get("prop_items")
+        cleaned_items: list[dict[str, Any]] = []
+        if isinstance(curr_items, list):
+            for item in curr_items[:4]:
+                if isinstance(item, dict):
+                    ci = _clean_prop_item(item.get("label"), item.get("value"), bool(item.get("highlight")))
+                    if ci is not None:
+                        cleaned_items.append(ci)
+        if cleaned_items:
+            sc["prop_items"] = cleaned_items
+        elif derived_props.get("prop_items"):
+            sc["prop_items"] = derived_props["prop_items"]
+
+        if isinstance(sc.get("show_character"), bool):
+            show_char = sc["show_character"]
+        else:
+            show_char = is_closer or (is_opener and str(sc.get("visual_mode") or "").lower() == "clay_cartoon")
+        sc["show_character"] = show_char
+        sc["character_mood"] = explicit_char_mood or ("shock" if is_closer else ("worried" if idx == 1 else "neutral"))
+        sc["character_prop"] = explicit_char_prop or _ZACKD_RIG_CHAR_PROPS.get(rig, "receipt")
+        sc["character_outfit_hex"] = explicit_outfit or resolved_outfit
+        sc["transition_in"] = explicit_trans or _ZACKD_TRANSITION_CYCLE[max(0, idx - 1) % len(_ZACKD_TRANSITION_CYCLE)]
 
         if not is_opener and not is_closer:
             curr_sfx = str(sc.get("sfx") or "").strip().lower()
             if curr_sfx in {"", "whoosh"}:
                 sc["sfx"] = "xray_scan" if idx == 1 else _ZACKD_RIG_FOLEY.get(rig, "coin_clink")
+
+        prev_rig = rig
+        prev_framing = sc_framing
+        prev_mood = sc_mood
 
     return scenes
 
@@ -577,34 +1011,58 @@ def _resolve_zackd_fields(
     *,
     raw_env: str | None = None,
     raw_cutaway: str | None = None,
+    raw_lighting_mood: str | None = None,
+    raw_outfit_hex: str | None = None,
     title: str,
     topic_slug: str = "",
     sub_niche: str = "consumer_economics",
     hook_style: str = "hidden_mechanism",
 ) -> dict[str, str]:
-    """Clamp optional LLM Zack D 3D visual fields cleanly through resolve_zackd_visual_spec."""
+    """Clamp optional LLM Zack D 3D visual fields cleanly through topic-coherent rig pools."""
     fallback = resolve_zackd_visual_spec(
         title=title,
         slug=topic_slug,
         sub_niche=sub_niche,
         hook_style=hook_style,
     )
+    topic_pool = resolve_topic_rig_pool(title=title, slug=topic_slug, sub_niche=sub_niche)
+    is_evergreen = (topic_slug or "").strip().lower() in _ZACKD_EVERGREEN_SPECS
     cand_mode = (raw_mode or "").strip().lower()
     cand_rig = (raw_rig or "").strip().lower()
     cand_env = (raw_env or "").strip().lower()
     cand_cutaway = (raw_cutaway or "").strip().lower()
+    cand_mood = (raw_lighting_mood or "").strip().lower()
+    cand_outfit = (raw_outfit_hex or "").strip()
     cand_focus = _strip_dashes(raw_focus or "")[:64]
-    rig = cand_rig if cand_rig in _ZACKD_VALID_RIGS else fallback["visual_rig"]
+
+    if cand_rig in _ZACKD_ALL_RIGS and (cand_rig in topic_pool or is_evergreen or not (title or topic_slug)):
+        rig = cand_rig
+    elif fallback["visual_rig"] in topic_pool or is_evergreen:
+        rig = fallback["visual_rig"]
+    else:
+        rig = topic_pool[0] if topic_pool else fallback["visual_rig"]
+
     default_env = (
         fallback.get("environment_id")
-        if rig == fallback["visual_rig"] and fallback.get("environment_id") in _ZACKD_VALID_ENVIRONMENTS
+        if rig == fallback["visual_rig"] and fallback.get("environment_id") in _ZACKD_ALL_ENVIRONMENTS
         else resolve_default_environment(rig)  # type: ignore[arg-type]
+    )
+    resolved_env = cand_env if cand_env in _ZACKD_ALL_ENVIRONMENTS else default_env
+    resolved_mood = (
+        cand_mood
+        if cand_mood in _ZACKD_VALID_LIGHTING_MOODS
+        else _ZACKD_DEFAULT_MOOD_BY_ENV.get(resolved_env, "warm_retail")
+    )
+    resolved_outfit = (
+        cand_outfit if _HEX_COLOR_RE.match(cand_outfit) else pick_topic_outfit_hex(topic_slug or title or rig)
     )
     return {
         "visual_mode": cand_mode if cand_mode in _ZACKD_VALID_MODES else fallback["visual_mode"],
         "visual_rig": rig,
-        "environment_id": cand_env if cand_env in _ZACKD_VALID_ENVIRONMENTS else default_env,
+        "environment_id": resolved_env,
         "cutaway_style": cand_cutaway if cand_cutaway in _ZACKD_VALID_CUTAWAYS else fallback.get("cutaway_style", "cross_section"),
+        "lighting_mood": resolved_mood,
+        "character_outfit_hex": resolved_outfit,
         "xray_focus": cand_focus or fallback["xray_focus"],
     }
 HOOK_STYLES: tuple[str, ...] = (
@@ -1188,12 +1646,22 @@ VALID_SCENE_TYPES: tuple[str, ...] = tuple(_SCENE_TOP_LIMITS.keys())
 VALID_SCENE_TYPE_SET = frozenset(VALID_SCENE_TYPES)
 
 
+_DANGLING_UI_WORDS = frozenset(
+    {"per", "for", "of", "in", "to", "on", "the", "a", "an", "with", "and", "or", "by", "at"}
+)
+
+
 def _clip_ui_text(value: Any, max_len: int) -> str:
     txt = re.sub(r"\s+", " ", str(value or "")).strip()
     if len(txt) <= max_len:
         return txt
     cut = txt[:max_len].rsplit(" ", 1)[0].rstrip(" ,;:-")
-    return cut if len(cut) >= max(4, max_len // 3) else txt[:max_len].rstrip()
+    if len(cut) >= max(4, max_len // 3):
+        words = cut.split(" ")
+        while len(words) > 1 and words[-1].lower().strip(" ,;:-") in _DANGLING_UI_WORDS:
+            words.pop()
+        return " ".join(words).rstrip(" ,;:-")
+    return txt[:max_len].rstrip()
 
 
 def _format_validation_feedback(exc: Exception, *, is_longform: bool = False) -> str:
@@ -1306,14 +1774,54 @@ def _dto_scene_to_dict(sc: GeminiSceneDTO) -> dict[str, Any]:
     if sc_mode in _ZACKD_VALID_MODES:
         payload["visual_mode"] = sc_mode
     sc_rig = (sc.visual_rig or "").strip().lower()
-    if sc_rig in _ZACKD_VALID_RIGS:
+    if sc_rig in _ZACKD_ALL_RIGS:
         payload["visual_rig"] = sc_rig
     sc_env = (sc.environment_id or "").strip().lower()
-    if sc_env in _ZACKD_VALID_ENVIRONMENTS:
+    if sc_env in _ZACKD_ALL_ENVIRONMENTS:
         payload["environment_id"] = sc_env
     sc_cutaway = (sc.cutaway_style or "").strip().lower()
     if sc_cutaway in _ZACKD_VALID_CUTAWAYS:
         payload["cutaway_style"] = sc_cutaway
+    sc_mood = (sc.lighting_mood or "").strip().lower()
+    if sc_mood in _ZACKD_VALID_LIGHTING_MOODS:
+        payload["lighting_mood"] = sc_mood
+    sc_framing = (sc.camera_framing or "").strip().lower()
+    if sc_framing in _ZACKD_VALID_CAMERA_FRAMINGS:
+        payload["camera_framing"] = sc_framing
+    sc_trans = (sc.transition_in or "").strip().lower()
+    if sc_trans in _ZACKD_VALID_TRANSITION_KINDS:
+        payload["transition_in"] = sc_trans
+    if isinstance(sc.show_character, bool):
+        payload["show_character"] = sc.show_character
+    sc_char_mood = (sc.character_mood or "").strip().lower()
+    if sc_char_mood in _ZACKD_VALID_CHARACTER_MOODS:
+        payload["character_mood"] = sc_char_mood
+    sc_char_prop = (sc.character_prop or "").strip().lower()
+    if sc_char_prop in _ZACKD_VALID_CHARACTER_PROPS:
+        payload["character_prop"] = sc_char_prop
+    sc_outfit = (sc.character_outfit_hex or "").strip()
+    if sc_outfit and _HEX_COLOR_RE.match(sc_outfit):
+        payload["character_outfit_hex"] = sc_outfit
+    if sc.prop_title and sc.prop_title.strip():
+        payload["prop_title"] = _clip_ui_text(_strip_dashes(sc.prop_title), 24)
+    if sc.prop_metric and sc.prop_metric.strip():
+        payload["prop_metric"] = _clip_ui_text(_strip_dashes(sc.prop_metric), 16)
+    if sc.prop_sublabel and sc.prop_sublabel.strip():
+        payload["prop_sublabel"] = _clip_ui_text(_strip_dashes(sc.prop_sublabel), 28)
+    if sc.prop_variant and sc.prop_variant.strip():
+        payload["prop_variant"] = _clip_ui_text(_strip_dashes(sc.prop_variant), 24).lower()
+    if sc.prop_items:
+        clean_items: list[dict[str, Any]] = []
+        for item in sc.prop_items[:4]:
+            ci = _clean_prop_item(item.label, item.value, bool(item.highlight))
+            if ci is not None:
+                clean_items.append(ci)
+        if clean_items:
+            payload["prop_items"] = clean_items
+    derived_props = synthesize_scene_prop_fields(st, payload)
+    for p_key in ("prop_title", "prop_metric", "prop_sublabel", "prop_items"):
+        if not payload.get(p_key) and derived_props.get(p_key):
+            payload[p_key] = derived_props[p_key]
     if sc.broll_query and sc.broll_query.strip():
         payload["broll_query"] = _strip_dashes(sc.broll_query.strip())[:60]
     clean_sfx = (sc.sfx or "").strip().lower()
@@ -1333,6 +1841,8 @@ def _dto_to_blueprint(dto: GeminiBlueprintDTO, *, topic_slug: str = "") -> Short
         dto.xray_focus,
         raw_env=dto.environment_id,
         raw_cutaway=dto.cutaway_style,
+        raw_lighting_mood=dto.lighting_mood,
+        raw_outfit_hex=dto.character_outfit_hex,
         title=clean_title,
         topic_slug=topic_slug,
         sub_niche=dto.sub_niche.strip(),
@@ -1343,6 +1853,11 @@ def _dto_to_blueprint(dto: GeminiBlueprintDTO, *, topic_slug: str = "") -> Short
         primary_rig=visual["visual_rig"],
         primary_env=visual["environment_id"],
         primary_cutaway=visual["cutaway_style"],
+        title=clean_title,
+        topic_slug=topic_slug,
+        sub_niche=dto.sub_niche.strip(),
+        primary_lighting_mood=visual["lighting_mood"],
+        outfit_hex=visual["character_outfit_hex"],
     )
 
     return ShortBlueprint.model_validate(
@@ -1362,6 +1877,8 @@ def _dto_to_blueprint(dto: GeminiBlueprintDTO, *, topic_slug: str = "") -> Short
             "visual_rig": visual["visual_rig"],
             "environment_id": visual["environment_id"],
             "cutaway_style": visual["cutaway_style"],
+            "lighting_mood": visual["lighting_mood"],
+            "character_outfit_hex": visual["character_outfit_hex"],
             "xray_focus": visual["xray_focus"],
             "synthetic_media_disclosure": False,
             "scenes": scenes,
@@ -1538,7 +2055,7 @@ STORYTELLING & RETENTION ARCHITECTURE (CRITICAL — 4-BEAT STORY LOOP):
 4. DEADPAN @ZACKDFILMS 3D CUTAWAY SETS + UPPER AMERICAN MARKUP PROOF CARDS (6 to 8 snappy scenes, 7 ideal, 55 to 155 words total, sweet spot ~75-115 words, ~20-30 seconds):
    - DUAL-LAYER SYNC: Every frame pairs an **upper American Markup proof card** (crisp numbers, receipts, splits, charts, `callout_metric` <=24 chars, zero em/en-dashes) with a **lower grounded 3D cutaway set** acting out the physical cause-and-effect named in your spoken voiceover.
    - Write calm, confident, deadpan voiceover (zero hype filler, zero dead air) following ONE physical-to-economic chain across 1.5 to 2.5s visual cuts: `"what happens when..."` / immediate consumer action (Scene 0) -> hidden internal cross-section cutaway reveal (`sfx="xray_scan"` on Scene 1!) -> exact dollar/percentage flow (`A -> B` twist) -> visible real economic result -> clean seamless loop closer matching Scene 0's lighting & set.
-   - PER-SCENE 3D METADATA: Set explicit `scene_type`, `visual_rig`, `environment_id`, `cutaway_style`, and close-up foley `sfx` on EVERY scene. Assign 6 UNIQUE `visual_rig` values across Scenes 0..5 from `("card_terminal", "receipt_printer", "money_flow_scale", "subscription_vault", "shrink_package", "ai_chip_server")` — ZERO consecutive duplicate rigs anywhere! Match `environment_id` to each rig's grounded US set (keeping Scene 0 and final closer matched for replay loop), default `cutaway_style="cross_section"` (rotate `"exploded"` / `"xray_shell"` beyond index 5), and pair physical beats with close-up foley `sfx` (`hook_hit` S0, `xray_scan` S1 cutaway reveal, `card_tap`, `printer_zip`, `coin_clink`, `vault_latch`, `stamp`, `whoosh` on closer).
+   - PER-SCENE 3D METADATA: Set explicit `scene_type`, `visual_rig`, `environment_id`, `cutaway_style`, `lighting_mood`, `camera_framing`, `transition_in`, `show_character`, `character_mood`, `character_prop`, `prop_title`, `prop_metric`, `prop_sublabel`, `prop_variant`, `prop_items`, and close-up foley `sfx` on EVERY scene. Pick **3 to 5 topic-relevant rigs** from the 12 archetypes matching this story's real domain (`filing_ledger_press` / `medical_billing_desk` for legal/SEC/medical, `airline_cabin_seat` for flights/travel, `stock_ticker_tower` for markets, `shipping_container` for tariffs/freight, `drive_thru_kiosk` for fast food/delivery, `ai_chip_server` for AI/chips, `card_terminal` for cards/banks, `subscription_vault` for memberships, `shrink_package` for retail/shrinkflation, `receipt_printer` / `money_flow_scale` for billing/splits). Keep every scene visually fresh by changing `visual_rig` OR `(prop_variant + camera_framing + lighting_mood + cutaway_style)` — NEVER repeat the same `(visual_rig, camera_framing)` pair back-to-back, and NEVER force cereal boxes, card terminals, or server racks into unrelated topics! Ground EVERY `prop_title`/`prop_metric`/`prop_sublabel`/`prop_items` row in THIS scene's real numbers (zero placeholders like "CRUNCH 18 OZ" or "$100" when the topic is an $800/hr legal bill). Match `environment_id` across all 10 sets (keeping Scene 0 & final closer matched for replay loop), default `cutaway_style="cross_section"`, and pair physical beats with close-up foley `sfx` (`hook_hit` S0, `xray_scan` S1 cutaway reveal, `card_tap`, `printer_zip`, `coin_clink`, `vault_latch`, `stamp`, `tick`, `whoosh` on closer).
    - COMMA-BRIDGED CONTINUITY: Split flowing spoken sentences across 1.5-2.5s visual whip-cuts by ending a scene's narration on a comma "," and continuing seamlessly in the next scene so audio never pauses while the 3D rig and card swap!
    - EXACT NUMERIC PARITY: Every spoken dollar/percent/count MUST match the upper card stats digit-for-digit ("$1.6 billion" spoken = "$1.6B" on screen).
    - Scene 0 (`hook_split`): 5 to 9 spoken words (~1.6-2.1s) in punchy 2nd-person cause-and-effect shock ("What happens when you pay cash?", "You're paying $38 extra...") sparking Stakes + Big Question immediately — NEVER close the curiosity gap early with "because", "which means", or "therefore", NEVER echo `headline` words (Show X on screen, Say Y in audio), and NEVER use calm 3rd-person corporate statements ("Amazon removes friction..."). Set `sfx="hook_hit"`, pick matching `hook_variant` (`price_shock`, `receipt_zoom`, `split_stack`, `spotlight_stat`), and keep `broll_query` populated with a vivid physical US object/retail action for compatibility (NEVER "phone", "app", "screen", or "analytics").
@@ -1557,9 +2074,11 @@ FIELD ENUM & LENGTH CONTRACT:
 - `story_loop`: object with `consumer_stakes`, `big_question`, `expected_path_a`, `actual_twist_b`, `callback_detail` (internal plan only)
 - `hook_style`: one of "contrarian_myth", "shock_metric", "hidden_mechanism", "costly_mistake"
 - `sub_niche`: one of "us_business_money", "consumer_economics", "fintech_and_cards", "ai_business_models", "big_tech_money"
-- `visual_mode`: `"clay_cartoon"` (human shopper/everyday habit topics) or `"macro_object"` (machines, cards, packaging, chips, flows)
-- `visual_rig`: one of `"card_terminal"`, `"receipt_printer"`, `"shrink_package"`, `"ai_chip_server"`, `"subscription_vault"`, `"money_flow_scale"`
-- `environment_id`: grounded US set matching the story, one of `"retail_checkout"`, `"grocery_aisle"`, `"bank_vault_desk"`, `"datacenter_aisle"`, `"subscription_office"`, `"warehouse_scale_bay"`
+- `visual_mode`: `"clay_cartoon"` (human shopper/everyday habit topics) or `"macro_object"` (machines, cards, packaging, chips, ledgers, flows)
+- `visual_rig`: choose from all 12 domain archetypes: `"card_terminal"`, `"receipt_printer"`, `"shrink_package"`, `"subscription_vault"`, `"money_flow_scale"`, `"ai_chip_server"`, `"stock_ticker_tower"`, `"airline_cabin_seat"`, `"medical_billing_desk"`, `"drive_thru_kiosk"`, `"shipping_container"`, `"filing_ledger_press"`
+- `environment_id`: grounded US set matching the story, one of `"retail_checkout"`, `"grocery_aisle"`, `"bank_vault_desk"`, `"datacenter_aisle"`, `"subscription_office"`, `"warehouse_scale_bay"`, `"trading_floor_wall"`, `"airport_gate_desk"`, `"clinic_pharmacy_counter"`, `"port_customs_dock"`
+- `lighting_mood`: `"warm_retail"`, `"cold_tech"`, `"noir_vault"`, `"clinical_white"`, `"market_neon"`, `"daylight_terminal"`, or `"amber_industrial"`
+- `character_outfit_hex`: curated hex outfit color like `"#2B6CB0"`, `"#B45309"`, `"#0F766E"`, `"#6D28D9"`, `"#BE123C"`, or `"#334155"`
 - `cutaway_style`: `"cross_section"` (preferred default), `"exploded"`, or `"xray_shell"`
 - `xray_focus`: concise 3 to 6 word internal mechanism revealed inside the 3D cutaway (<=48 chars, NO em-dashes or en-dashes, e.g. `"3% hidden swipe toll"`)
 - `accent_color`: hex string like "#38BDF8", "#22C55E", "#F59E0B", "#A855F7", or "#F43F5E"
@@ -1586,7 +2105,12 @@ FIELD ENUM & LENGTH CONTRACT:
     return _dto_to_blueprint(dto, topic_slug=topic.slug)
 
 
-def _deterministic_policy_check(blueprint: ShortBlueprint) -> list[str]:
+def _deterministic_policy_check(
+    blueprint: ShortBlueprint,
+    *,
+    topic_title: str = "",
+    topic_slug: str = "",
+) -> list[str]:
     full_text = " ".join(s.narration for s in blueprint.scenes) + " " + blueprint.title
     issues = shared_scene_quality_issues(blueprint.scenes, full_text=full_text)
     opener = blueprint.scenes[0].narration
@@ -1608,6 +2132,18 @@ def _deterministic_policy_check(blueprint: ShortBlueprint) -> list[str]:
             )
         if _hook_echo_ratio(blueprint.scenes[0].headline, opener) >= 0.55:
             issues.append("Scene 0 headline echoes spoken narration too closely; use Show X (screen) while Say Y (audio)")
+    topic_blob = f" {blueprint.title} {topic_title} {topic_slug.replace('-', ' ')} ".lower()
+    scene_visual_blob = " ".join(json.dumps(sc.model_dump(exclude={"broll_query"})) for sc in blueprint.scenes).lower()
+    is_retail_shrink = any(
+        kw in topic_blob for kw in ("shrink", "cereal", "ounce", "oz", "grocery", "snack", "package", "box", "chip bag")
+    )
+    is_card_fee = any(
+        kw in topic_blob for kw in ("card", "swipe", "interchange", "visa", "mastercard", "cash back", "cashback", "cash purchase")
+    )
+    if "crunch 18 oz" in scene_visual_blob and not is_retail_shrink:
+        issues.append("Leaked placeholder prop text 'CRUNCH 18 OZ' on a non-retail/shrinkflation topic; use topic-specific figures.")
+    if "card fees tax cash" in scene_visual_blob and not is_card_fee:
+        issues.append("Leaked placeholder headline 'CARD FEES TAX CASH' on a non-card-fee topic; write topic-specific copy.")
     for label, val in (
         ("title", blueprint.title),
         ("xray_focus", blueprint.xray_focus),
@@ -1641,7 +2177,11 @@ def review_blueprint(
     nvidia_model: str = "qwen/qwen4-35b-a3b",
 ) -> CriticVerdict:
     """Run deterministic policy checks plus Gemini QA (and optional NVIDIA cross-check)."""
-    det_issues = _deterministic_policy_check(blueprint)
+    det_issues = _deterministic_policy_check(
+        blueprint,
+        topic_title=topic.title,
+        topic_slug=topic.slug,
+    )
     if det_issues:
         return CriticVerdict(
             approved=False,

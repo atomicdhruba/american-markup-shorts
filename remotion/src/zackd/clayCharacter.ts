@@ -8,11 +8,32 @@ import {
   mulberry32,
   sstep,
 } from "./studioCore";
-import type { CameraBeat } from "./types";
+import type {
+  CameraBeat,
+  CharacterMood,
+  CharacterProp,
+  PropItemProps,
+} from "./types";
 
-export type ClayCharacterMood = "neutral" | "worried" | "shock";
+export type ClayCharacterMood = CharacterMood;
 
-export interface ClayCharacterState {
+export interface ClayPropTextOptions {
+  readonly propTitle?: string;
+  readonly propMetric?: string;
+  readonly propItems?: readonly PropItemProps[];
+}
+
+export interface HandPropOptions extends ClayPropTextOptions {
+  readonly outfitHex?: string | null;
+}
+
+export interface ClayCharacterAppearance {
+  readonly outfitHex?: string | null;
+  readonly hairHex?: string | null;
+  readonly pantsHex?: string | null;
+}
+
+export interface ClayCharacterState extends ClayPropTextOptions {
   readonly time: number;
   readonly beat: CameraBeat;
   readonly xray: number;
@@ -21,12 +42,128 @@ export interface ClayCharacterState {
   readonly cameraQuat?: THREE.Quaternion;
   readonly showWallet?: boolean;
   readonly mood?: ClayCharacterMood;
+  readonly outfitHex?: string | null;
+  readonly characterProp?: CharacterProp;
 }
 
 export interface ClayCharacterHandle {
   readonly root: THREE.Group;
   readonly anatomyFocusWorld: THREE.Vector3;
+  readonly setAppearance: (appearance: ClayCharacterAppearance) => void;
   readonly update: (state: ClayCharacterState) => void;
+}
+
+const OUTFIT_PALETTE: readonly string[] = [
+  "#225c6b", // teal
+  "#263c5e", // slate-navy
+  "#592836", // oxblood/burgundy
+  "#2f4739", // pine
+  "#383a42", // charcoal
+  "#5b4628", // camel-ochre
+];
+
+const HAIR_PALETTE: readonly string[] = [
+  "#2a1f1a", // espresso
+  "#3f2a1f", // warm chestnut
+  "#1d1e24", // dark charcoal-black
+  "#55402d", // sandy ash-brown
+  "#44251c", // deep auburn
+  "#4b4846", // slate-salt
+];
+
+const PANTS_PALETTE: readonly string[] = [
+  "#26303d", // dark slate navy
+  "#2c3138", // charcoal twill
+  "#342f29", // espresso khaki
+  "#202a38", // midnight indigo
+  "#2d352e", // olive slate
+  "#2b2a33", // plum charcoal
+];
+
+function pickPaletteColor(palette: readonly string[], seed: number, offset = 0): string {
+  const idx = Math.abs(Math.floor(seed) + offset) % palette.length;
+  return palette[idx];
+}
+
+function normalizeHexColor(input: string | null | undefined, fallback: string): string {
+  if (!input) {
+    return fallback;
+  }
+  const trimmed = input.trim();
+  const match = /^#?([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$/.exec(trimmed);
+  if (!match) {
+    return fallback;
+  }
+  const raw = match[1];
+  if (raw.length === 3) {
+    return `#${raw[0]}${raw[0]}${raw[1]}${raw[1]}${raw[2]}${raw[2]}`.toLowerCase();
+  }
+  return `#${raw.toLowerCase()}`;
+}
+
+function computeShadeColor(hex: string, factor: number): THREE.Color {
+  return new THREE.Color(hex).multiplyScalar(factor);
+}
+
+function cleanPropText(
+  value: string | undefined | null,
+  fallback: string,
+  maxLen: number
+): string {
+  const raw = (value ?? "")
+    .replace(/[\u2013\u2014]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const text = raw.length > 0 ? raw : fallback;
+  return text.length > maxLen ? text.slice(0, maxLen).trim() : text;
+}
+
+function serializePropKey(opts: ClayPropTextOptions): string {
+  const items = opts.propItems ?? [];
+  let itemKey = "";
+  for (let i = 0; i < Math.min(items.length, 4); i++) {
+    const it = items[i];
+    itemKey += `${it.label}:${it.value}:${it.highlight ? 1 : 0};`;
+  }
+  return `${opts.propTitle ?? ""}|${opts.propMetric ?? ""}|${itemKey}`;
+}
+
+interface DynamicCanvasSurface {
+  readonly texture: THREE.CanvasTexture;
+  readonly redraw: (opts: ClayPropTextOptions) => void;
+}
+
+function createDynamicCanvasSurface(
+  w: number,
+  h: number,
+  draw: (
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    opts: ClayPropTextOptions
+  ) => void,
+  initialOpts: ClayPropTextOptions = {}
+): DynamicCanvasSurface {
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    draw(ctx, w, h, initialOpts);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return {
+    texture,
+    redraw(opts: ClayPropTextOptions) {
+      if (!ctx) {
+        return;
+      }
+      draw(ctx, w, h, opts);
+      texture.needsUpdate = true;
+    },
+  };
 }
 
 interface SkinMaterialSet {
@@ -124,13 +261,13 @@ function createSweaterTextures(seed = 505): {
     512,
     (ctx, w, h) => {
       const rng = mulberry32(seed);
-      // Editorial slate-teal crew knit
-      ctx.fillStyle = "#225c6b";
+      // High-value neutral knit albedo so material.color tints every palette swatch cleanly
+      ctx.fillStyle = "#ebebeb";
       ctx.fillRect(0, 0, w, h);
 
       for (let i = 0; i < 280; i++) {
         ctx.fillStyle =
-          rng() < 0.5 ? "rgba(18, 56, 68, 0.08)" : "rgba(68, 128, 142, 0.07)";
+          rng() < 0.5 ? "rgba(182, 182, 182, 0.14)" : "rgba(255, 255, 255, 0.14)";
         ctx.beginPath();
         ctx.arc(rng() * w, rng() * h, 14 + rng() * 44, 0, Math.PI * 2);
         ctx.fill();
@@ -146,7 +283,7 @@ function createSweaterTextures(seed = 505): {
           const x = (c + 0.5) * cw;
           const y = (r + 0.5) * rh;
           ctx.strokeStyle =
-            rng() < 0.5 ? "rgba(14, 42, 52, 0.36)" : "rgba(88, 148, 162, 0.22)";
+            rng() < 0.5 ? "rgba(130, 130, 130, 0.34)" : "rgba(255, 255, 255, 0.32)";
           ctx.lineWidth = 1.8;
           ctx.beginPath();
           ctx.moveTo(x - cw * 0.32, y - rh * 0.28);
@@ -198,9 +335,10 @@ function createTwillPantsTexture(seed = 606): THREE.CanvasTexture {
     512,
     (ctx, w, h) => {
       const rng = mulberry32(seed);
-      ctx.fillStyle = "#26303d";
+      // Neutral light twill albedo so pantsMat.color sets clean trouser shades
+      ctx.fillStyle = "#e6e6e6";
       ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = "rgba(72, 86, 106, 0.14)";
+      ctx.strokeStyle = "rgba(198, 198, 198, 0.34)";
       ctx.lineWidth = 2;
       for (let i = -h; i < w + h; i += 8) {
         ctx.beginPath();
@@ -210,7 +348,7 @@ function createTwillPantsTexture(seed = 606): THREE.CanvasTexture {
       }
       for (let i = 0; i < 2200; i++) {
         ctx.fillStyle =
-          rng() < 0.5 ? "rgba(18, 24, 32, 0.14)" : "rgba(92, 108, 128, 0.08)";
+          rng() < 0.5 ? "rgba(164, 164, 164, 0.16)" : "rgba(255, 255, 255, 0.18)";
         ctx.fillRect(rng() * w, rng() * h, 1.5, 1.5);
       }
     },
@@ -225,14 +363,15 @@ function createHairTextures(seed = 707): {
 } {
   const map = createCanvasTex(512, 512, (ctx, w, h) => {
     const rng = mulberry32(seed);
-    ctx.fillStyle = "#2a1f1a";
+    // Neutral strand base so hairMat.color drives natural editorial hair tones
+    ctx.fillStyle = "#e2e2e2";
     ctx.fillRect(0, 0, w, h);
     for (let i = 0; i < 720; i++) {
       const x = rng() * w;
       const y = rng() * h;
       const len = 34 + rng() * 68;
       ctx.strokeStyle =
-        rng() < 0.52 ? "rgba(68, 49, 39, 0.34)" : "rgba(22, 16, 13, 0.36)";
+        rng() < 0.52 ? "rgba(255, 255, 255, 0.34)" : "rgba(128, 128, 128, 0.36)";
       ctx.lineWidth = 1.2 + rng() * 1.4;
       ctx.beginPath();
       ctx.moveTo(x, y);
@@ -320,135 +459,450 @@ function createLeatherTexture(seed = 808): THREE.CanvasTexture {
   });
 }
 
-function createCreditCardTexture(): THREE.CanvasTexture {
-  return createCanvasTex(512, 320, (ctx, w, h) => {
-    const grad = ctx.createLinearGradient(0, 0, w, h);
-    grad.addColorStop(0, "#141d2e");
-    grad.addColorStop(0.55, "#1f2e47");
-    grad.addColorStop(1, "#0f1726");
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, w, h);
+function drawCardFace(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  opts: ClayPropTextOptions = {}
+): void {
+  const grad = ctx.createLinearGradient(0, 0, w, h);
+  grad.addColorStop(0, "#141d2e");
+  grad.addColorStop(0.55, "#1f2e47");
+  grad.addColorStop(1, "#0f1726");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
 
-    // Subtle geometric sheen band
-    ctx.fillStyle = "rgba(255, 225, 77, 0.08)";
+  // Subtle geometric sheen band
+  ctx.fillStyle = "rgba(255, 225, 77, 0.08)";
+  ctx.beginPath();
+  ctx.moveTo(w * 0.55, 0);
+  ctx.lineTo(w, 0);
+  ctx.lineTo(w, h);
+  ctx.lineTo(w * 0.28, h);
+  ctx.closePath();
+  ctx.fill();
+
+  // Gold accent stripe
+  ctx.fillStyle = "#ffe14d";
+  ctx.fillRect(0, h - 18, w, 18);
+
+  // Contactless waves icon
+  ctx.strokeStyle = "rgba(232, 238, 246, 0.8)";
+  ctx.lineWidth = 4;
+  for (let i = 0; i < 3; i++) {
     ctx.beginPath();
-    ctx.moveTo(w * 0.55, 0);
-    ctx.lineTo(w, 0);
-    ctx.lineTo(w, h);
-    ctx.lineTo(w * 0.28, h);
-    ctx.closePath();
-    ctx.fill();
+    ctx.arc(146, 138, 12 + i * 10, -0.75, 0.75);
+    ctx.stroke();
+  }
 
-    // Gold accent stripe
+  const title = cleanPropText(opts.propTitle, "PAYMENT CARD", 20).toUpperCase();
+  const metricRaw = cleanPropText(opts.propMetric, "", 16);
+  const firstItem = opts.propItems?.[0];
+  const subline = firstItem
+    ? cleanPropText(`${firstItem.label} ${firstItem.value}`, "MEMBER CARD", 24).toUpperCase()
+    : "MEMBER CARD";
+
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#f4f7fb";
+  ctx.font = "700 24px sans-serif";
+  ctx.fillText(title, 36, 54);
+
+  if (metricRaw) {
     ctx.fillStyle = "#ffe14d";
-    ctx.fillRect(0, h - 18, w, 18);
-
-    // Contactless waves icon
-    ctx.strokeStyle = "rgba(232, 238, 246, 0.8)";
-    ctx.lineWidth = 4;
-    for (let i = 0; i < 3; i++) {
-      ctx.beginPath();
-      ctx.arc(146, 138, 12 + i * 10, -0.75, 0.75);
-      ctx.stroke();
-    }
-
-    // Minimalist card label & masked digits (zero dashes)
-    ctx.fillStyle = "#f4f7fb";
-    ctx.font = "700 24px sans-serif";
-    ctx.fillText("CREDIT", 36, 52);
-
+    ctx.font = "800 34px monospace";
+    ctx.fillText(metricRaw, 36, 234);
+  } else {
     ctx.fillStyle = "#d9e2ef";
     ctx.font = "600 26px monospace";
-    ctx.fillText("4821  ****  ****  0914", 36, 236);
+    ctx.fillText("****  ****  ****  ****", 36, 236);
+  }
 
-    ctx.fillStyle = "#94a6be";
-    ctx.font = "600 16px sans-serif";
-    ctx.fillText("EXP 09/29", 36, 274);
-  });
+  ctx.fillStyle = "#94a6be";
+  ctx.font = "600 16px sans-serif";
+  ctx.fillText(subline, 36, 274);
 }
 
-function createReceiptTexture(): THREE.CanvasTexture {
-  return createCanvasTex(256, 512, (ctx, w, h) => {
-    ctx.fillStyle = "#efeae0";
-    ctx.fillRect(0, 0, w, h);
+function createCardTexture(opts?: ClayPropTextOptions): THREE.CanvasTexture {
+  return createCanvasTex(512, 320, (ctx, w, h) => drawCardFace(ctx, w, h, opts));
+}
 
-    // Subtle paper fibers
-    const rng = mulberry32(991);
-    for (let i = 0; i < 900; i++) {
-      ctx.fillStyle =
-        rng() < 0.5 ? "rgba(180, 172, 158, 0.14)" : "rgba(255, 255, 255, 0.18)";
-      ctx.fillRect(rng() * w, rng() * h, 2, 1.5);
+function drawReceiptFace(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  opts: ClayPropTextOptions = {}
+): void {
+  ctx.fillStyle = "#efeae0";
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle paper fibers
+  const rng = mulberry32(991);
+  for (let i = 0; i < 900; i++) {
+    ctx.fillStyle =
+      rng() < 0.5 ? "rgba(180, 172, 158, 0.14)" : "rgba(255, 255, 255, 0.18)";
+    ctx.fillRect(rng() * w, rng() * h, 2, 1.5);
+  }
+
+  const header = cleanPropText(opts.propTitle, "STATEMENT COPY", 16).toUpperCase();
+  const totalMetric = cleanPropText(opts.propMetric, "SEE TOTAL", 11);
+  const rawItems = opts.propItems ?? [];
+  const items: readonly PropItemProps[] =
+    rawItems.length > 0
+      ? rawItems.slice(0, 4)
+      : [
+          { label: "LINE ITEM", value: "INCLUDED", highlight: false },
+          { label: "FEE DETAIL", value: "VARIES", highlight: false },
+        ];
+
+  // Header
+  ctx.fillStyle = "#171c26";
+  ctx.font = "700 20px monospace";
+  ctx.textAlign = "center";
+  ctx.fillText(header, w / 2, 48);
+  ctx.font = "600 13px monospace";
+  ctx.fillStyle = "#4d5563";
+  ctx.fillText("RECORD COPY", w / 2, 72);
+
+  ctx.strokeStyle = "#8a8f98";
+  ctx.setLineDash([6, 4]);
+  ctx.beginPath();
+  ctx.moveTo(20, 94);
+  ctx.lineTo(w - 20, 94);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Dynamic line items (up to 4 rows)
+  let rowY = 128;
+  const rowStep = items.length >= 4 ? 32 : 38;
+  for (const item of items) {
+    const label = cleanPropText(item.label, "LINE ITEM", 12).toUpperCase();
+    const val = cleanPropText(item.value, "", 10);
+    if (item.highlight) {
+      ctx.fillStyle = "#dc2626";
+      ctx.fillRect(16, rowY - 22, w - 32, 32);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "700 15px monospace";
+    } else {
+      ctx.fillStyle = "#1c222d";
+      ctx.font = "600 15px monospace";
     }
-
-    // Header
-    ctx.fillStyle = "#171c26";
-    ctx.font = "700 22px monospace";
-    ctx.textAlign = "center";
-    ctx.fillText("CHECKOUT", w / 2, 48);
-    ctx.font = "600 14px monospace";
-    ctx.fillStyle = "#4d5563";
-    ctx.fillText("CARD RECEIPT COPY", w / 2, 72);
-
-    ctx.strokeStyle = "#8a8f98";
-    ctx.setLineDash([6, 4]);
-    ctx.beginPath();
-    ctx.moveTo(20, 96);
-    ctx.lineTo(w - 20, 96);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    // Line items
     ctx.textAlign = "left";
-    ctx.fillStyle = "#1c222d";
-    ctx.font = "600 16px monospace";
-    const rows: readonly [string, string, number][] = [
-      ["SUBTOTAL", "$97.00", 142],
-      ["TAX", "$0.00", 174],
-    ];
-    for (const [label, amt, y] of rows) {
-      ctx.fillText(label, 24, y);
-      ctx.textAlign = "right";
-      ctx.fillText(amt, w - 24, y);
-      ctx.textAlign = "left";
-    }
-
-    // Highlighted hidden fee row
-    ctx.fillStyle = "#dc2626";
-    ctx.fillRect(16, 198, w - 32, 44);
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "700 17px monospace";
-    ctx.fillText("CARD FEE", 24, 226);
+    ctx.fillText(label, 24, rowY);
     ctx.textAlign = "right";
-    ctx.fillText("+$3.00", w - 24, 226);
+    ctx.fillText(val, w - 24, rowY);
+    rowY += rowStep;
+  }
 
+  const totalSepY = Math.max(256, rowY - 4);
+  ctx.textAlign = "left";
+  ctx.strokeStyle = "#1f2530";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(20, totalSepY);
+  ctx.lineTo(w - 20, totalSepY);
+  ctx.stroke();
+
+  ctx.fillStyle = "#11161f";
+  ctx.font = "700 16px monospace";
+  ctx.fillText("TOTAL DUE", 24, totalSepY + 36);
+  ctx.textAlign = "right";
+  ctx.font = "800 18px monospace";
+  ctx.fillText(totalMetric, w - 24, totalSepY + 36);
+
+  // Barcode stripes
+  const barcodeTop = totalSepY + 66;
+  const barcodeH = Math.max(54, Math.min(88, h - 58 - barcodeTop));
+  ctx.fillStyle = "#1c222d";
+  let bx = 34;
+  while (bx < w - 34) {
+    const bw = 2 + Math.floor(rng() * 5);
+    ctx.fillRect(bx, barcodeTop, bw, barcodeH);
+    bx += bw + 2 + Math.floor(rng() * 4);
+  }
+
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#4d5563";
+  ctx.font = "600 13px monospace";
+  ctx.fillText("THANK YOU", w / 2, h - 28);
+}
+
+function createReceiptTexture(opts?: ClayPropTextOptions): THREE.CanvasTexture {
+  return createCanvasTex(256, 512, (ctx, w, h) => drawReceiptFace(ctx, w, h, opts));
+}
+
+function drawPhoneBillFace(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  opts: ClayPropTextOptions = {}
+): void {
+  const grad = ctx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, "#0d1526");
+  grad.addColorStop(1, "#162238");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, w, h);
+
+  // Minimal notch & status indicators
+  ctx.fillStyle = "#050912";
+  ctx.fillRect(w * 0.3, 14, w * 0.4, 16);
+  ctx.fillStyle = "#64748b";
+  ctx.font = "600 12px sans-serif";
+  ctx.textAlign = "left";
+  ctx.fillText("9:41", 20, 28);
+
+  const hasHighlight = (opts.propItems ?? []).some((it) => it.highlight);
+  const title = cleanPropText(opts.propTitle, "BILLING ALERT", 16).toUpperCase();
+  const metric = cleanPropText(opts.propMetric, "NEW NOTICE", 12);
+
+  // Hero notification panel
+  ctx.fillStyle = hasHighlight ? "rgba(220, 38, 38, 0.24)" : "rgba(56, 189, 248, 0.16)";
+  ctx.fillRect(18, 62, w - 36, 136);
+  ctx.strokeStyle = hasHighlight ? "#f87171" : "#38bdf8";
+  ctx.lineWidth = 3;
+  ctx.strokeRect(18, 62, w - 36, 136);
+
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#cbd5e1";
+  ctx.font = "700 15px sans-serif";
+  ctx.fillText(title, w / 2, 102);
+
+  ctx.fillStyle = hasHighlight ? "#fde047" : "#f8fafc";
+  ctx.font = "800 32px monospace";
+  ctx.fillText(metric, w / 2, 158);
+
+  // Breakdown rows
+  const items: readonly PropItemProps[] =
+    (opts.propItems ?? []).length > 0
+      ? (opts.propItems ?? []).slice(0, 3)
+      : [
+          { label: "ACCOUNT", value: "ACTIVE", highlight: false },
+          { label: "STATEMENT", value: "UPDATED", highlight: false },
+        ];
+
+  let ry = 236;
+  for (const it of items) {
+    ctx.fillStyle = it.highlight ? "rgba(220, 38, 38, 0.34)" : "rgba(30, 41, 59, 0.85)";
+    ctx.fillRect(18, ry, w - 36, 48);
+    if (it.highlight) {
+      ctx.strokeStyle = "#fca5a5";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(18, ry, w - 36, 48);
+    }
     ctx.textAlign = "left";
-    ctx.strokeStyle = "#1f2530";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(20, 266);
-    ctx.lineTo(w - 20, 266);
-    ctx.stroke();
-
-    ctx.fillStyle = "#11161f";
-    ctx.font = "700 22px monospace";
-    ctx.fillText("TOTAL", 24, 304);
+    ctx.fillStyle = "#e2e8f0";
+    ctx.font = "600 14px sans-serif";
+    ctx.fillText(cleanPropText(it.label, "ITEM", 12).toUpperCase(), 30, ry + 30);
     ctx.textAlign = "right";
-    ctx.fillText("$100.00", w - 24, 304);
+    ctx.fillStyle = it.highlight ? "#fde047" : "#f8fafc";
+    ctx.font = "700 15px monospace";
+    ctx.fillText(cleanPropText(it.value, "", 10), w - 30, ry + 30);
+    ry += 60;
+  }
 
-    // Barcode stripes
-    ctx.fillStyle = "#1c222d";
-    let bx = 34;
-    while (bx < w - 34) {
-      const bw = 2 + Math.floor(rng() * 5);
-      ctx.fillRect(bx, 344, bw, 92);
-      bx += bw + 2 + Math.floor(rng() * 4);
-    }
+  // Bottom action button
+  ctx.fillStyle = "#2563eb";
+  ctx.fillRect(24, h - 72, w - 48, 44);
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#f8fafc";
+  ctx.font = "700 15px sans-serif";
+  ctx.fillText("REVIEW DETAILS", w / 2, h - 44);
+}
 
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#4d5563";
+function drawBoardingPassFace(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  opts: ClayPropTextOptions = {}
+): void {
+  ctx.fillStyle = "#f5f4ef";
+  ctx.fillRect(0, 0, w, h);
+
+  // Deep navy airline header band
+  ctx.fillStyle = "#162d4c";
+  ctx.fillRect(0, 0, w, 66);
+
+  // Gold accent trim
+  ctx.fillStyle = "#eab308";
+  ctx.fillRect(0, 66, w, 8);
+
+  const title = cleanPropText(opts.propTitle, "BOARDING PASS", 22).toUpperCase();
+  const metric = cleanPropText(opts.propMetric, "BOARDING", 14);
+  const items: readonly PropItemProps[] =
+    (opts.propItems ?? []).length > 0
+      ? (opts.propItems ?? []).slice(0, 2)
+      : [
+          { label: "CLASS", value: "CABIN", highlight: false },
+          { label: "STATUS", value: "ISSUED", highlight: false },
+        ];
+
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#f8fafc";
+  ctx.font = "800 26px sans-serif";
+  ctx.fillText(title, 26, 44);
+
+  // Perforated vertical stub divider
+  const splitX = Math.floor(w * 0.72);
+  ctx.strokeStyle = "#94a3b8";
+  ctx.lineWidth = 3;
+  ctx.setLineDash([8, 6]);
+  ctx.beginPath();
+  ctx.moveTo(splitX, 74);
+  ctx.lineTo(splitX, h);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Hero metric / fee / gate
+  ctx.fillStyle = "#0f172a";
+  ctx.font = "800 40px monospace";
+  ctx.fillText(metric, 26, 134);
+
+  let ry = 178;
+  for (const it of items) {
+    ctx.fillStyle = it.highlight ? "#dc2626" : "#475569";
+    ctx.font = "700 16px monospace";
+    ctx.fillText(cleanPropText(it.label, "INFO", 12).toUpperCase(), 26, ry);
+    ctx.fillStyle = it.highlight ? "#dc2626" : "#0f172a";
+    ctx.font = "800 18px monospace";
+    ctx.fillText(cleanPropText(it.value, "", 12), 186, ry);
+    ry += 34;
+  }
+
+  // Right stub barcode
+  const rng = mulberry32(417);
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#162d4c";
+  ctx.font = "700 15px monospace";
+  ctx.fillText("STUB", splitX + (w - splitX) / 2, 108);
+  ctx.fillStyle = "#1e293b";
+  let bx = splitX + 18;
+  while (bx < w - 18) {
+    const bw = 2 + Math.floor(rng() * 4);
+    ctx.fillRect(bx, 126, bw, 94);
+    bx += bw + 2 + Math.floor(rng() * 4);
+  }
+}
+
+function drawDossierFace(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  opts: ClayPropTextOptions = {}
+): void {
+  // Warm manila folder stock
+  ctx.fillStyle = "#d5b682";
+  ctx.fillRect(0, 0, w, h);
+
+  const rng = mulberry32(523);
+  for (let i = 0; i < 650; i++) {
+    ctx.fillStyle =
+      rng() < 0.5 ? "rgba(155, 122, 74, 0.14)" : "rgba(255, 240, 210, 0.16)";
+    ctx.fillRect(rng() * w, rng() * h, 2, 2);
+  }
+
+  // Dark slate classification banner
+  ctx.fillStyle = "#232c3a";
+  ctx.fillRect(0, 0, w, 52);
+  ctx.fillStyle = "#e2e8f0";
+  ctx.font = "700 15px monospace";
+  ctx.textAlign = "center";
+  ctx.fillText("FILING DOSSIER", w / 2, 32);
+
+  // White glued exhibit summary sheet
+  ctx.fillStyle = "#f4f1ea";
+  ctx.fillRect(18, 72, w - 36, 198);
+  ctx.strokeStyle = "#b0a48d";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(18, 72, w - 36, 198);
+
+  const title = cleanPropText(opts.propTitle, "CASE RECORD", 16).toUpperCase();
+  const metric = cleanPropText(opts.propMetric, "EXHIBITS", 12);
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#1e293b";
+  ctx.font = "700 15px sans-serif";
+  ctx.fillText(title, 30, 104);
+
+  ctx.fillStyle = "#991b1b";
+  ctx.font = "800 26px monospace";
+  ctx.fillText(metric, 30, 142);
+
+  ctx.strokeStyle = "#cbd5e1";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(30, 158);
+  ctx.lineTo(w - 30, 158);
+  ctx.stroke();
+
+  const items: readonly PropItemProps[] =
+    (opts.propItems ?? []).length > 0
+      ? (opts.propItems ?? []).slice(0, 3)
+      : [
+          { label: "STATUS", value: "FILED", highlight: false },
+          { label: "RECORD", value: "ACTIVE", highlight: false },
+        ];
+  let ry = 186;
+  for (const it of items) {
+    ctx.textAlign = "left";
+    ctx.fillStyle = it.highlight ? "#b91c1c" : "#334155";
     ctx.font = "600 13px monospace";
-    ctx.fillText("THANK YOU", w / 2, 468);
-  });
+    ctx.fillText(cleanPropText(it.label, "ITEM", 12).toUpperCase(), 30, ry);
+    ctx.textAlign = "right";
+    ctx.font = "700 13px monospace";
+    ctx.fillText(cleanPropText(it.value, "", 10), w - 30, ry);
+    ry += 26;
+  }
+
+  // Subtle ink stamp border
+  ctx.save();
+  ctx.translate(w / 2, h - 38);
+  ctx.rotate(-0.07);
+  ctx.strokeStyle = "rgba(153, 27, 27, 0.72)";
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(-72, -16, 144, 30);
+  ctx.textAlign = "center";
+  ctx.fillStyle = "rgba(153, 27, 27, 0.78)";
+  ctx.font = "800 13px monospace";
+  ctx.fillText("PUBLIC RECORD", 0, 4);
+  ctx.restore();
+}
+
+function drawBagFace(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  opts: ClayPropTextOptions = {}
+): void {
+  // Kraft paper base
+  ctx.fillStyle = "#b58f60";
+  ctx.fillRect(0, 0, w, h);
+
+  const rng = mulberry32(631);
+  for (let i = 0; i < 900; i++) {
+    ctx.fillStyle =
+      rng() < 0.5 ? "rgba(128, 96, 58, 0.16)" : "rgba(232, 206, 166, 0.16)";
+    ctx.fillRect(rng() * w, rng() * h, 2, 2);
+  }
+
+  // Subtle top fold shadow band
+  ctx.fillStyle = "rgba(72, 52, 28, 0.18)";
+  ctx.fillRect(0, 0, w, 26);
+
+  // Minimalist center ink stamp
+  ctx.strokeStyle = "#3a291a";
+  ctx.lineWidth = 4;
+  ctx.strokeRect(28, 108, w - 56, 114);
+
+  const title = cleanPropText(opts.propTitle, "MARKET BAG", 14).toUpperCase();
+  const metric = cleanPropText(opts.propMetric, "", 12);
+
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#2b1e12";
+  ctx.font = "800 22px sans-serif";
+  ctx.fillText(title, w / 2, metric ? 158 : 172);
+  if (metric) {
+    ctx.font = "700 20px monospace";
+    ctx.fillStyle = "#4d2f18";
+    ctx.fillText(metric, w / 2, 194);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -981,9 +1435,13 @@ function buildSculptedHand(
   return hand;
 }
 
-function buildHandMaterials(seed: number): SkinMaterialSet {
+function buildHandMaterials(seed: number, outfitHex?: string | null): SkinMaterialSet {
   const skinTex = createSkinTextures(seed);
   const sweaterTex = createSweaterTextures(seed + 101);
+  const resolvedOutfit = normalizeHexColor(
+    outfitHex,
+    pickPaletteColor(OUTFIT_PALETTE, seed)
+  );
   return {
     skin: new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -1000,7 +1458,7 @@ function buildHandMaterials(seed: number): SkinMaterialSet {
       metalness: 0.0,
     }),
     sleeve: new THREE.MeshStandardMaterial({
-      color: 0xffffff,
+      color: new THREE.Color(resolvedOutfit),
       map: sweaterTex.map,
       bumpMap: sweaterTex.bumpMap,
       bumpScale: 0.014,
@@ -1008,7 +1466,7 @@ function buildHandMaterials(seed: number): SkinMaterialSet {
       metalness: 0.0,
     }),
     cuff: new THREE.MeshStandardMaterial({
-      color: 0x184754,
+      color: computeShadeColor(resolvedOutfit, 0.72),
       bumpMap: sweaterTex.bumpMap,
       bumpScale: 0.012,
       roughness: 0.88,
@@ -1017,7 +1475,10 @@ function buildHandMaterials(seed: number): SkinMaterialSet {
   };
 }
 
-function buildLeatherWallet(seed: number): {
+function buildLeatherWallet(
+  seed: number,
+  cardTexture: THREE.Texture
+): {
   group: THREE.Group;
   bodyMat: THREE.MeshStandardMaterial;
   drainCue: THREE.Group;
@@ -1069,11 +1530,11 @@ function buildLeatherWallet(seed: number): {
     group.add(bill);
   }
 
-  // Edge of a dark card tucked into inner pocket
+  // Edge of a dark card tucked into inner pocket (uses shared dynamic card texture)
   const slotCard = new THREE.Mesh(
     createRoundedBoxGeometry(0.072, 0.044, 0.0025, 0.004, 0.001),
     new THREE.MeshStandardMaterial({
-      map: createCreditCardTexture(),
+      map: cardTexture,
       roughness: 0.42,
       metalness: 0.2,
     })
@@ -1123,7 +1584,7 @@ function buildLeatherWallet(seed: number): {
   return { group, bodyMat, drainCue, drainCoins, focusAnchor };
 }
 
-function buildCurledReceiptMesh(): THREE.Mesh {
+function buildCurledReceiptMesh(receiptTexture: THREE.Texture): THREE.Mesh {
   const geo = new THREE.PlaneGeometry(0.092, 0.195, 6, 16);
   const pos = geo.attributes.position;
   for (let i = 0; i < pos.count; i++) {
@@ -1138,7 +1599,7 @@ function buildCurledReceiptMesh(): THREE.Mesh {
 
   const mat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: createReceiptTexture(),
+    map: receiptTexture,
     roughness: 0.88,
     metalness: 0.0,
     side: THREE.DoubleSide,
@@ -1149,6 +1610,275 @@ function buildCurledReceiptMesh(): THREE.Mesh {
   return mesh;
 }
 
+function buildStandaloneCardProp(cardTexture: THREE.Texture): THREE.Group {
+  // Local upright orientation: top = +Z, front face normal = -Y (faces +Z when forearm bends -pi/2)
+  const group = new THREE.Group();
+  const body = new THREE.Mesh(
+    createRoundedBoxGeometry(0.124, 0.0046, 0.078, 0.008, 0.0014),
+    new THREE.MeshStandardMaterial({
+      color: 0x162133,
+      roughness: 0.40,
+      metalness: 0.25,
+    })
+  );
+  body.castShadow = true;
+  body.receiveShadow = true;
+  group.add(body);
+
+  const face = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.120, 0.074),
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: cardTexture,
+      roughness: 0.36,
+      metalness: 0.2,
+    })
+  );
+  face.rotation.x = Math.PI / 2;
+  face.position.y = -0.0028;
+  group.add(face);
+
+  const chip = new THREE.Mesh(
+    createRoundedBoxGeometry(0.020, 0.0016, 0.016, 0.003, 0.0005),
+    new THREE.MeshStandardMaterial({
+      color: 0xd9b35b,
+      metalness: 0.85,
+      roughness: 0.24,
+    })
+  );
+  chip.position.set(-0.030, -0.0034, 0.002);
+  group.add(chip);
+
+  const focusAnchor = new THREE.Object3D();
+  focusAnchor.position.set(0, -0.01, 0.02);
+  group.add(focusAnchor);
+  group.userData.focusAnchor = focusAnchor;
+  return group;
+}
+
+function buildPhoneBillProp(screenTexture: THREE.Texture): THREE.Group {
+  // Sleek low-poly dark smartphone: top = +Z, screen normal = -Y (faces camera on bent forearm)
+  const group = new THREE.Group();
+  const chassis = new THREE.Mesh(
+    createRoundedBoxGeometry(0.088, 0.011, 0.172, 0.012, 0.003),
+    new THREE.MeshStandardMaterial({
+      color: 0x181f2c,
+      roughness: 0.34,
+      metalness: 0.62,
+    })
+  );
+  chassis.castShadow = true;
+  chassis.receiveShadow = true;
+  group.add(chassis);
+
+  // Subtle camera bar on rear face (+Y)
+  const camBar = new THREE.Mesh(
+    createRoundedBoxGeometry(0.044, 0.004, 0.020, 0.004, 0.001),
+    new THREE.MeshStandardMaterial({
+      color: 0x0b0f17,
+      roughness: 0.28,
+      metalness: 0.72,
+    })
+  );
+  camBar.position.set(-0.014, 0.007, 0.056);
+  group.add(camBar);
+
+  // High-contrast crisp billing notification screen
+  const screen = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.078, 0.156),
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: screenTexture,
+      emissive: new THREE.Color(0xffffff),
+      emissiveMap: screenTexture,
+      emissiveIntensity: 0.32,
+      roughness: 0.22,
+      metalness: 0.05,
+    })
+  );
+  screen.rotation.x = Math.PI / 2;
+  screen.position.y = -0.0062;
+  group.add(screen);
+
+  const focusAnchor = new THREE.Object3D();
+  focusAnchor.position.set(0, -0.02, 0.02);
+  group.add(focusAnchor);
+  group.userData.focusAnchor = focusAnchor;
+  return group;
+}
+
+function buildBoardingPassProp(passTexture: THREE.Texture): THREE.Group {
+  // Navy airline ticket sleeve with peeking crisp boarding pass stub
+  const group = new THREE.Group();
+  const sleeve = new THREE.Mesh(
+    createRoundedBoxGeometry(0.186, 0.008, 0.078, 0.004, 0.0015),
+    new THREE.MeshStandardMaterial({
+      color: 0x162d4c,
+      roughness: 0.78,
+      metalness: 0.0,
+    })
+  );
+  sleeve.position.set(0, 0.003, -0.014);
+  sleeve.castShadow = true;
+  group.add(sleeve);
+
+  const ticket = new THREE.Mesh(
+    new THREE.BoxGeometry(0.180, 0.0024, 0.092),
+    new THREE.MeshStandardMaterial({
+      color: 0xf5f4ef,
+      roughness: 0.86,
+      metalness: 0.0,
+    })
+  );
+  ticket.position.set(0, -0.0015, 0.014);
+  ticket.castShadow = true;
+  group.add(ticket);
+
+  const face = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.178, 0.090),
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: passTexture,
+      roughness: 0.86,
+      metalness: 0.0,
+    })
+  );
+  face.rotation.x = Math.PI / 2;
+  face.position.set(0, -0.0032, 0.014);
+  group.add(face);
+
+  const focusAnchor = new THREE.Object3D();
+  focusAnchor.position.set(0, -0.015, 0.02);
+  group.add(focusAnchor);
+  group.userData.focusAnchor = focusAnchor;
+  return group;
+}
+
+function buildDossierProp(dossierTexture: THREE.Texture): THREE.Group {
+  // Crisp legal/SEC manila dossier folder with protruding index tab & white filings
+  const group = new THREE.Group();
+  const manilaMat = new THREE.MeshStandardMaterial({
+    color: 0xc9a870,
+    roughness: 0.88,
+    metalness: 0.0,
+  });
+
+  const backBoard = new THREE.Mesh(
+    createRoundedBoxGeometry(0.156, 0.005, 0.204, 0.003, 0.001),
+    manilaMat
+  );
+  backBoard.position.set(0, 0.005, 0);
+  backBoard.castShadow = true;
+  group.add(backBoard);
+
+  // Index tab on top-right edge
+  const tab = new THREE.Mesh(
+    createRoundedBoxGeometry(0.056, 0.005, 0.022, 0.003, 0.001),
+    manilaMat
+  );
+  tab.position.set(0.042, 0.005, 0.110);
+  group.add(tab);
+
+  // White document stack tucked inside folder
+  const papers = new THREE.Mesh(
+    new THREE.BoxGeometry(0.144, 0.006, 0.190),
+    new THREE.MeshStandardMaterial({
+      color: 0xf1eee6,
+      roughness: 0.9,
+    })
+  );
+  papers.position.set(0.003, 0.0005, 0.006);
+  group.add(papers);
+
+  const frontCover = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.154, 0.200),
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: dossierTexture,
+      roughness: 0.86,
+      metalness: 0.0,
+    })
+  );
+  frontCover.rotation.x = Math.PI / 2;
+  frontCover.position.set(0, -0.0036, 0);
+  group.add(frontCover);
+
+  const focusAnchor = new THREE.Object3D();
+  focusAnchor.position.set(0, -0.02, 0.02);
+  group.add(focusAnchor);
+  group.userData.focusAnchor = focusAnchor;
+  return group;
+}
+
+function buildGroceryBagProp(bagTexture: THREE.Texture): THREE.Group {
+  // Kraft paper retail/grocery bag hanging along wrist -Z (world -Y when forearm bent -pi/2)
+  const group = new THREE.Group();
+  const kraftMat = new THREE.MeshStandardMaterial({
+    color: 0xb58f60,
+    roughness: 0.94,
+    metalness: 0.0,
+  });
+
+  // Slightly tapered grocery sack body
+  const bagGeo = createRoundedBoxGeometry(0.158, 0.096, 0.218, 0.006, 0.002);
+  const bPos = bagGeo.attributes.position;
+  for (let i = 0; i < bPos.count; i++) {
+    const z = bPos.getZ(i);
+    const t = sstep(-0.109, 0.109, z);
+    bPos.setX(i, bPos.getX(i) * lerp(0.92, 1.0, t));
+    bPos.setY(i, bPos.getY(i) * lerp(0.88, 1.0, t));
+  }
+  bagGeo.computeVertexNormals();
+  const bagBody = new THREE.Mesh(bagGeo, kraftMat);
+  bagBody.position.set(0, 0, -0.172);
+  bagBody.castShadow = true;
+  bagBody.receiveShadow = true;
+  group.add(bagBody);
+
+  // Folded top cuff rim
+  const cuff = new THREE.Mesh(
+    createRoundedBoxGeometry(0.166, 0.102, 0.024, 0.004, 0.0015),
+    new THREE.MeshStandardMaterial({ color: 0xa27d50, roughness: 0.94 })
+  );
+  cuff.position.set(0, 0, -0.072);
+  group.add(cuff);
+
+  // Printed front panel facing -Y (world +Z toward camera)
+  const frontLabel = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.150, 0.194),
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: bagTexture,
+      roughness: 0.92,
+      metalness: 0.0,
+    })
+  );
+  frontLabel.rotation.x = Math.PI / 2;
+  frontLabel.position.set(0, -0.0495, -0.176);
+  group.add(frontLabel);
+
+  // Twisted paper loop handles rising cleanly into gripped hand near z = 0
+  const handleMat = new THREE.MeshStandardMaterial({ color: 0x8d6b43, roughness: 0.92 });
+  for (const sy of [-0.036, 0.036] as const) {
+    const curve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.042, sy, -0.064),
+      new THREE.Vector3(-0.036, sy * 0.45, -0.008),
+      new THREE.Vector3(0, sy * 0.25, 0.014),
+      new THREE.Vector3(0.036, sy * 0.45, -0.008),
+      new THREE.Vector3(0.042, sy, -0.064),
+    ]);
+    const handle = new THREE.Mesh(new THREE.TubeGeometry(curve, 14, 0.0052, 6, false), handleMat);
+    handle.castShadow = true;
+    group.add(handle);
+  }
+
+  const focusAnchor = new THREE.Object3D();
+  focusAnchor.position.set(0, -0.05, -0.16);
+  group.add(focusAnchor);
+  group.userData.focusAnchor = focusAnchor;
+  return group;
+}
+
 // ---------------------------------------------------------------------------
 // Reusable Modular Hand + Prop Builders (exported for macro rigs!)
 // ---------------------------------------------------------------------------
@@ -1157,9 +1887,12 @@ function buildCurledReceiptMesh(): THREE.Mesh {
  * Modular sculpted human forearm + cuff + 5-digit hand gripping a beveled EMV credit card.
  * Local space: wrist pivot near `(0, 0, 0)`, hand extends along `+Z`, card tap edge protrudes to `z ≈ +0.145`.
  */
-export function createSculptedHandWithCard(seed = 404): THREE.Group {
+export function createSculptedHandWithCard(
+  seed = 404,
+  opts?: HandPropOptions
+): THREE.Group {
   const root = new THREE.Group();
-  const mats = buildHandMaterials(seed);
+  const mats = buildHandMaterials(seed, opts?.outfitHex);
 
   // Full forearm sleeve (>= 0.98u long) reaching well off-frame so no truncated stump ever appears
   const foreGeo = buildTaperedTube(
@@ -1202,7 +1935,7 @@ export function createSculptedHandWithCard(seed = 404): THREE.Group {
   const cardGeo = createRoundedBoxGeometry(0.118, 0.0042, 0.074, 0.008, 0.0014);
   const cardMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
-    map: createCreditCardTexture(),
+    map: createCardTexture(opts),
     roughness: 0.34,
     metalness: 0.25,
   });
@@ -1240,9 +1973,12 @@ export function createSculptedHandWithCard(seed = 404): THREE.Group {
  * Modular sculpted human forearm + cuff + 5-digit hand pinching a curled thermal receipt strip.
  * Local space: wrist pivot near `(0, 0, 0)`, receipt hangs/presents cleanly in front near `z ≈ +0.072`.
  */
-export function createSculptedHandWithReceipt(seed = 404): THREE.Group {
+export function createSculptedHandWithReceipt(
+  seed = 404,
+  opts?: HandPropOptions
+): THREE.Group {
   const root = new THREE.Group();
-  const mats = buildHandMaterials(seed);
+  const mats = buildHandMaterials(seed, opts?.outfitHex);
 
   // Full forearm sleeve (>= 0.98u long) reaching well off-frame so no truncated stump ever appears
   const foreGeo = buildTaperedTube(
@@ -1279,7 +2015,7 @@ export function createSculptedHandWithReceipt(seed = 404): THREE.Group {
   hand.position.set(0, 0, 0.002);
   root.add(hand);
 
-  const receipt = buildCurledReceiptMesh();
+  const receipt = buildCurledReceiptMesh(createReceiptTexture(opts));
   receipt.name = "receipt";
   receipt.position.set(0.002, -0.072, 0.076);
   receipt.rotation.set(-0.22, 0.08, 0.02);
@@ -1292,13 +2028,25 @@ export function createSculptedHandWithReceipt(seed = 404): THREE.Group {
 // Stylized ~1.72u Human Character Rig (@zackdfilms editorial standard)
 // ---------------------------------------------------------------------------
 
-export function createClayCharacter(seed = 404): ClayCharacterHandle {
+export function createClayCharacter(
+  seed = 404,
+  outfitHex?: string | null
+): ClayCharacterHandle {
   const root = new THREE.Group();
+  const rng = mulberry32(seed + 777);
 
   const skinTex = createSkinTextures(seed);
   const sweaterTex = createSweaterTextures(seed + 101);
   const hairTex = createHairTextures(seed + 202);
   const pantsMap = createTwillPantsTexture(seed + 303);
+
+  const defaultOutfitHex = pickPaletteColor(OUTFIT_PALETTE, seed);
+  const defaultHairHex = pickPaletteColor(HAIR_PALETTE, seed, 2);
+  const defaultPantsHex = pickPaletteColor(PANTS_PALETTE, seed, 1);
+
+  let appliedOutfitHex = normalizeHexColor(outfitHex, defaultOutfitHex);
+  let appliedHairHex = defaultHairHex;
+  let appliedPantsHex = defaultPantsHex;
 
   // Matte skin & fabric materials (MeshStandardMaterial for crisp speed on --gl=swangle)
   const skinMat = new THREE.MeshStandardMaterial({
@@ -1318,7 +2066,7 @@ export function createClayCharacter(seed = 404): ClayCharacterHandle {
   });
 
   const sweaterMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
+    color: new THREE.Color(appliedOutfitHex),
     map: sweaterTex.map,
     bumpMap: sweaterTex.bumpMap,
     bumpScale: 0.015,
@@ -1327,7 +2075,7 @@ export function createClayCharacter(seed = 404): ClayCharacterHandle {
   });
 
   const ribMat = new THREE.MeshStandardMaterial({
-    color: 0x184754,
+    color: computeShadeColor(appliedOutfitHex, 0.72),
     bumpMap: sweaterTex.bumpMap,
     bumpScale: 0.012,
     roughness: 0.88,
@@ -1341,7 +2089,7 @@ export function createClayCharacter(seed = 404): ClayCharacterHandle {
   });
 
   const pantsMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
+    color: new THREE.Color(appliedPantsHex),
     map: pantsMap,
     roughness: 0.84,
     metalness: 0.0,
@@ -1360,13 +2108,47 @@ export function createClayCharacter(seed = 404): ClayCharacterHandle {
   });
 
   const hairMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
+    color: new THREE.Color(appliedHairHex),
     map: hairTex.map,
     bumpMap: hairTex.bumpMap,
     bumpScale: 0.012,
     roughness: 0.64,
     metalness: 0.0,
   });
+
+  const setAppearance = (appearance: ClayCharacterAppearance): void => {
+    if (appearance.outfitHex !== undefined) {
+      const nextOutfit =
+        appearance.outfitHex === null
+          ? defaultOutfitHex
+          : normalizeHexColor(appearance.outfitHex, defaultOutfitHex);
+      if (nextOutfit !== appliedOutfitHex) {
+        appliedOutfitHex = nextOutfit;
+        sweaterMat.color.set(nextOutfit);
+        ribMat.color.copy(computeShadeColor(nextOutfit, 0.72));
+      }
+    }
+    if (appearance.hairHex !== undefined) {
+      const nextHair =
+        appearance.hairHex === null
+          ? defaultHairHex
+          : normalizeHexColor(appearance.hairHex, defaultHairHex);
+      if (nextHair !== appliedHairHex) {
+        appliedHairHex = nextHair;
+        hairMat.color.set(nextHair);
+      }
+    }
+    if (appearance.pantsHex !== undefined) {
+      const nextPants =
+        appearance.pantsHex === null
+          ? defaultPantsHex
+          : normalizeHexColor(appearance.pantsHex, defaultPantsHex);
+      if (nextPants !== appliedPantsHex) {
+        appliedPantsHex = nextPants;
+        pantsMat.color.set(nextPants);
+      }
+    }
+  };
 
   const shoeUpperMat = new THREE.MeshStandardMaterial({
     color: 0x1d2430,
@@ -1553,7 +2335,7 @@ export function createClayCharacter(seed = 404): ClayCharacterHandle {
   }
 
   // Watertight sculpted pelvis bridge merging both hips seamlessly (zero gap!)
-  const pelvisGeo = createRoundedBoxGeometry(0.326, 0.165, 0.206, 0.072, 0.032);
+  const pelvisGeo = createRoundedBoxGeometry(0.292, 0.162, 0.194, 0.072, 0.032);
   const pelvis = new THREE.Mesh(pelvisGeo, pantsMat);
   pelvis.position.set(0, 0.858, -0.002);
   pelvis.castShadow = true;
@@ -1569,11 +2351,11 @@ export function createClayCharacter(seed = 404): ClayCharacterHandle {
 
   // Tailored leather belt + brushed brass buckle
   const belt = new THREE.Mesh(
-    new THREE.TorusGeometry(0.160, 0.018, 10, 32),
+    new THREE.TorusGeometry(0.145, 0.013, 10, 32),
     beltMat
   );
   belt.rotation.x = Math.PI / 2;
-  belt.scale.set(1.06, 0.72, 1.0);
+  belt.scale.set(0.98, 0.66, 1.0);
   belt.position.set(0, -0.004, -0.002);
   belt.castShadow = true;
   upperBody.add(belt);
@@ -1582,7 +2364,7 @@ export function createClayCharacter(seed = 404): ClayCharacterHandle {
     createRoundedBoxGeometry(0.046, 0.034, 0.012, 0.004, 0.002),
     buckleMat
   );
-  buckle.position.set(0, -0.004, 0.120);
+  buckle.position.set(0, -0.004, 0.106);
   buckle.castShadow = true;
   upperBody.add(buckle);
 
@@ -1721,17 +2503,67 @@ export function createClayCharacter(seed = 404): ClayCharacterHandle {
     wrist.add(hand);
   }
 
+  // Dynamic cached canvas surfaces (redrawn ONLY when serialized prop key changes!)
+  const cardSurface = createDynamicCanvasSurface(512, 320, drawCardFace);
+  const receiptSurface = createDynamicCanvasSurface(256, 512, drawReceiptFace);
+  const phoneBillSurface = createDynamicCanvasSurface(256, 512, drawPhoneBillFace);
+  const boardingPassSurface = createDynamicCanvasSurface(512, 256, drawBoardingPassFace);
+  const dossierSurface = createDynamicCanvasSurface(256, 340, drawDossierFace);
+  const bagSurface = createDynamicCanvasSurface(256, 320, drawBagFace);
+
+  let lastCardKey = serializePropKey({});
+  let lastReceiptKey = lastCardKey;
+  let lastPhoneKey = lastCardKey;
+  let lastPassKey = lastCardKey;
+  let lastDossierKey = lastCardKey;
+  let lastBagKey = lastCardKey;
+
   // Leather wallet attached cleanly inside left hand grip (consumer finance storytelling prop)
-  const wallet = buildLeatherWallet(seed);
+  const wallet = buildLeatherWallet(seed, cardSurface.texture);
   wallet.group.position.set(0.018, -0.044, 0.028);
   wallet.group.rotation.set(0.32, 0.52, -0.22);
   leftWristPivot.add(wallet.group);
 
-  // Curled checkout receipt pinched cleanly inside right hand grip
-  const receiptProp = buildCurledReceiptMesh();
+  // Paper grocery/retail bag hanging cleanly from left hand/wrist
+  const bagProp = buildGroceryBagProp(bagSurface.texture);
+  bagProp.position.set(-0.014, -0.048, -0.010);
+  bagProp.rotation.set(0.06, 0.0, 0.14);
+  bagProp.visible = false;
+  leftWristPivot.add(bagProp);
+
+  // Curled checkout/statement receipt pinched cleanly inside right hand grip
+  const receiptProp = buildCurledReceiptMesh(receiptSurface.texture);
   receiptProp.position.set(-0.022, -0.104, 0.028);
   receiptProp.rotation.set(0.24, -0.46, 0.08);
   rightWristPivot.add(receiptProp);
+
+  // Standalone beveled payment card held upright in right hand
+  const cardProp = buildStandaloneCardProp(cardSurface.texture);
+  cardProp.position.set(-0.016, -0.108, 0.038);
+  cardProp.rotation.set(0.04, 0.06, -0.14);
+  cardProp.visible = false;
+  rightWristPivot.add(cardProp);
+
+  // Sleek dark smartphone displaying billing alert/metric in right hand
+  const phoneBillProp = buildPhoneBillProp(phoneBillSurface.texture);
+  phoneBillProp.position.set(-0.018, -0.110, 0.040);
+  phoneBillProp.rotation.set(0.06, 0.04, -0.12);
+  phoneBillProp.visible = false;
+  rightWristPivot.add(phoneBillProp);
+
+  // Airline boarding pass sleeve + peeking stub held in right hand (front face ~-0.116 clears fingertips)
+  const boardingPassProp = buildBoardingPassProp(boardingPassSurface.texture);
+  boardingPassProp.position.set(-0.022, -0.113, 0.042);
+  boardingPassProp.rotation.set(0.04, 0.06, -0.14);
+  boardingPassProp.visible = false;
+  rightWristPivot.add(boardingPassProp);
+
+  // Legal/SEC manila dossier folder held cleanly in right hand
+  const dossierProp = buildDossierProp(dossierSurface.texture);
+  dossierProp.position.set(-0.026, -0.114, 0.046);
+  dossierProp.rotation.set(0.05, 0.08, -0.10);
+  dossierProp.visible = false;
+  rightWristPivot.add(dossierProp);
 
   // -------------------------------------------------------------------------
   // Continuous Sculpted Head, Recessed Glossy Eyes, Hair Cap & Wave
@@ -1972,6 +2804,10 @@ export function createClayCharacter(seed = 404): ClayCharacterHandle {
 
   const hairWave = new THREE.Mesh(createSweptHairWaveGeometry(), hairMat);
   hairWave.castShadow = true;
+  if (rng() < 0.5) {
+    // Flip swept side-part deterministically across seeds for subtle daily silhouette variety
+    hairWave.scale.x = -1;
+  }
   hairGroup.add(hairWave);
 
   // Subtle tapered sideburns hugging front of ears
@@ -2004,10 +2840,68 @@ export function createClayCharacter(seed = 404): ClayCharacterHandle {
     payoff,
     showWallet,
     mood,
+    outfitHex: stateOutfitHex,
+    characterProp,
+    propTitle,
+    propMetric,
+    propItems,
   }: ClayCharacterState) => {
+    // Optional dynamic outfit override (no-op when unchanged)
+    if (stateOutfitHex !== undefined) {
+      setAppearance({ outfitHex: stateOutfitHex });
+    }
+
     const xk = clamp(xray);
-    const walletVisible = showWallet !== false;
+    const hasExplicitProp = characterProp !== undefined;
+    const activeProp: CharacterProp | "legacy" = hasExplicitProp
+      ? characterProp
+      : "legacy";
+
+    const walletVisible =
+      activeProp === "legacy" ? showWallet !== false : activeProp === "wallet";
+    const receiptVisible =
+      activeProp === "legacy" ? true : activeProp === "receipt";
+    const cardVisible = activeProp === "card";
+    const phoneVisible = activeProp === "phone_bill";
+    const passVisible = activeProp === "boarding_pass";
+    const bagVisible = activeProp === "bag";
+    const dossierVisible = activeProp === "dossier";
+
     wallet.group.visible = walletVisible;
+    receiptProp.visible = receiptVisible;
+    cardProp.visible = cardVisible;
+    phoneBillProp.visible = phoneVisible;
+    boardingPassProp.visible = passVisible;
+    bagProp.visible = bagVisible;
+    dossierProp.visible = dossierVisible;
+
+    // Redraw ONLY the active prop's cached canvas texture when its text key changes
+    const propOpts: ClayPropTextOptions = { propTitle, propMetric, propItems };
+    const propKey = serializePropKey(propOpts);
+    if ((walletVisible || cardVisible) && propKey !== lastCardKey) {
+      lastCardKey = propKey;
+      cardSurface.redraw(propOpts);
+    }
+    if (receiptVisible && propKey !== lastReceiptKey) {
+      lastReceiptKey = propKey;
+      receiptSurface.redraw(propOpts);
+    }
+    if (phoneVisible && propKey !== lastPhoneKey) {
+      lastPhoneKey = propKey;
+      phoneBillSurface.redraw(propOpts);
+    }
+    if (passVisible && propKey !== lastPassKey) {
+      lastPassKey = propKey;
+      boardingPassSurface.redraw(propOpts);
+    }
+    if (dossierVisible && propKey !== lastDossierKey) {
+      lastDossierKey = propKey;
+      dossierSurface.redraw(propOpts);
+    }
+    if (bagVisible && propKey !== lastBagKey) {
+      lastBagKey = propKey;
+      bagSurface.redraw(propOpts);
+    }
 
     const effectiveMood: ClayCharacterMood =
       mood ??
@@ -2050,31 +2944,50 @@ export function createClayCharacter(seed = 404): ClayCharacterHandle {
         ? Math.sin(((blinkCycle - 2.98) / 0.18) * Math.PI)
         : 0;
 
-    // Subtle living gaze tracking between hero prop (+X) and wallet/receipt
+    // Subtle living gaze tracking between hero prop (+X) and hand-held prop
     const targetGazeX =
       effectiveMood === "shock"
         ? 0.08 + Math.sin(time * 2.2) * 0.04
-        : beat === "aftermath"
-          ? -0.06
-          : 0.12 + Math.sin(time * 1.1) * 0.06;
+        : effectiveMood === "smug"
+          ? -0.04 + Math.sin(time * 0.9) * 0.03
+          : effectiveMood === "skeptical"
+            ? 0.18 + Math.sin(time * 1.2) * 0.03
+            : beat === "aftermath"
+              ? -0.06
+              : 0.12 + Math.sin(time * 1.1) * 0.06;
     const targetGazeY =
       effectiveMood === "shock"
         ? -0.04
         : effectiveMood === "worried"
           ? -0.10 + Math.sin(time * 1.4) * 0.03
-          : -0.02 + Math.sin(time * 0.9) * 0.02;
+          : effectiveMood === "smug"
+            ? 0.04
+            : effectiveMood === "skeptical"
+              ? -0.06
+              : -0.02 + Math.sin(time * 0.9) * 0.02;
 
-    for (const { gaze, upperLid, lowerLid } of eyeBalls) {
+    for (const { sx, gaze, upperLid, lowerLid } of eyeBalls) {
       gaze.rotation.set(-targetGazeY, targetGazeX, 0);
-      const baseUpper =
-        effectiveMood === "shock" ? -1.42 : effectiveMood === "worried" ? -1.08 : -1.02;
-      const baseLower =
-        effectiveMood === "shock" ? 1.14 : effectiveMood === "worried" ? 0.72 : 0.86;
+      let baseUpper = -1.02;
+      let baseLower = 0.86;
+      if (effectiveMood === "shock") {
+        baseUpper = -1.42;
+        baseLower = 1.14;
+      } else if (effectiveMood === "worried") {
+        baseUpper = -1.08;
+        baseLower = 0.72;
+      } else if (effectiveMood === "smug") {
+        baseUpper = -0.82;
+        baseLower = 0.96;
+      } else if (effectiveMood === "skeptical") {
+        baseUpper = sx === -1 ? -0.68 : -1.16;
+        baseLower = sx === -1 ? 1.06 : 0.88;
+      }
       upperLid.rotation.x = lerp(baseUpper, -0.06, blink);
       lowerLid.rotation.x = lerp(baseLower, 0.24, blink * 0.5);
     }
 
-    // Expressive sculpted brows
+    // Expressive sculpted brows (including asymmetrical smug & skeptical!)
     for (const { sx, group } of brows) {
       if (effectiveMood === "shock") {
         group.position.y = 0.130 + Math.sin(time * 3.5) * 0.002;
@@ -2082,6 +2995,12 @@ export function createClayCharacter(seed = 404): ClayCharacterHandle {
       } else if (effectiveMood === "worried") {
         group.position.y = 0.120;
         group.rotation.z = sx * 0.24;
+      } else if (effectiveMood === "smug") {
+        group.position.y = sx === 1 ? 0.128 : 0.114;
+        group.rotation.z = sx === 1 ? 0.09 : -0.08;
+      } else if (effectiveMood === "skeptical") {
+        group.position.y = sx === 1 ? 0.131 : 0.110;
+        group.rotation.z = sx === 1 ? -0.10 : -0.22;
       } else {
         group.position.y = 0.118;
         group.rotation.z = sx * -0.04;
@@ -2089,18 +3008,120 @@ export function createClayCharacter(seed = 404): ClayCharacterHandle {
     }
 
     // Lip-sync mouthOpen blended cleanly with mood expression
-    const moodOpen = effectiveMood === "shock" ? 0.62 : effectiveMood === "worried" ? 0.14 : 0.04;
+    const moodOpen =
+      effectiveMood === "shock"
+        ? 0.62
+        : effectiveMood === "worried"
+          ? 0.14
+          : effectiveMood === "smug"
+            ? 0.08
+            : effectiveMood === "skeptical"
+              ? 0.06
+              : 0.04;
     const mo = clamp(Math.max(mouthOpen, moodOpen));
     mouthCavity.scale.y = lerp(0.14, 0.95, mo);
     upperLip.position.y = lerp(0.005, 0.017, mo);
     lowerLip.position.y = lerp(-0.006, -0.018, mo);
-    // Slight downturned lip posture when worried
-    mouthGroup.rotation.x = effectiveMood === "worried" ? 0.12 : 0;
+
+    if (effectiveMood === "worried") {
+      mouthGroup.position.x = 0;
+      mouthGroup.rotation.set(0.12, 0, 0);
+      upperLip.rotation.z = 0;
+      lowerLip.rotation.z = 0;
+    } else if (effectiveMood === "smug") {
+      mouthGroup.position.x = 0.004;
+      mouthGroup.rotation.set(-0.06, 0, 0.12);
+      upperLip.rotation.z = 0.06;
+      lowerLip.rotation.z = 0.04;
+    } else if (effectiveMood === "skeptical") {
+      mouthGroup.position.x = -0.003;
+      mouthGroup.rotation.set(0.08, 0, -0.09);
+      upperLip.rotation.z = -0.03;
+      lowerLip.rotation.z = -0.04;
+    } else {
+      mouthGroup.position.x = 0;
+      mouthGroup.rotation.set(0, 0, 0);
+      upperLip.rotation.z = 0;
+      lowerLip.rotation.z = 0;
+    }
+
     teeth.visible = mo > 0.24;
     tongue.visible = mo > 0.34;
 
-    // Grounded, expressive upper-body & arm poses (wallet & receipt clear of waist counter!)
-    if (beat === "aftermath" || effectiveMood === "shock") {
+    // Grounded, expressive upper-body & arm poses tuned to active prop and mood
+    const rightHeroProp =
+      cardVisible || phoneVisible || passVisible || dossierVisible;
+
+    if (bagVisible) {
+      upperBody.rotation.set(
+        0.02 + breath * 0.012,
+        0.08 + Math.sin(time * 0.9) * 0.03,
+        -weightSway
+      );
+      headPivot.rotation.set(0.02, 0.14 + Math.sin(time * 1.1) * 0.05, -0.02);
+
+      // Left arm bent ~-90deg total so hanging paper bag stays vertical toward floor
+      leftShoulder.rotation.set(-0.22 + breath * 0.015, 0.10, -0.16);
+      leftForePivot.rotation.set(-1.32, 0.08, 0.06);
+      leftWristPivot.rotation.set(0.0, 0.08, -0.04);
+
+      // Right arm relaxed conversational balance
+      rightShoulder.rotation.set(-0.28 + Math.sin(time * 1.1) * 0.02, -0.10, 0.16);
+      rightForePivot.rotation.set(-0.56, -0.08, -0.06);
+      rightWristPivot.rotation.set(0.04, -0.10, 0.04);
+    } else if (rightHeroProp) {
+      const alertLift = beat === "aftermath" || effectiveMood === "shock" ? 0.10 : 0;
+      upperBody.rotation.set(
+        -0.02 + breath * 0.012,
+        0.06 + Math.sin(time * 1.1) * 0.03,
+        -weightSway
+      );
+      headPivot.rotation.set(
+        effectiveMood === "skeptical" ? 0.05 : effectiveMood === "smug" ? -0.05 : 0.02,
+        0.16 + Math.sin(time * 1.3) * 0.05,
+        effectiveMood === "skeptical" ? 0.08 : effectiveMood === "smug" ? -0.06 : -0.02
+      );
+
+      // Left arm raised slightly so idle hand clears above counter surfaces
+      leftShoulder.rotation.set(-0.28 + breath * 0.02, 0.08, -0.16);
+      leftForePivot.rotation.set(-0.72, 0.08, 0.06);
+      leftWristPivot.rotation.set(0.04, 0.06, -0.04);
+
+      // Right forearm held ~horizontal (-1.56 rad total) so card/phone/pass/dossier faces viewer upright!
+      rightShoulder.rotation.set(-0.54 - alertLift - breath * 0.015, -0.12, 0.14);
+      rightForePivot.rotation.set(-1.02, -0.08, -0.06);
+      rightWristPivot.rotation.set(0.02 + alertLift * 0.3, -0.06, 0.04);
+    } else if (activeProp === "none") {
+      const shockPose = beat === "aftermath" || effectiveMood === "shock";
+      upperBody.rotation.set(
+        (shockPose ? -0.04 : 0.02) + breath * 0.012,
+        0.08 + Math.sin(time * 1.0) * 0.03,
+        -weightSway
+      );
+      headPivot.rotation.set(
+        effectiveMood === "skeptical" ? 0.05 : effectiveMood === "smug" ? -0.05 : 0.02,
+        0.14 + Math.sin(time * 1.2) * 0.05,
+        effectiveMood === "skeptical" ? 0.08 : effectiveMood === "smug" ? -0.06 : -0.02
+      );
+
+      if (shockPose) {
+        leftShoulder.rotation.set(-0.48 + breath * 0.02, 0.16, -0.24);
+        leftForePivot.rotation.set(-0.92, 0.14, 0.12);
+        leftWristPivot.rotation.set(0.08, 0.14, -0.08);
+
+        rightShoulder.rotation.set(-0.52 - breath * 0.02, -0.16, 0.24);
+        rightForePivot.rotation.set(-0.96, -0.14, -0.12);
+        rightWristPivot.rotation.set(0.08, -0.14, 0.08);
+      } else {
+        leftShoulder.rotation.set(-0.18 + Math.sin(time * 1.1) * 0.02, 0.08, -0.12);
+        leftForePivot.rotation.set(-0.44, 0.06, 0.05);
+        leftWristPivot.rotation.set(0.04, 0.06, -0.04);
+
+        rightShoulder.rotation.set(-0.22 + Math.sin(time * 1.2) * 0.02, -0.08, 0.12);
+        rightForePivot.rotation.set(-0.52, -0.06, -0.05);
+        rightWristPivot.rotation.set(0.04, -0.06, 0.04);
+      }
+    } else if (beat === "aftermath" || effectiveMood === "shock") {
       upperBody.rotation.set(
         -0.05 + breath * 0.014,
         0.06 + Math.sin(time * 1.2) * 0.04,
@@ -2148,7 +3169,11 @@ export function createClayCharacter(seed = 404): ClayCharacterHandle {
         0.10 + Math.sin(time * 0.9) * 0.03,
         -weightSway
       );
-      headPivot.rotation.set(0.03, 0.18 + Math.sin(time * 1.1) * 0.05, -0.02);
+      headPivot.rotation.set(
+        effectiveMood === "skeptical" ? 0.05 : effectiveMood === "smug" ? -0.05 : 0.03,
+        0.18 + Math.sin(time * 1.1) * 0.05,
+        effectiveMood === "skeptical" ? 0.08 : effectiveMood === "smug" ? -0.06 : -0.02
+      );
 
       leftShoulder.rotation.set(-0.34 + Math.sin(time * 1.2) * 0.02, 0.12, -0.12);
       leftForePivot.rotation.set(-0.78, 0.10, 0.08);
@@ -2165,8 +3190,24 @@ export function createClayCharacter(seed = 404): ClayCharacterHandle {
     }
 
     root.updateMatrixWorld(true);
-    wallet.focusAnchor.getWorldPosition(anatomyFocusWorld);
+    if (walletVisible) {
+      wallet.focusAnchor.getWorldPosition(anatomyFocusWorld);
+    } else if (cardVisible) {
+      (cardProp.userData.focusAnchor as THREE.Object3D).getWorldPosition(anatomyFocusWorld);
+    } else if (phoneVisible) {
+      (phoneBillProp.userData.focusAnchor as THREE.Object3D).getWorldPosition(anatomyFocusWorld);
+    } else if (passVisible) {
+      (boardingPassProp.userData.focusAnchor as THREE.Object3D).getWorldPosition(anatomyFocusWorld);
+    } else if (dossierVisible) {
+      (dossierProp.userData.focusAnchor as THREE.Object3D).getWorldPosition(anatomyFocusWorld);
+    } else if (bagVisible) {
+      (bagProp.userData.focusAnchor as THREE.Object3D).getWorldPosition(anatomyFocusWorld);
+    } else if (receiptVisible) {
+      receiptProp.getWorldPosition(anatomyFocusWorld);
+    } else {
+      headPivot.getWorldPosition(anatomyFocusWorld);
+    }
   };
 
-  return { root, anatomyFocusWorld, update };
+  return { root, anatomyFocusWorld, setAppearance, update };
 }

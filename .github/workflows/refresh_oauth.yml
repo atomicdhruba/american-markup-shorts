@@ -2,13 +2,14 @@ name: YouTube OAuth Health Canary
 
 on:
   schedule:
-    # Daily 04:23 UTC + 05:23 UTC backup before 06:17 UTC Short run
-    - cron: "23 4 * * *"
-    - cron: "23 5 * * *"
+    # Mon-Sat 04:23 UTC (active when uploads enabled) + Sunday keep-alive (always runs)
+    - cron: "23 4 * * 1-6"
+    - cron: "23 4 * * 0"
   workflow_dispatch: {}
 
 jobs:
   verify-oauth:
+    if: ${{ vars.YOUTUBE_UPLOAD_ENABLED == 'true' || github.event_name == 'workflow_dispatch' || github.event.schedule == '23 4 * * 0' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
 

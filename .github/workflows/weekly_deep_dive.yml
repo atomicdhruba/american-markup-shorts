@@ -62,10 +62,11 @@ jobs:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
           DRY_RUN="${{ vars.WEEKLY_DEEP_DIVE_DRY_RUN || 'true' }}"
+          YOUTUBE_UPLOAD_ENABLED="${{ vars.YOUTUBE_UPLOAD_ENABLED || 'false' }}"
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ github.event.inputs.dry_run }}" ]; then
             DRY_RUN="${{ github.event.inputs.dry_run }}"
           fi
-          if [ "$DRY_RUN" = "true" ]; then
+          if [ "$DRY_RUN" = "true" ] || [ "$YOUTUBE_UPLOAD_ENABLED" != "true" ]; then
             SKIP_RENDERED="true"
           else
             SKIP_RENDERED="false"
@@ -117,9 +118,19 @@ jobs:
       - name: Install Python dependencies
         run: python -m pip install --upgrade pip && pip install -r pipeline/requirements.txt
 
-      - name: Install Remotion dependencies & browser
+      - name: Install Remotion dependencies
         working-directory: remotion
-        run: npm ci && npx remotion browser ensure
+        run: npm ci
+
+      - name: Cache Remotion Chrome Headless Shell
+        uses: actions/cache@v4
+        with:
+          path: remotion/node_modules/.remotion
+          key: ${{ runner.os }}-remotion-${{ hashFiles('remotion/package-lock.json') }}
+
+      - name: Ensure Remotion browser
+        working-directory: remotion
+        run: npx remotion browser ensure
 
       - name: Cache Kokoro-82M ONNX model files
         uses: actions/cache@v4
@@ -153,6 +164,7 @@ jobs:
           YOUTUBE_DAILY_QUOTA_LIMIT: ${{ vars.YOUTUBE_DAILY_QUOTA_LIMIT || '4800' }}
           YOUTUBE_SYNTHETIC_MEDIA: ${{ vars.YOUTUBE_SYNTHETIC_MEDIA || 'false' }}
           YOUTUBE_PUBLIC_STATS_VIEWABLE: ${{ vars.YOUTUBE_PUBLIC_STATS_VIEWABLE || 'false' }}
+          YOUTUBE_UPLOAD_ENABLED: ${{ vars.YOUTUBE_UPLOAD_ENABLED || 'false' }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_EXTRA_CHAT_IDS: ${{ secrets.TELEGRAM_EXTRA_CHAT_IDS || vars.TELEGRAM_EXTRA_CHAT_IDS }}

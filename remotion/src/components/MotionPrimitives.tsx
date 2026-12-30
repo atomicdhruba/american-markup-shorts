@@ -3,6 +3,14 @@ import { loadFont as loadAnton } from "@remotion/google-fonts/Anton";
 import { loadFont as loadBarlowCondensed } from "@remotion/google-fonts/BarlowCondensed";
 import { Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import type { VisualTheme } from "../themes";
+import {
+  TRANSITION_CYCLE,
+  resolveTransitionKind,
+  type TransitionKind,
+} from "../zackd/types";
+
+export { TRANSITION_CYCLE, resolveTransitionKind };
+export type { TransitionKind };
 
 const { fontFamily: antonFamily } = loadAnton("normal", {
   weights: ["400"],
@@ -371,63 +379,93 @@ export const SceneTitleHeader: React.FC<{
   );
 };
 
-export const TRANSITION_CYCLE = [
-  "dolly_push",
-  "whip_left",
-  "whip_right",
-  "crane_lift",
-  "whip_left",
-  "zoom_match",
-] as const;
+export type CinemaTransitionKind = TransitionKind;
 
-export type CinemaTransitionKind = (typeof TRANSITION_CYCLE)[number];
-
-export function resolveTransitionKind(sceneIndex: number): CinemaTransitionKind {
-  const idx = Math.max(1, sceneIndex);
-  return TRANSITION_CYCLE[(idx - 1) % TRANSITION_CYCLE.length];
+function hexToRgba(hex: string, alpha: number): string {
+  const match = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex.trim());
+  if (!match) {
+    return `rgba(56, 189, 248, ${alpha})`;
+  }
+  const r = parseInt(match[1], 16);
+  const g = parseInt(match[2], 16);
+  const b = parseInt(match[3], 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
 export const CinemaTransitionBridge: React.FC<{
-  readonly kind: CinemaTransitionKind;
+  readonly kind: TransitionKind;
   readonly accentColor: string;
   readonly isOutgoing?: boolean;
   readonly cutFrame?: number;
 }> = ({ kind, accentColor, isOutgoing = false, cutFrame = 5 }) => {
   const frame = useCurrentFrame();
-  const totalEnd = cutFrame + 8;
+  const totalEnd = cutFrame + 7;
 
   if (frame < 0 || frame >= totalEnd) {
     return null;
   }
 
-  // Sharp symmetric-ish envelope: fast build to exact cutFrame, clean 7-frame dissolve
-  const envelope = interpolate(frame, [0, cutFrame, cutFrame + 7], [0, 1, 0], {
-    extrapolateLeft: "clamp",
-    extrapolateRight: "clamp",
-    easing: Easing.bezier(0.22, 1, 0.36, 1),
-  });
+  const intensity = isOutgoing ? 0.85 : 1;
+
+  if (kind === "hard_match") {
+    // Ultra-subtle 4-frame specular brightness breath so 3D geometry match-cuts invisibly
+    const breathStart = Math.max(0, cutFrame - 2);
+    const breathEnd = cutFrame + 2;
+    if (frame < breathStart || frame > breathEnd) {
+      return null;
+    }
+    const breath = interpolate(frame, [breathStart, cutFrame, breathEnd], [0, 1, 0], {
+      extrapolateLeft: "clamp",
+      extrapolateRight: "clamp",
+      easing: Easing.bezier(0.25, 0.1, 0.25, 1),
+    });
+    if (breath <= 0.005) {
+      return null;
+    }
+    return (
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          overflow: "hidden",
+          pointerEvents: "none",
+          background:
+            "radial-gradient(ellipse 80% 70% at 50% 48%, rgba(255,255,255,0.08) 0%, rgba(255,244,214,0.04) 45%, transparent 82%)",
+          opacity: Math.min(0.08, breath * 0.08 * intensity),
+        }}
+      />
+    );
+  }
+
+  // Smooth optical envelope: gentle build to exact cutFrame, clean feathered dissolve (<= 10-12f total)
+  const envelope = interpolate(
+    frame,
+    [Math.max(0, cutFrame - 5), cutFrame, cutFrame + 6],
+    [0, 1, 0],
+    {
+      extrapolateLeft: "clamp",
+      extrapolateRight: "clamp",
+      easing: Easing.bezier(0.22, 1, 0.36, 1),
+    }
+  );
 
   if (envelope <= 0.004) {
     return null;
   }
 
-  const intensity = isOutgoing ? 0.85 : 1;
-
   if (kind === "whip_left" || kind === "whip_right") {
     const isLeft = kind === "whip_left";
     const dir = isOutgoing ? -1 : 1;
     const sweepSign = (isLeft ? -1 : 1) * dir;
-    const startPct = sweepSign > 0 ? -36 : 136;
-    const endPct = sweepSign > 0 ? 136 : -36;
-    // Band center crosses exact screen midline (50%) on cutFrame
-    const bandX = interpolate(frame, [0, cutFrame, cutFrame + 7], [startPct, 50, endPct], {
+    const startPct = sweepSign > 0 ? -24 : 124;
+    const endPct = sweepSign > 0 ? 124 : -24;
+    const bandX = interpolate(frame, [0, cutFrame, cutFrame + 6], [startPct, 50, endPct], {
       extrapolateLeft: "clamp",
       extrapolateRight: "clamp",
+      easing: Easing.bezier(0.22, 1, 0.36, 1),
     });
-    const trailX = bandX - sweepSign * 14;
-    const leadX = bandX + sweepSign * 11;
-    const skewDeg = sweepSign > 0 ? -14 : 14;
-    const shadeOpacity = Math.min(0.26, envelope * 0.24 * intensity);
+    const skewDeg = sweepSign > 0 ? -10 : 10;
+    const veilOpacity = Math.min(0.2, envelope * 0.19 * intensity);
 
     return (
       <div
@@ -438,87 +476,95 @@ export const CinemaTransitionBridge: React.FC<{
           pointerEvents: "none",
         }}
       >
-        {/* Directional contrast veil (capped well below 0.32 for zero blackdetect hits) */}
+        {/* Gentle directional edge vignette shift (capped <= 0.20 for zero blackdetect hits) */}
         <div
           style={{
             position: "absolute",
             inset: 0,
             background:
               sweepSign > 0
-                ? "linear-gradient(90deg, rgba(6,10,22,0.22) 0%, rgba(6,10,22,0.92) 50%, rgba(6,10,22,0.18) 100%)"
-                : "linear-gradient(270deg, rgba(6,10,22,0.22) 0%, rgba(6,10,22,0.92) 50%, rgba(6,10,22,0.18) 100%)",
-            opacity: shadeOpacity,
+                ? "linear-gradient(90deg, rgba(6,10,22,0.55) 0%, rgba(6,10,22,0.18) 38%, rgba(6,10,22,0.06) 62%, rgba(6,10,22,0.34) 100%)"
+                : "linear-gradient(270deg, rgba(6,10,22,0.55) 0%, rgba(6,10,22,0.18) 38%, rgba(6,10,22,0.06) 62%, rgba(6,10,22,0.34) 100%)",
+            opacity: veilOpacity,
           }}
         />
 
-        {/* Wide directional light-sheen sweep */}
+        {/* Wide feathered diagonal motion sheen sweep (72% screen width, pure multi-stop alpha) */}
         <div
           style={{
             position: "absolute",
-            top: "-12%",
-            bottom: "-12%",
+            top: "-15%",
+            bottom: "-15%",
             left: `${bandX}%`,
-            width: "46%",
+            width: "72%",
             transform: `translateX(-50%) skewX(${skewDeg}deg)`,
-            background: `linear-gradient(90deg, transparent 0%, ${accentColor}30 28%, rgba(255,255,255,0.24) 50%, ${accentColor}36 72%, transparent 100%)`,
-            opacity: envelope * 0.92 * intensity,
-          }}
-        />
-
-        {/* Primary kinetic speed-streak band */}
-        <div
-          style={{
-            position: "absolute",
-            top: "-12%",
-            bottom: "-12%",
-            left: `${bandX}%`,
-            width: "14%",
-            transform: `translateX(-50%) skewX(${skewDeg}deg)`,
-            background: `linear-gradient(90deg, transparent 0%, ${accentColor}78 30%, rgba(255,225,77,0.82) 52%, rgba(255,255,255,0.72) 66%, transparent 100%)`,
-            opacity: envelope * 0.56 * intensity,
-          }}
-        />
-
-        {/* Crisp trailing & leading motion-smear lines (zero CSS blur filters) */}
-        <div
-          style={{
-            position: "absolute",
-            top: "-12%",
-            bottom: "-12%",
-            left: `${trailX}%`,
-            width: 10,
-            transform: `translateX(-50%) skewX(${skewDeg}deg)`,
-            background: `linear-gradient(180deg, transparent 6%, ${accentColor} 32%, #FFE14D 54%, ${accentColor} 78%, transparent 94%)`,
-            opacity: envelope * 0.7 * intensity,
-          }}
-        />
-        <div
-          style={{
-            position: "absolute",
-            top: "-12%",
-            bottom: "-12%",
-            left: `${leadX}%`,
-            width: 5,
-            transform: `translateX(-50%) skewX(${skewDeg}deg)`,
-            background:
-              "linear-gradient(180deg, transparent 10%, rgba(255,255,255,0.85) 50%, transparent 90%)",
-            opacity: envelope * 0.58 * intensity,
+            background: `linear-gradient(90deg, transparent 0%, ${hexToRgba(accentColor, 0.06)} 24%, rgba(255,255,255,0.14) 50%, ${hexToRgba(accentColor, 0.05)} 76%, transparent 100%)`,
+            opacity: envelope * intensity,
           }}
         />
       </div>
     );
   }
 
-  if (kind === "crane_lift") {
+  if (kind === "crane_tilt") {
     const dir = isOutgoing ? -1 : 1;
-    const startY = dir > 0 ? 122 : -22;
-    const endY = dir > 0 ? -22 : 122;
-    const barY = interpolate(frame, [0, cutFrame, cutFrame + 7], [startY, 50, endY], {
+    const startY = dir > 0 ? 116 : -16;
+    const endY = dir > 0 ? -16 : 116;
+    const bandY = interpolate(frame, [0, cutFrame, cutFrame + 6], [startY, 50, endY], {
       extrapolateLeft: "clamp",
       extrapolateRight: "clamp",
+      easing: Easing.bezier(0.22, 1, 0.36, 1),
     });
-    const echoY = barY + dir * 8.5;
-    const shadeOpacity = Math.min(0.24, envelope * 0.22 * intensity);
+    const panOpacity = Math.min(0.18, envelope * 0.17 * intensity);
+
+    return (
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          overflow: "hidden",
+          pointerEvents: "none",
+        }}
+      >
+        {/* Gentle horizon pan exposure veil */}
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              dir > 0
+                ? "linear-gradient(180deg, rgba(6,10,22,0.42) 0%, rgba(6,10,22,0.08) 50%, rgba(6,10,22,0.48) 100%)"
+                : "linear-gradient(0deg, rgba(6,10,22,0.42) 0%, rgba(6,10,22,0.08) 50%, rgba(6,10,22,0.48) 100%)",
+            opacity: panOpacity,
+          }}
+        />
+
+        {/* Soft wide vertical exposure band (68% height, zero sharp lines) */}
+        <div
+          style={{
+            position: "absolute",
+            left: "-10%",
+            right: "-10%",
+            top: `${bandY}%`,
+            height: "68%",
+            transform: "translateY(-50%)",
+            background: `linear-gradient(180deg, transparent 0%, ${hexToRgba(accentColor, 0.06)} 26%, rgba(255,255,255,0.14) 50%, ${hexToRgba(accentColor, 0.05)} 74%, transparent 100%)`,
+            opacity: envelope * intensity,
+          }}
+        />
+      </div>
+    );
+  }
+
+  if (kind === "iris_reveal") {
+    // Smooth wide feathered radial vignette mask opening around the lower-center hero band
+    const openPct = interpolate(frame, [0, cutFrame, cutFrame + 6], [18, 42, 74], {
+      extrapolateLeft: "clamp",
+      extrapolateRight: "clamp",
+      easing: Easing.bezier(0.22, 1, 0.36, 1),
+    });
+    const edgePct = Math.min(100, openPct + 42);
+    const maskOpacity = Math.min(0.22, envelope * 0.22 * intensity);
 
     return (
       <div
@@ -533,71 +579,83 @@ export const CinemaTransitionBridge: React.FC<{
           style={{
             position: "absolute",
             inset: 0,
-            background:
-              "linear-gradient(180deg, rgba(6,10,22,0.55) 0%, rgba(6,10,22,0.12) 50%, rgba(6,10,22,0.60) 100%)",
-            opacity: shadeOpacity,
+            background: `radial-gradient(ellipse 72% 62% at 50% 56%, transparent ${openPct}%, rgba(6,10,22,0.48) ${Math.round((openPct + edgePct) * 0.5)}%, rgba(6,10,22,0.92) ${edgePct}%)`,
+            opacity: maskOpacity,
           }}
         />
-
-        {/* Vertical parallax sheen band */}
         <div
           style={{
             position: "absolute",
-            left: "-6%",
-            right: "-6%",
-            top: `${barY}%`,
-            height: "28%",
-            transform: "translateY(-50%)",
-            background: `linear-gradient(180deg, transparent 0%, ${accentColor}34 30%, rgba(255,255,255,0.24) 50%, rgba(255,225,77,0.22) 68%, transparent 100%)`,
+            inset: 0,
+            background: `radial-gradient(circle at 50% 56%, rgba(255,255,255,0.11) 0%, ${hexToRgba(accentColor, 0.06)} 32%, transparent 68%)`,
             opacity: envelope * 0.9 * intensity,
-          }}
-        />
-
-        {/* Crisp horizon sweep line */}
-        <div
-          style={{
-            position: "absolute",
-            left: 0,
-            right: 0,
-            top: `${barY}%`,
-            height: 8,
-            transform: "translateY(-50%)",
-            background: `linear-gradient(90deg, transparent 0%, ${accentColor} 22%, #FFE14D 50%, #FFFFFF 64%, ${accentColor} 82%, transparent 100%)`,
-            opacity: envelope * 0.66 * intensity,
-          }}
-        />
-
-        {/* Parallax trailing echo bar */}
-        <div
-          style={{
-            position: "absolute",
-            left: "6%",
-            right: "6%",
-            top: `${echoY}%`,
-            height: 3,
-            transform: "translateY(-50%)",
-            background: `linear-gradient(90deg, transparent 0%, ${accentColor} 50%, transparent 100%)`,
-            opacity: envelope * 0.52 * intensity,
           }}
         />
       </div>
     );
   }
 
-  // dolly_push and zoom_match: radial zoom vignette ring + crisp center specular bloom
-  const isMatch = kind === "zoom_match";
-  const ringScale = isMatch
-    ? interpolate(frame, [0, cutFrame, cutFrame + 7], [0.58, 1.0, 1.62], {
-        extrapolateLeft: "clamp",
-        extrapolateRight: "clamp",
-      })
-    : interpolate(frame, [0, cutFrame, cutFrame + 7], [0.72, 1.0, 1.44], {
-        extrapolateLeft: "clamp",
-        extrapolateRight: "clamp",
-      });
-  const outerRingScale = ringScale * 1.18;
-  const vignetteOpacity = Math.min(0.28, envelope * (isMatch ? 0.28 : 0.24) * intensity);
-  const bloomOpacity = Math.min(0.34, envelope * (isMatch ? 0.34 : 0.30) * intensity);
+  if (kind === "light_leak_warm") {
+    // Organic warm amber corner radial wash sweeping across the cut frame
+    const leakX = interpolate(frame, [0, cutFrame, cutFrame + 6], [96, 72, 34], {
+      extrapolateLeft: "clamp",
+      extrapolateRight: "clamp",
+      easing: Easing.bezier(0.22, 1, 0.36, 1),
+    });
+    const leakY = interpolate(frame, [0, cutFrame, cutFrame + 6], [12, 24, 42], {
+      extrapolateLeft: "clamp",
+      extrapolateRight: "clamp",
+      easing: Easing.bezier(0.22, 1, 0.36, 1),
+    });
+    const leakOpacity = Math.min(0.2, envelope * 0.2 * intensity);
+
+    return (
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          overflow: "hidden",
+          pointerEvents: "none",
+        }}
+      >
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background: `radial-gradient(ellipse 78% 72% at ${leakX}% ${leakY}%, rgba(255,214,130,0.85) 0%, rgba(245,158,11,0.48) 28%, rgba(234,88,12,0.22) 52%, transparent 78%)`,
+            opacity: leakOpacity,
+          }}
+        />
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              "radial-gradient(ellipse 68% 60% at 14% 88%, rgba(251,191,36,0.38) 0%, rgba(245,158,11,0.14) 38%, transparent 74%)",
+            opacity: leakOpacity * 0.6,
+          }}
+        />
+      </div>
+    );
+  }
+
+  // dolly_through: soft central radial optical push vignette + warm specular bloom fading smoothly in <= 10f
+  const dollyStart = Math.max(0, cutFrame - 5);
+  const dollyEnd = cutFrame + 5;
+  const dollyEnv = interpolate(frame, [dollyStart, cutFrame, dollyEnd], [0, 1, 0], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+    easing: Easing.bezier(0.22, 1, 0.36, 1),
+  });
+  if (dollyEnv <= 0.004) {
+    return null;
+  }
+  const bloomScale = interpolate(frame, [dollyStart, cutFrame, dollyEnd], [0.84, 1.05, 1.24], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });
+  const vignetteOpacity = Math.min(0.2, dollyEnv * 0.2 * intensity);
+  const bloomOpacity = Math.min(0.16, dollyEnv * 0.16 * intensity);
 
   return (
     <div
@@ -606,63 +664,27 @@ export const CinemaTransitionBridge: React.FC<{
         inset: 0,
         overflow: "hidden",
         pointerEvents: "none",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
       }}
     >
-      {/* Rapid radial zoom vignette (transparent center, strictly <= 0.28 dark) */}
+      {/* Soft central radial optical push vignette (no hard border rings) */}
       <div
         style={{
           position: "absolute",
           inset: 0,
           background:
-            "radial-gradient(ellipse 68% 58% at 50% 48%, rgba(6,10,22,0) 42%, rgba(6,10,22,0.72) 84%, rgba(4,7,16,0.96) 100%)",
+            "radial-gradient(ellipse 72% 62% at 50% 48%, transparent 36%, rgba(6,10,22,0.52) 76%, rgba(6,10,22,0.92) 100%)",
           opacity: vignetteOpacity,
         }}
       />
 
-      {/* Crisp center specular bloom pulse (peaking <= 0.34) */}
+      {/* Soft warm specular optical bloom */}
       <div
         style={{
           position: "absolute",
           inset: 0,
-          background: `radial-gradient(circle at 50% 48%, rgba(255,255,255,0.95) 0%, rgba(255,225,77,0.48) 18%, ${accentColor}30 38%, transparent 66%)`,
-          transform: `scale(${interpolate(frame, [0, cutFrame, cutFrame + 7], [0.78, 1.04, 1.32], {
-            extrapolateLeft: "clamp",
-            extrapolateRight: "clamp",
-          })})`,
+          background: `radial-gradient(ellipse 68% 60% at 50% 48%, rgba(255,255,255,0.88) 0%, rgba(255,228,168,0.42) 24%, ${hexToRgba(accentColor, 0.22)} 48%, transparent 74%)`,
+          transform: `scale(${bloomScale})`,
           opacity: bloomOpacity,
-        }}
-      />
-
-      {/* Primary radial zoom ring */}
-      <div
-        style={{
-          position: "absolute",
-          top: "48%",
-          left: "50%",
-          width: 760,
-          height: 760,
-          borderRadius: "50%",
-          border: `3px solid ${isMatch ? "#FFE14D" : accentColor}`,
-          transform: `translate(-50%, -50%) scale(${ringScale})`,
-          opacity: envelope * (isMatch ? 0.52 : 0.38) * intensity,
-        }}
-      />
-
-      {/* Secondary concentric pulse ring */}
-      <div
-        style={{
-          position: "absolute",
-          top: "48%",
-          left: "50%",
-          width: 900,
-          height: 900,
-          borderRadius: "50%",
-          border: `2px solid ${accentColor}`,
-          transform: `translate(-50%, -50%) scale(${outerRingScale})`,
-          opacity: envelope * (isMatch ? 0.34 : 0.22) * intensity,
         }}
       />
     </div>

@@ -1,4 +1,12 @@
 import * as THREE from "three";
+import type { MacroRigHandle, MacroRigUpdateState } from "../macroRigs";
+import {
+  buildPropCacheKey,
+  cleanPropText,
+  drawDynamicReceiptCanvas,
+  getCachedPropTexture,
+  type DynamicPropSpec,
+} from "../propCanvas";
 import {
   clamp,
   createCanvasTex,
@@ -8,27 +16,10 @@ import {
   mulberry32,
   sstep,
 } from "../studioCore";
-import type { CameraBeat, CutawayStyle, ShotType, VisualRigId } from "../types";
 
-export interface RigUpdateState {
-  readonly time: number;
-  readonly localProgress: number;
-  readonly beat: CameraBeat;
-  readonly xray: number;
-  readonly payoff: number;
-  readonly accentColor: string;
-  readonly calloutMetric?: string;
-  readonly cutawayStyle?: CutawayStyle;
-  readonly shotType?: ShotType;
-  readonly cameraQuat?: THREE.Quaternion;
-}
-
-export interface RigHandle {
-  readonly id: VisualRigId;
-  readonly root: THREE.Group;
-  readonly focusAnchor: THREE.Object3D;
-  readonly heroHeight: number;
-  readonly update: (state: RigUpdateState) => void;
+function safeAccent(raw: string | undefined, fallback = "#FF5E3A"): string {
+  const s = cleanPropText(raw, 12);
+  return /^#[0-9A-Fa-f]{6}$/.test(s) ? s : fallback;
 }
 
 function makeBrushedDarkTex(baseHex: string, seed: number): {
@@ -65,114 +56,11 @@ function makeBrushedDarkTex(baseHex: string, seed: number): {
   return { map, bumpMap };
 }
 
-function makeThermalReceiptTex(seed: number): THREE.CanvasTexture {
-  return createCanvasTex(512, 1024, (ctx, w, h) => {
-    const rng = mulberry32(seed);
-    ctx.fillStyle = "#f4f1e8";
-    ctx.fillRect(0, 0, w, h);
-    for (let i = 0; i < 1600; i++) {
-      ctx.fillStyle = `rgba(120,110,98,${0.03 + rng() * 0.04})`;
-      ctx.fillRect(rng() * w, rng() * h, 2, 2);
-    }
-
-    // Perforation faint side margin tint
-    ctx.fillStyle = "rgba(0,0,0,0.04)";
-    ctx.fillRect(0, 0, 12, h);
-    ctx.fillRect(w - 12, 0, 12, h);
-
-    // Header (top of paper -> emerges first out of slot!)
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#18181b";
-    ctx.font = "900 44px monospace";
-    ctx.fillText("CHECKOUT RECEIPT", w / 2, 92);
-    ctx.font = "bold 24px monospace";
-    ctx.fillStyle = "#52525b";
-    ctx.fillText("TERM #04 · CARD PRESENT", w / 2, 134);
-
-    ctx.strokeStyle = "#3f3f46";
-    ctx.lineWidth = 3;
-    ctx.setLineDash([12, 10]);
-    ctx.beginPath();
-    ctx.moveTo(36, 174);
-    ctx.lineTo(w - 36, 174);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    // Subtotal row
-    ctx.textAlign = "left";
-    ctx.fillStyle = "#18181b";
-    ctx.font = "bold 32px monospace";
-    ctx.fillText("SUBTOTAL", 42, 252);
-    ctx.textAlign = "right";
-    ctx.fillText("$97.00", w - 42, 252);
-
-    ctx.textAlign = "left";
-    ctx.fillStyle = "#52525b";
-    ctx.font = "bold 26px monospace";
-    ctx.fillText("MERCHANT FEE", 42, 326);
-    ctx.textAlign = "right";
-    ctx.fillText("INCLUDED", w - 42, 326);
-
-    // Crisp glowing red scorched fee highlight band!
-    const burnGrad = ctx.createLinearGradient(0, 396, 0, 514);
-    burnGrad.addColorStop(0, "rgba(220, 38, 38, 0.24)");
-    burnGrad.addColorStop(0.5, "rgba(220, 38, 38, 0.34)");
-    burnGrad.addColorStop(1, "rgba(220, 38, 38, 0.24)");
-    ctx.fillStyle = burnGrad;
-    ctx.fillRect(24, 398, w - 48, 114);
-    ctx.strokeStyle = "#dc2626";
-    ctx.lineWidth = 5;
-    ctx.strokeRect(24, 398, w - 48, 114);
-
-    ctx.textAlign = "left";
-    ctx.fillStyle = "#991b1b";
-    ctx.font = "900 30px monospace";
-    ctx.fillText("HIDDEN SWIPE FEE", 40, 444);
-    ctx.fillStyle = "#dc2626";
-    ctx.font = "900 36px monospace";
-    ctx.fillText("+$3.00", 40, 492);
-    ctx.textAlign = "right";
-    ctx.fillStyle = "#991b1b";
-    ctx.font = "bold 26px monospace";
-    ctx.fillText("(3.0%)", w - 40, 490);
-
-    // Breakdown line (exact match to $3.00 70%/30% split HUD: $2.10 / $0.90)
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#3f3f46";
-    ctx.font = "bold 23px monospace";
-    ctx.fillText("BANK $2.10  /  NETWORK $0.90", w / 2, 578);
-
-    // Divider
-    ctx.strokeStyle = "#18181b";
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(36, 634);
-    ctx.lineTo(w - 36, 634);
-    ctx.stroke();
-
-    // Total
-    ctx.textAlign = "left";
-    ctx.fillStyle = "#09090b";
-    ctx.font = "900 46px monospace";
-    ctx.fillText("TOTAL", 42, 712);
-    ctx.textAlign = "right";
-    ctx.fillText("$100.00", w - 42, 712);
-
-    // Barcode
-    let bx = 56;
-    ctx.fillStyle = "#18181b";
-    while (bx < w - 56) {
-      const bw = 3 + Math.floor(rng() * 7);
-      ctx.fillRect(bx, 780, bw, 138);
-      bx += bw + 4 + Math.floor(rng() * 6);
-    }
-
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#52525b";
-    ctx.font = "bold 22px monospace";
-    ctx.fillText("CUSTOMER COPY", w / 2, 966);
-    ctx.textAlign = "left";
-  });
+function getCachedReceiptTex(spec: DynamicPropSpec): THREE.CanvasTexture {
+  const key = buildPropCacheKey("receipt", spec);
+  return getCachedPropTexture(key, 320, 512, (ctx, w, h) =>
+    drawDynamicReceiptCanvas(ctx, w, h, spec)
+  );
 }
 
 function makeRollSideTex(): THREE.CanvasTexture {
@@ -255,13 +143,28 @@ function createSerratedBladeGeometry(width: number, teeth: number): THREE.Extrud
   return geo;
 }
 
-export function buildReceiptPrinterRig(seed = 202): RigHandle {
+export function buildReceiptPrinterRig(seed = 202): MacroRigHandle {
   const root = new THREE.Group();
   const metal = makeBrushedDarkTex("#28303e", seed);
-  const receiptTex = makeThermalReceiptTex(seed + 7);
-  receiptTex.wrapS = THREE.ClampToEdgeWrapping;
-  receiptTex.wrapT = THREE.ClampToEdgeWrapping;
+  const defaultSpec: DynamicPropSpec = {
+    propTitle: "ITEMIZED RECORD",
+    propSublabel: "AUDIT LOG",
+    propMetric: "TOTAL DUE",
+    accentColor: "#FF5E3A",
+    seed: seed + 7,
+  };
+  let currentSlotKey = buildPropCacheKey("receipt_slot", defaultSpec);
+  const receiptTex = getCachedReceiptTex(defaultSpec);
   const rollSideTex = makeRollSideTex();
+  const accentLedColor = new THREE.Color(0xff5e3a);
+  const readyLedColor = new THREE.Color(0x22c55e);
+
+  let lastPropTitle: string | undefined;
+  let lastPropMetric: string | undefined;
+  let lastCalloutMetric: string | undefined;
+  let lastPropSublabel: string | undefined;
+  let lastAccentColor: string | undefined;
+  let lastPropItems: MacroRigUpdateState["propItems"];
 
   // World-space clipping plane synced every update()
   const localSlicePlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0.36);
@@ -650,7 +553,7 @@ export function buildReceiptPrinterRig(seed = 202): RigHandle {
         Math.pow(distFromHead, 2.0) * 0.34 +
         Math.sin(distFromHead * 7.0 + curlWave) * 0.006 * s;
 
-      // Exact unstretched texture coordinate: top tip = 1.0 (CORNER MARKET), downward at exact 1:1 scale
+      // Exact unstretched texture coordinate: top tip = 1.0, downward at exact 1:1 scale
       const distFromTip = safeLen - distFromHead;
       const v = clamp(1.0 - distFromTip / fullLen, 0.01, 0.99);
 
@@ -680,23 +583,62 @@ export function buildReceiptPrinterRig(seed = 202): RigHandle {
   focusAnchor.position.set(-0.02, 0.54, 0.08);
   root.add(focusAnchor);
 
-  const update = ({
-    time,
-    localProgress,
-    beat,
-    xray,
-    payoff,
-    cutawayStyle = "cross_section",
-  }: RigUpdateState) => {
+  const setProps = (state: MacroRigUpdateState) => {
+    lastPropTitle = state.propTitle;
+    lastPropMetric = state.propMetric;
+    lastCalloutMetric = state.calloutMetric;
+    lastPropSublabel = state.propSublabel;
+    lastAccentColor = state.accentColor;
+    lastPropItems = state.propItems;
+
+    const accent = safeAccent(state.accentColor, "#FF5E3A");
+    const nextSpec: DynamicPropSpec = {
+      propTitle: cleanPropText(state.propTitle || "ITEMIZED RECORD", 20),
+      propSublabel: cleanPropText(state.propSublabel || "AUDIT LOG", 26),
+      propMetric: cleanPropText(state.propMetric || state.calloutMetric || "TOTAL DUE", 14),
+      propItems: state.propItems,
+      accentColor: accent,
+      seed: seed + 7,
+    };
+    const slotKey = buildPropCacheKey("receipt_slot", nextSpec);
+    if (slotKey === currentSlotKey) {
+      return;
+    }
+    currentSlotKey = slotKey;
+    accentLedColor.set(accent);
+    receiptMat.map = getCachedReceiptTex(nextSpec);
+  };
+
+  const update = (state: MacroRigUpdateState) => {
+    const {
+      time,
+      localProgress,
+      beat,
+      xray,
+      payoff,
+      cutawayStyle = "cross_section",
+    } = state;
+
+    if (
+      state.propTitle !== lastPropTitle ||
+      state.propMetric !== lastPropMetric ||
+      state.calloutMetric !== lastCalloutMetric ||
+      state.propSublabel !== lastPropSublabel ||
+      state.accentColor !== lastAccentColor ||
+      state.propItems !== lastPropItems
+    ) {
+      setProps(state);
+    }
+
     const xk = clamp(xray);
     const openK = easeIO(xk);
 
-    // Feed receipt smoothly from header -> subtotal -> red hidden fee -> total
+    // Feed receipt smoothly from header -> line items -> highlighted row -> total
     let feed = 0.36;
     if (beat === "establishing") {
       feed = lerp(0.18, 0.54, easeIO(localProgress));
     } else if (beat === "xray") {
-      // Advance directly across the HIDDEN SWIPE FEE +$3.00 row while opening cutaway!
+      // Advance directly across highlighted record row while opening cutaway
       feed = lerp(0.54, 0.88, easeIO(sstep(0.05, 0.92, localProgress)));
     } else if (beat === "result") {
       feed = lerp(0.72, 1.0, easeIO(clamp(localProgress * 1.15)));
@@ -715,7 +657,7 @@ export function buildReceiptPrinterRig(seed = 202): RigHandle {
     g2.rotation.z = -g1.rotation.z * (12 / 16);
     g3.rotation.z = -g2.rotation.z * (16 / 12);
 
-    // Pulse ceramic printhead intensely when scorching HIDDEN SWIPE FEE (+$3.00) or in proof beat
+    // Pulse ceramic printhead intensely when scorching highlighted row or in proof beat
     const feeScorch =
       beat === "xray"
         ? sstep(0.08, 0.32, localProgress) * (1 - sstep(0.88, 1.0, localProgress) * 0.25)
@@ -726,14 +668,14 @@ export function buildReceiptPrinterRig(seed = 202): RigHandle {
     heaterStripMat.emissiveIntensity = heat;
     dotMat.emissiveIntensity = heat * 1.25;
 
-    // Status LED shifts emerald -> amber/red when scorching hidden fee
+    // Status LED shifts emerald -> topic accent when printing highlighted line
     if (feeScorch > 0.45) {
-      ledMat.color.setHex(0xff5e3a);
-      ledMat.emissive.setHex(0xff5e3a);
+      ledMat.color.copy(accentLedColor);
+      ledMat.emissive.copy(accentLedColor);
       ledMat.emissiveIntensity = 1.4 + 0.4 * Math.sin(time * 10);
     } else {
-      ledMat.color.setHex(0x22c55e);
-      ledMat.emissive.setHex(0x22c55e);
+      ledMat.color.copy(readyLedColor);
+      ledMat.emissive.copy(readyLedColor);
       ledMat.emissiveIntensity = 1.2;
     }
 
@@ -800,6 +742,7 @@ export function buildReceiptPrinterRig(seed = 202): RigHandle {
     root,
     focusAnchor,
     heroHeight: 0.56,
+    setProps,
     update,
   };
 }

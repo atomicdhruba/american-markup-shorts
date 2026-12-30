@@ -55,6 +55,7 @@ class Settings:
     dry_run: bool
     pixabay_api_key: str = ""
     telegram_extra_chat_ids: tuple[str, ...] = ()
+    youtube_upload_enabled: bool = False
 
 
 def _parse_csv_secrets(*raw_values: str) -> list[str]:
@@ -136,4 +137,6 @@ def load_settings() -> Settings:
         remotion_concurrency=max(1, int(os.getenv("REMOTION_CONCURRENCY", "2"))),
         fps=30,
         dry_run=os.getenv("DRY_RUN", "false").strip().lower() in {"1", "true", "yes"},
+        youtube_upload_enabled=os.getenv("YOUTUBE_UPLOAD_ENABLED", "false").strip().lower()
+        in {"1", "true", "yes"},
     )

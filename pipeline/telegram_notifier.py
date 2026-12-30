@@ -273,9 +273,10 @@ def send_community_pack(
     cached_photo_id = ""
 
     with httpx.Client(timeout=60.0) as client:
-        for cid in recipients:
+        for idx, cid in enumerate(recipients, start=1):
             for attempt in range(2):
                 try:
+                    poster_sent = False
                     if thumb_path is not None and thumb_path.exists():
                         thumb_caption = _format_titled_caption("<b>Community Post Poster</b> — ", video_title)
                         cached_photo_id = (
@@ -289,8 +290,14 @@ def send_community_pack(
                             )
                             or cached_photo_id
                         )
+                        poster_sent = True
                     for msg in messages:
                         _post_telegram_text(client, base_url, cid, msg)
+                    poster_note = "poster + " if poster_sent else ""
+                    print(
+                        f"[telegram] Delivered community poll pack to recipient {idx}/{len(recipients)} "
+                        f"({poster_note}{len(messages)} msg(s))"
+                    )
                     break
                 except httpx.HTTPError as exc:
                     if attempt == 0:
@@ -414,9 +421,10 @@ def send_short_preview(
     cached_photo_id = ""
 
     with httpx.Client(timeout=120.0) as client:
-        for cid in recipients:
+        for idx, cid in enumerate(recipients, start=1):
             for attempt in range(2):
                 try:
+                    cover_sent = False
                     if file_size_mb <= 48.0:
                         video_data: dict[str, str] = {
                             "chat_id": cid,
@@ -463,12 +471,21 @@ def send_short_preview(
                             )
                             or cached_photo_id
                         )
+                        cover_sent = True
 
                     for msg in checklist_messages:
                         _post_telegram_text(client, base_url, cid, msg)
 
                     for msg in meta_messages:
                         _post_telegram_text(client, base_url, cid, msg)
+                    video_note = "video" if file_size_mb <= 48.0 else f"text-fallback({file_size_mb:.1f}MB)"
+                    cover_note = ", cover" if cover_sent else ""
+                    meta_note = f", {len(meta_messages)} meta msg(s)" if meta_messages else ""
+                    print(
+                        f"[telegram] Delivered {kind_label} preview to recipient {idx}/{len(recipients)} "
+                        f"({video_note}{cover_note}, {len(checklist_messages)} checklist msg(s){meta_note}; "
+                        f"{duration_seconds:.1f}s, {file_size_mb:.1f} MB)"
+                    )
                     break
                 except httpx.HTTPError as exc:
                     if attempt == 0:

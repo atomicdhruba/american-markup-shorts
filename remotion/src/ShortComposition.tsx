@@ -33,29 +33,36 @@ export const WhipSweepStreak: React.FC<{
   readonly accentColor: string;
 }> = ({ accentColor }) => {
   const frame = useCurrentFrame();
-  if (frame >= 6) {
+  if (frame >= 7) {
     return null;
   }
-  const whipSweepX = interpolate(frame, [0, 6], [-12, 112], {
+  const whipSweepX = interpolate(frame, [0, 7], [-24, 124], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
     easing: Easing.bezier(0.22, 1, 0.36, 1),
   });
+  const envelope = interpolate(frame, [0, 2, 7], [0, 1, 0], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });
+  const hexMatch = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(accentColor.trim());
+  const accentSoft = hexMatch
+    ? `rgba(${parseInt(hexMatch[1], 16)}, ${parseInt(hexMatch[2], 16)}, ${parseInt(hexMatch[3], 16)}, 0.06)`
+    : "rgba(56, 189, 248, 0.06)";
+  const accentTail = hexMatch
+    ? `rgba(${parseInt(hexMatch[1], 16)}, ${parseInt(hexMatch[2], 16)}, ${parseInt(hexMatch[3], 16)}, 0.05)`
+    : "rgba(56, 189, 248, 0.05)";
   return (
     <div
       style={{
         position: "absolute",
-        top: 0,
-        bottom: 0,
+        top: "-15%",
+        bottom: "-15%",
         left: `${whipSweepX}%`,
-        width: 14,
-        background: `linear-gradient(180deg, ${accentColor} 0%, #FFE14D 50%, ${accentColor} 100%)`,
-        boxShadow: `0 0 36px 8px ${accentColor}`,
-        opacity: interpolate(frame, [0, 6], [0.85, 0], {
-          extrapolateLeft: "clamp",
-          extrapolateRight: "clamp",
-        }),
-        transform: "skewX(-12deg)",
+        width: "66%",
+        background: `linear-gradient(90deg, transparent 0%, ${accentSoft} 24%, rgba(255,255,255,0.14) 50%, ${accentTail} 76%, transparent 100%)`,
+        opacity: envelope,
+        transform: "translateX(-50%) skewX(-10deg)",
         pointerEvents: "none",
       }}
     />
@@ -188,6 +195,18 @@ export const ShortComposition: React.FC<ShortProps> = (props) => {
         visualRig: s.visualRig ?? undefined,
         environmentId: s.environmentId ?? undefined,
         cutawayStyle: s.cutawayStyle ?? undefined,
+        propTitle: s.propTitle ?? undefined,
+        propMetric: s.propMetric ?? undefined,
+        propSublabel: s.propSublabel ?? undefined,
+        propVariant: s.propVariant ?? undefined,
+        propItems: s.propItems ?? undefined,
+        lightingMood: s.lightingMood ?? undefined,
+        cameraFraming: s.cameraFraming ?? undefined,
+        showCharacter: s.showCharacter ?? undefined,
+        characterMood: s.characterMood ?? undefined,
+        characterProp: s.characterProp ?? undefined,
+        characterOutfitHex: s.characterOutfitHex ?? undefined,
+        transitionIn: s.transitionIn ?? undefined,
         shotBeats: s.shotBeats,
         captions: s.captions,
         data: s.data,
@@ -218,6 +237,8 @@ export const ShortComposition: React.FC<ShortProps> = (props) => {
           visualRig={props.visualRig ?? undefined}
           environmentId={props.environmentId ?? undefined}
           cutawayStyle={props.cutawayStyle ?? undefined}
+          lightingMood={props.lightingMood ?? undefined}
+          characterOutfitHex={props.characterOutfitHex ?? undefined}
           xrayFocus={props.xrayFocus}
           scenes={stageScenes}
           showVignette
@@ -343,15 +364,16 @@ export const ShortComposition: React.FC<ShortProps> = (props) => {
         }
         const bridgeFrom = Math.max(0, scene.startFrame - 5);
         const cutFrame = scene.startFrame - bridgeFrom;
+        const transitionKind = scene.transitionIn ?? resolveTransitionKind(idx);
         return (
           <Sequence
             key={`bridge-${idx}`}
-            name={`bridge-${idx}-${resolveTransitionKind(idx)}`}
+            name={`bridge-${idx}-${transitionKind}`}
             from={bridgeFrom}
             durationInFrames={14}
           >
             <CinemaTransitionBridge
-              kind={resolveTransitionKind(idx)}
+              kind={transitionKind}
               accentColor={progressTheme.accentPrimary}
               cutFrame={cutFrame}
             />

@@ -1,4 +1,13 @@
 import * as THREE from "three";
+import type { MacroRigHandle, MacroRigUpdateState } from "../macroRigs";
+import {
+  buildPropCacheKey,
+  cleanPropText,
+  deriveRatioFromItems,
+  drawDynamicPackageCanvas,
+  getCachedPropTexture,
+  type DynamicPropSpec,
+} from "../propCanvas";
 import {
   clamp,
   createCanvasTex,
@@ -7,127 +16,62 @@ import {
   lerp,
   mulberry32,
 } from "../studioCore";
-import type { CameraBeat, CutawayStyle, ShotType, VisualRigId } from "../types";
 
-export interface RigUpdateState {
-  readonly time: number;
-  readonly localProgress: number;
-  readonly beat: CameraBeat;
-  readonly xray: number;
-  readonly payoff: number;
-  readonly accentColor: string;
-  readonly calloutMetric?: string;
-  readonly cutawayStyle?: CutawayStyle;
-  readonly shotType?: ShotType;
-  readonly cameraQuat?: THREE.Quaternion;
+const VARIANT_BASE_HEX: Readonly<Record<string, string>> = {
+  cereal: "#162d4c",
+  chip_bag: "#18181b",
+  detergent_jug: "#0f172a",
+  ink_cartridge: "#09090b",
+  default: "#162d4c",
+};
+
+function safeAccent(raw: string | undefined, fallback = "#FFE14D"): string {
+  const s = cleanPropText(raw, 12);
+  return /^#[0-9A-Fa-f]{6}$/.test(s) ? s : fallback;
 }
 
-export interface RigHandle {
-  readonly id: VisualRigId;
-  readonly root: THREE.Group;
-  readonly focusAnchor: THREE.Object3D;
-  readonly heroHeight: number;
-  readonly update: (state: RigUpdateState) => void;
+function getCachedCartonFrontTex(spec: DynamicPropSpec): THREE.CanvasTexture {
+  const key = buildPropCacheKey("pkg_front", spec);
+  return getCachedPropTexture(key, 330, 512, (ctx, w, h) =>
+    drawDynamicPackageCanvas(ctx, w, h, spec)
+  );
 }
 
-function makeCartonFrontTex(): THREE.CanvasTexture {
-  return createCanvasTex(512, 768, (ctx, w, h) => {
-    // Rich amber-gold retail snack/cereal box (100% original unbranded artwork)
-    const gr = ctx.createLinearGradient(0, 0, 0, h);
-    gr.addColorStop(0, "#e89d2f");
-    gr.addColorStop(1, "#c7761a");
-    ctx.fillStyle = gr;
-    ctx.fillRect(0, 0, w, h);
-
-    // Top navy header band (remains visible above cutaway slice!)
-    ctx.fillStyle = "#162d4c";
-    ctx.fillRect(0, 0, w, 128);
-    ctx.fillStyle = "#ffe14d";
-    ctx.textAlign = "center";
-    ctx.font = "900 44px sans-serif";
-    ctx.fillText("FAMILY SIZE", w / 2, 82);
-
-    // Thin gold pinstripe under header
-    ctx.fillStyle = "#f59e0b";
-    ctx.fillRect(0, 128, w, 10);
-
-    // Cream diagonal hero banner
-    ctx.fillStyle = "#fbf5e8";
-    ctx.fillRect(0, 160, w, 150);
-    ctx.fillStyle = "#14213d";
-    ctx.font = "900 78px sans-serif";
-    ctx.fillText("CRUNCH", w / 2, 246);
-    ctx.fillStyle = "#92400e";
-    ctx.font = "bold 28px sans-serif";
-    ctx.fillText("HONEY OAT SQUARES", w / 2, 288);
-
-    // Stylized grain bowl illustration
-    ctx.fillStyle = "#6c270f";
-    ctx.beginPath();
-    ctx.ellipse(w / 2, 488, 160, 80, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#fef3c7";
-    ctx.beginPath();
-    ctx.ellipse(w / 2, 474, 142, 60, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#d97706";
-    for (let i = 0; i < 20; i++) {
-      const a = (i / 20) * Math.PI * 2;
-      const rx = Math.cos(a) * (24 + (i % 4) * 24);
-      const ry = Math.sin(a) * (12 + (i % 3) * 12);
-      ctx.beginPath();
-      ctx.ellipse(w / 2 + rx, 466 + ry, 18, 10, a * 0.4, 0, Math.PI * 2);
-      ctx.fill();
-    }
-
-    // Bottom red Net Wt badge (kept visible beneath slice window!)
-    ctx.fillStyle = "#b91c1c";
-    ctx.fillRect(46, 628, w - 92, 96);
-    ctx.strokeStyle = "#fde68a";
-    ctx.lineWidth = 4;
-    ctx.strokeRect(46, 628, w - 92, 96);
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "900 42px sans-serif";
-    ctx.fillText("Net Wt. 14.2 OZ", w / 2, 690);
-    ctx.textAlign = "left";
-  });
-}
-
-function makeCartonSideTex(seed: number): THREE.CanvasTexture {
-  return createCanvasTex(256, 768, (ctx, w, h) => {
+function getCachedCartonSideTex(spec: DynamicPropSpec, seed: number): THREE.CanvasTexture {
+  const key = buildPropCacheKey("pkg_side", spec);
+  const variant = cleanPropText(spec.propVariant || "default", 24).toLowerCase();
+  const baseHex = VARIANT_BASE_HEX[variant] ?? VARIANT_BASE_HEX.default;
+  const rows = spec.propItems ?? [];
+  return getCachedPropTexture(key, 170, 512, (ctx, w, h) => {
     const rng = mulberry32(seed);
-    ctx.fillStyle = "#162d4c";
+    ctx.fillStyle = baseHex;
     ctx.fillRect(0, 0, w, h);
 
-    // Nutrition facts card
     ctx.fillStyle = "#f8fafc";
-    ctx.fillRect(22, 110, w - 44, 420);
+    ctx.fillRect(14, 72, w - 28, 280);
     ctx.fillStyle = "#0f172a";
-    ctx.font = "900 24px sans-serif";
-    ctx.fillText("NUTRITION", 34, 150);
-    ctx.fillRect(34, 162, w - 68, 8);
-    ctx.font = "bold 16px sans-serif";
-    let y = 194;
-    for (let i = 0; i < 9; i++) {
+    ctx.font = "900 15px sans-serif";
+    ctx.fillText("SPECIFICATIONS", 20, 98);
+    ctx.fillRect(20, 108, w - 40, 5);
+    ctx.font = "bold 11px sans-serif";
+    let y = 132;
+    for (let i = 0; i < 8; i++) {
+      const item = rows[i];
       ctx.fillStyle = "#334155";
-      ctx.fillText(
-        i === 0 ? "SERVINGS" : i === 1 ? "CALORIES" : `ITEM ${i}`,
-        34,
-        y
-      );
-      ctx.fillRect(34, y + 8, w - 68, 2);
-      y += 34;
+      const lbl = item ? cleanPropText(item.label, 12).toUpperCase() : `SPEC ${i + 1}`;
+      ctx.fillText(lbl, 20, y);
+      ctx.fillRect(20, y + 6, w - 40, 1.5);
+      y += 26;
     }
 
-    // Barcode block at bottom
     ctx.fillStyle = "#ffffff";
-    ctx.fillRect(30, 580, w - 60, 128);
+    ctx.fillRect(20, 388, w - 40, 86);
     ctx.fillStyle = "#111827";
-    let bx = 46;
-    while (bx < w - 46) {
-      const bw = 2 + Math.floor(rng() * 5);
-      ctx.fillRect(bx, 594, bw, 94);
-      bx += bw + 3 + Math.floor(rng() * 4);
+    let bx = 30;
+    while (bx < w - 30) {
+      const bw = 2 + Math.floor(rng() * 4);
+      ctx.fillRect(bx, 398, bw, 64);
+      bx += bw + 2 + Math.floor(rng() * 3);
     }
   });
 }
@@ -175,14 +119,17 @@ function makeFoilCrinkleBump(seed: number): THREE.CanvasTexture {
   );
 }
 
-function makeCaliperPlaqueTex(
+function getCachedCaliperPlaqueTex(
   topLabel: string,
   bottomLabel: string,
   bgHex: string,
   borderHex: string,
   textHex: string
 ): THREE.CanvasTexture {
-  return createCanvasTex(256, 96, (ctx, w, h) => {
+  const safeTop = cleanPropText(topLabel, 14).toUpperCase();
+  const safeBot = cleanPropText(bottomLabel, 12).toUpperCase();
+  const key = `caliper|${safeTop}|${safeBot}|${bgHex}|${borderHex}|${textHex}`;
+  return getCachedPropTexture(key, 256, 96, (ctx, w, h) => {
     ctx.fillStyle = bgHex;
     ctx.fillRect(0, 0, w, h);
     ctx.strokeStyle = borderHex;
@@ -190,12 +137,39 @@ function makeCaliperPlaqueTex(
     ctx.strokeRect(3, 3, w - 6, h - 6);
     ctx.textAlign = "center";
     ctx.fillStyle = borderHex;
-    ctx.font = "bold 20px sans-serif";
-    ctx.fillText(topLabel, w / 2, 32);
+    ctx.font = `bold ${safeTop.length > 10 ? 17 : 20}px sans-serif`;
+    ctx.fillText(safeTop, w / 2, 32, w - 28);
     ctx.fillStyle = textHex;
-    ctx.font = "900 34px sans-serif";
-    ctx.fillText(bottomLabel, w / 2, 74);
+    ctx.font = `900 ${safeBot.length > 8 ? 27 : 34}px sans-serif`;
+    ctx.fillText(safeBot, w / 2, 74, w - 24);
+    ctx.textAlign = "left";
   });
+}
+
+function derivePlaqueLabels(
+  spec: DynamicPropSpec,
+  fillRatio: number
+): { oldTop: string; oldBot: string; nowTop: string; nowBot: string } {
+  const items = spec.propItems ?? [];
+  const pctFill = Math.round(fillRatio * 100);
+  if (items.length >= 2) {
+    const hiItem = items.find((it) => it.highlight) ?? items[items.length - 1];
+    const baseItem = items.find((it) => it !== hiItem) ?? items[0];
+    return {
+      oldTop: cleanPropText(baseItem.label || "BASELINE", 14).toUpperCase(),
+      oldBot: cleanPropText(baseItem.value || "100%", 12).toUpperCase(),
+      nowTop: cleanPropText(hiItem.label || "ACTUAL", 14).toUpperCase(),
+      nowBot: cleanPropText(hiItem.value || spec.propMetric || `${pctFill}%`, 12).toUpperCase(),
+    };
+  }
+  const metric = cleanPropText(spec.propMetric, 12).toUpperCase();
+  const sublabel = cleanPropText(spec.propSublabel, 12).toUpperCase();
+  return {
+    oldTop: sublabel ? "COMPARE" : "FULL FILL",
+    oldBot: sublabel || "100%",
+    nowTop: metric ? "ACTUAL" : "FILL LEVEL",
+    nowBot: metric || `${pctFill}%`,
+  };
 }
 
 function buildCrinkledFoilPouchGeometry(
@@ -236,10 +210,31 @@ function buildCrinkledFoilPouchGeometry(
   return geo;
 }
 
-export function buildShrinkPackageRig(seed = 303): RigHandle {
+export function buildShrinkPackageRig(seed = 303): MacroRigHandle {
   const root = new THREE.Group();
-  const frontTex = makeCartonFrontTex();
-  const sideTex = makeCartonSideTex(seed + 11);
+  const defaultSpec: DynamicPropSpec = {
+    propTitle: "STANDARD PACK",
+    propSublabel: "VOLUME CHECK",
+    propMetric: "NET FILL",
+    propVariant: "cereal",
+    accentColor: "#FFE14D",
+    seed,
+  };
+  let currentSlotKey = "";
+  let fillRatio = 0.78;
+  let maxSlump = clamp(1 - fillRatio, 0.05, 0.65);
+
+  let lastPropTitle: string | undefined;
+  let lastPropMetric: string | undefined;
+  let lastCalloutMetric: string | undefined;
+  let lastPropSublabel: string | undefined;
+  let lastPropVariant: string | undefined;
+  let lastAccentColor: string | undefined;
+  let lastPropRatio: number | undefined;
+  let lastPropItems: MacroRigUpdateState["propItems"];
+
+  const frontTex = getCachedCartonFrontTex(defaultSpec);
+  const sideTex = getCachedCartonSideTex(defaultSpec, seed + 11);
   const paperBump = makePaperGrainBump(seed + 19);
   const foilBump = makeFoilCrinkleBump(seed + 29);
 
@@ -352,7 +347,7 @@ export function buildShrinkPackageRig(seed = 303): RigHandle {
   pkgGroup.add(seamStrip);
 
   // ---------- FRONT CUTAWAY FACE PANEL (clips clean window OR slides out!) ----------
-  // Keep top header strip (0.81..0.96) & bottom Net Wt. 14.2 OZ pill (0..0.18) OPAQUE in cross_section
+  // Keep top header strip & bottom metric badge opaque in cross_section
   // while the middle front face clips open cleanly like a surgical window!
   const frontClipMat = new THREE.MeshStandardMaterial({
     map: frontTex,
@@ -377,41 +372,44 @@ export function buildShrinkPackageRig(seed = 303): RigHandle {
   frontDoorGroup.add(frontFace);
 
   // Surgical window lower header + bottom weight frame (stays opaque during cross_section!)
+  const winTopY = boxH - 0.168;
+  const winBotY = 0.182;
+  const winH = winTopY - winBotY;
+
+  const keepHeaderMat = new THREE.MeshStandardMaterial({
+    map: frontTex,
+    roughness: 0.55,
+  });
   const keepHeader = new THREE.Mesh(
-    new THREE.PlaneGeometry(boxW - 0.02, 0.14),
-    new THREE.MeshStandardMaterial({
-      map: frontTex,
-      roughness: 0.55,
-    })
+    new THREE.PlaneGeometry(boxW - 0.02, boxH - winTopY),
+    keepHeaderMat
   );
-  // Crop UVs to top header strip ("FAMILY SIZE")
+  // Crop UVs to top header strip matching drawDynamicPackageCanvas (y: 0..0.175)
   const hdrUv = keepHeader.geometry.attributes.uv as THREE.BufferAttribute;
   for (let i = 0; i < hdrUv.count; i++) {
-    hdrUv.setY(i, hdrUv.getY(i) === 1 ? 1.0 : 0.855);
+    hdrUv.setY(i, hdrUv.getY(i) === 1 ? 1.0 : 0.825);
   }
-  keepHeader.position.set(0, boxH - 0.072, boxD * 0.5 + 0.002);
+  keepHeader.position.set(0, boxH - (boxH - winTopY) * 0.5, boxD * 0.5 + 0.002);
   pkgGroup.add(keepHeader);
 
+  const keepBottomMat = new THREE.MeshStandardMaterial({
+    map: frontTex,
+    roughness: 0.55,
+  });
   const keepBottom = new THREE.Mesh(
-    new THREE.PlaneGeometry(boxW - 0.02, 0.17),
-    new THREE.MeshStandardMaterial({
-      map: frontTex,
-      roughness: 0.55,
-    })
+    new THREE.PlaneGeometry(boxW - 0.02, winBotY),
+    keepBottomMat
   );
-  // Crop UVs to bottom pill ("Net Wt. 14.2 OZ")
+  // Crop UVs to bottom badge pill matching drawDynamicPackageCanvas (y: 0.81..1.0)
   const botUv = keepBottom.geometry.attributes.uv as THREE.BufferAttribute;
   for (let i = 0; i < botUv.count; i++) {
-    botUv.setY(i, botUv.getY(i) === 1 ? 0.185 : 0.0);
+    botUv.setY(i, botUv.getY(i) === 1 ? 0.19 : 0.0);
   }
-  keepBottom.position.set(0, 0.088, boxD * 0.5 + 0.002);
+  keepBottom.position.set(0, winBotY * 0.5, boxD * 0.5 + 0.002);
   pkgGroup.add(keepBottom);
 
   // Machined kraft-cardboard cut window rim frame selling crisp physical wall thickness!
   const trimFrame = new THREE.Group();
-  const winTopY = boxH - 0.142; // ~0.818
-  const winBotY = 0.172;
-  const winH = winTopY - winBotY;
   const trimZ = boxD * 0.5 - wallThick * 0.4;
   const tTop = new THREE.Mesh(new THREE.BoxGeometry(boxW - 0.01, 0.014, 0.022), kraftEdgeMat);
   tTop.position.set(0, winTopY, trimZ);
@@ -509,7 +507,7 @@ export function buildShrinkPackageRig(seed = 303): RigHandle {
   ticks.instanceMatrix.needsUpdate = true;
   caliperGroup.add(ticks);
 
-  // Fixed upper gold jaw marking OLD FILL: 18 OZ (y = 0.80)
+  // Fixed upper gold jaw marking baseline fill (y = 0.80)
   const oldFillY = 0.80;
   const oldJawGroup = new THREE.Group();
   oldJawGroup.position.set(0, oldFillY, boxD * 0.5 + 0.012);
@@ -522,13 +520,21 @@ export function buildShrinkPackageRig(seed = 303): RigHandle {
   oldLine.position.set(0.01, 0, 0);
   oldJawGroup.add(oldLine);
 
+  const initialLabels = derivePlaqueLabels(defaultSpec, fillRatio);
+  const oldPlaqueMat = new THREE.MeshStandardMaterial({
+    map: getCachedCaliperPlaqueTex(
+      initialLabels.oldTop,
+      initialLabels.oldBot,
+      "#141923",
+      "#ffe14d",
+      "#ffffff"
+    ),
+    roughness: 0.4,
+    metalness: 0.25,
+  });
   const oldPlaque = new THREE.Mesh(
     createRoundedBoxGeometry(0.24, 0.09, 0.014, 0.008, 0.002),
-    new THREE.MeshStandardMaterial({
-      map: makeCaliperPlaqueTex("OLD FILL", "18 OZ", "#141923", "#ffe14d", "#ffffff"),
-      roughness: 0.4,
-      metalness: 0.25,
-    })
+    oldPlaqueMat
   );
   oldPlaque.position.set(railX + 0.13, 0.004, 0.004);
   oldJawGroup.add(oldPlaque);
@@ -545,18 +551,25 @@ export function buildShrinkPackageRig(seed = 303): RigHandle {
   nowLine.position.set(0.01, 0, 0);
   nowJawGroup.add(nowLine);
 
+  const nowPlaqueMat = new THREE.MeshStandardMaterial({
+    map: getCachedCaliperPlaqueTex(
+      initialLabels.nowTop,
+      initialLabels.nowBot,
+      "#291014",
+      "#ef4444",
+      "#ffffff"
+    ),
+    roughness: 0.4,
+    metalness: 0.25,
+  });
   const nowPlaque = new THREE.Mesh(
     createRoundedBoxGeometry(0.24, 0.09, 0.014, 0.008, 0.002),
-    new THREE.MeshStandardMaterial({
-      map: makeCaliperPlaqueTex("NOW -21%", "14.2 OZ", "#291014", "#ef4444", "#ffffff"),
-      roughness: 0.4,
-      metalness: 0.25,
-    })
+    nowPlaqueMat
   );
   nowPlaque.position.set(railX + 0.13, -0.004, 0.004);
   nowJawGroup.add(nowPlaque);
 
-  // Vertical red dimension gap bar bridging OLD FILL -> NOW FILL
+  // Vertical red dimension gap bar bridging baseline -> actual fill
   const gapBar = new THREE.Mesh(
     new THREE.BoxGeometry(0.018, 0.18, 0.014),
     redCaliperMat
@@ -568,26 +581,101 @@ export function buildShrinkPackageRig(seed = 303): RigHandle {
   focusAnchor.position.set(0.02, 0.56, 0.06);
   root.add(focusAnchor);
 
-  const update = ({
-    time,
-    beat,
-    xray,
-    cutawayStyle = "cross_section",
-  }: RigUpdateState) => {
+  const setProps = (state: MacroRigUpdateState) => {
+    lastPropTitle = state.propTitle;
+    lastPropMetric = state.propMetric;
+    lastCalloutMetric = state.calloutMetric;
+    lastPropSublabel = state.propSublabel;
+    lastPropVariant = state.propVariant;
+    lastAccentColor = state.accentColor;
+    lastPropRatio = state.propRatio;
+    lastPropItems = state.propItems;
+
+    const accent = safeAccent(state.accentColor, "#FFE14D");
+    const metric = state.propMetric ?? state.calloutMetric;
+    const rawRatio =
+      state.propRatio ?? deriveRatioFromItems(state.propItems, metric, 0.78);
+    fillRatio = clamp(rawRatio, 0.2, 0.95);
+    maxSlump = clamp(1 - fillRatio, 0.05, 0.65);
+
+    const nextSpec: DynamicPropSpec = {
+      propTitle: state.propTitle,
+      propMetric: metric,
+      propSublabel: state.propSublabel,
+      propVariant: state.propVariant,
+      propItems: state.propItems,
+      accentColor: accent,
+      seed,
+    };
+    const slotKey = `${buildPropCacheKey("shrink_pkg_slot", nextSpec)}|${fillRatio.toFixed(3)}`;
+    if (slotKey === currentSlotKey) {
+      return;
+    }
+    currentSlotKey = slotKey;
+
+    const nextFront = getCachedCartonFrontTex(nextSpec);
+    const nextSide = getCachedCartonSideTex(nextSpec, seed + 11);
+    frontClipMat.map = nextFront;
+    backMat.map = nextFront;
+    keepHeaderMat.map = nextFront;
+    keepBottomMat.map = nextFront;
+    sideMat.map = nextSide;
+
+    const variant = cleanPropText(nextSpec.propVariant || "default", 24).toLowerCase();
+    topBotMat.color.set(VARIANT_BASE_HEX[variant] ?? VARIANT_BASE_HEX.default);
+
+    const labels = derivePlaqueLabels(nextSpec, fillRatio);
+    oldPlaqueMat.map = getCachedCaliperPlaqueTex(
+      labels.oldTop,
+      labels.oldBot,
+      "#141923",
+      accent,
+      "#ffffff"
+    );
+    nowPlaqueMat.map = getCachedCaliperPlaqueTex(
+      labels.nowTop,
+      labels.nowBot,
+      "#291014",
+      "#ef4444",
+      "#ffffff"
+    );
+  };
+
+  const update = (state: MacroRigUpdateState) => {
+    const {
+      time,
+      beat,
+      xray,
+      cutawayStyle = "cross_section",
+    } = state;
+
+    if (
+      state.propTitle !== lastPropTitle ||
+      state.propMetric !== lastPropMetric ||
+      state.calloutMetric !== lastCalloutMetric ||
+      state.propSublabel !== lastPropSublabel ||
+      state.propVariant !== lastPropVariant ||
+      state.accentColor !== lastAccentColor ||
+      state.propRatio !== lastPropRatio ||
+      state.propItems !== lastPropItems
+    ) {
+      setProps(state);
+    }
+
     const xk = clamp(xray);
     const openK = easeIO(xk);
 
-    // Physical foil pouch slumps downward from 18 OZ -> 14.2 OZ (-21%)!
+    // Physical foil pouch slumps dynamically based on propRatio / deriveRatioFromItems
     const shrink =
       beat === "establishing"
         ? 0.0
         : beat === "xray"
-          ? easeIO(clamp(xk * 1.1)) * 0.22
+          ? easeIO(clamp(xk * 1.1)) * maxSlump
           : beat === "aftermath"
-            ? 0.22
-            : 0.22 + Math.sin(time * 2.0) * 0.008;
+            ? maxSlump
+            : maxSlump + Math.sin(time * 2.0) * 0.008;
 
-    const fillScaleY = 1 - shrink;
+    const fillScaleY = clamp(1 - shrink, 0.35, 1.0);
     const widenX = 1 + shrink * 0.09; // settles wider at base realistically!
     pouch.scale.set(widenX, fillScaleY, 1 + shrink * 0.08);
     pouch.position.y = 0.02 + pouchH * 0.5 * fillScaleY;
@@ -596,9 +684,10 @@ export function buildShrinkPackageRig(seed = 303): RigHandle {
     topCrimp.position.y = currentTopY;
     topCrimp.scale.x = widenX;
 
-    // Track moving lower caliper jaw & dead-air gap bar smoothly
+    // Track moving lower caliper jaw & dead-air gap bar smoothly without plaque collision
     caliperGroup.visible = beat !== "establishing" && openK > 0.08;
     nowJawGroup.position.y = currentTopY;
+    nowPlaque.position.y = Math.min(-0.004, oldFillY - 0.10 - currentTopY);
     const gapH = Math.max(0.008, oldFillY - currentTopY);
     gapBar.visible = gapH > 0.02;
     gapBar.scale.y = gapH / 0.18;
@@ -659,6 +748,7 @@ export function buildShrinkPackageRig(seed = 303): RigHandle {
     root,
     focusAnchor,
     heroHeight: 0.54,
+    setProps,
     update,
   };
 }

@@ -1,4 +1,13 @@
 import * as THREE from "three";
+import type { MacroRigHandle, MacroRigUpdateState } from "../macroRigs";
+import {
+  buildPropCacheKey,
+  cleanPropText,
+  drawDynamicCardCanvas,
+  drawDynamicScreenCanvas,
+  getCachedPropTexture,
+  type DynamicPropSpec,
+} from "../propCanvas";
 import {
   clamp,
   createCanvasTex,
@@ -8,30 +17,48 @@ import {
   mulberry32,
   sstep,
 } from "../studioCore";
-import type { CameraBeat, CutawayStyle, ShotType, VisualRigId } from "../types";
-
-export interface RigUpdateState {
-  readonly time: number;
-  readonly localProgress: number;
-  readonly beat: CameraBeat;
-  readonly xray: number;
-  readonly payoff: number;
-  readonly accentColor: string;
-  readonly calloutMetric?: string;
-  readonly cutawayStyle?: CutawayStyle;
-  readonly shotType?: ShotType;
-  readonly cameraQuat?: THREE.Quaternion;
-}
-
-export interface RigHandle {
-  readonly id: VisualRigId;
-  readonly root: THREE.Group;
-  readonly focusAnchor: THREE.Object3D;
-  readonly heroHeight: number;
-  readonly update: (state: RigUpdateState) => void;
-}
 
 type ScreenMode = "due" | "approved" | "approved_cut";
+
+function safeAccent(raw: string | undefined, fallback = "#FFE14D"): string {
+  const s = cleanPropText(raw, 12);
+  return /^#[0-9A-Fa-f]{6}$/.test(s) ? s : fallback;
+}
+
+function resolveCoinGlyph(spec: DynamicPropSpec): string {
+  const blob = `${spec.propMetric ?? ""} ${(spec.propItems ?? []).map((it) => it.value).join(" ")}`;
+  if (blob.includes("€")) return "€";
+  if (blob.includes("£")) return "£";
+  if (blob.includes("¥")) return "¥";
+  if (blob.includes("¢")) return "¢";
+  if (blob.includes("$")) return "$";
+  if (blob.includes("%")) return "%";
+  return "$";
+}
+
+function resolveTapLabel(variant: string | undefined): string {
+  const v = cleanPropText(variant, 24).toLowerCase();
+  if (v === "hotel_key") return "TAP KEY";
+  if (v === "boarding_pass") return "SCAN PASS";
+  if (v === "transit") return "TAP PASS";
+  return "TAP TO PAY";
+}
+
+function buildCardSublabel(metric: string | undefined, sublabel: string | undefined): string {
+  const m = cleanPropText(metric, 14).toUpperCase();
+  const s = cleanPropText(sublabel, 20).toUpperCase();
+  if (m && s && `${m} ${s}`.length <= 20) return `${m} ${s}`;
+  return m || s || "ACTIVE";
+}
+
+function computeSafeSliceX(spec: DynamicPropSpec): number {
+  const metric = cleanPropText(spec.propMetric || "$0.00", 14);
+  const sublabel = cleanPropText(spec.propSublabel || "TAP TO PAY", 24);
+  const hiItem = spec.propItems?.find((it) => it.highlight) ?? spec.propItems?.[0];
+  const banner = cleanPropText(hiItem ? `${hiItem.label} ${hiItem.value}` : metric, 18);
+  const longest = Math.max(metric.length, banner.length, Math.round(sublabel.length * 0.65));
+  return clamp(0.074 + Math.max(0, longest - 9) * 0.004, 0.074, 0.105);
+}
 
 function makeAnodizedTex(baseHex: string, seed: number): {
   map: THREE.CanvasTexture;
@@ -140,184 +167,13 @@ function makePcbTex(seed: number): THREE.CanvasTexture {
     ctx.strokeRect(20, 20, w - 40, h - 40);
     ctx.fillStyle = "rgba(220,245,235,0.72)";
     ctx.font = "bold 16px monospace";
-    ctx.fillText("POS-SEC v5", 32, 46);
-    ctx.fillText("NFC-COIL", 360, 480);
+    ctx.fillText("SEC PCB", 32, 46);
+    ctx.fillText("NFC COIL", 360, 480);
   });
 }
 
-function makeCreditCardTex(): THREE.CanvasTexture {
-  return createCanvasTex(512, 320, (ctx, w, h) => {
-    const gr = ctx.createLinearGradient(0, 0, w, h);
-    gr.addColorStop(0, "#141b26");
-    gr.addColorStop(0.45, "#27344d");
-    gr.addColorStop(1, "#0e141e");
-    ctx.fillStyle = gr;
-    ctx.fillRect(0, 0, w, h);
-
-    // Subtle specular metallic diagonal ribbon
-    ctx.fillStyle = "rgba(255,255,255,0.06)";
-    ctx.beginPath();
-    ctx.moveTo(w * 0.2, 0);
-    ctx.lineTo(w * 0.56, 0);
-    ctx.lineTo(w * 0.2, h);
-    ctx.lineTo(-w * 0.14, h);
-    ctx.closePath();
-    ctx.fill();
-
-    // Fine gold edge accent
-    ctx.fillStyle = "#ffe14d";
-    ctx.fillRect(0, h - 28, w, 7);
-
-    // Header
-    ctx.fillStyle = "#94a3b8";
-    ctx.font = "bold 16px sans-serif";
-    ctx.fillText("MEMBER DEBIT", 36, 52);
-
-    // Contactless symbol
-    ctx.strokeStyle = "#cbd5e1";
-    ctx.lineWidth = 4;
-    ctx.lineCap = "round";
-    for (let i = 0; i < 3; i++) {
-      ctx.beginPath();
-      ctx.arc(146, 134, 10 + i * 9, -0.7, 0.7);
-      ctx.stroke();
-    }
-
-    // Embossed digits
-    ctx.fillStyle = "#e2e8f0";
-    ctx.font = "bold 26px monospace";
-    ctx.fillText("4532  8910  2241  9088", 36, 224);
-    ctx.fillStyle = "#94a3b8";
-    ctx.font = "bold 14px sans-serif";
-    ctx.fillText("VALID 08/29", 36, 266);
-
-    // Unbranded dual circle mark
-    ctx.fillStyle = "#dc2626";
-    ctx.beginPath();
-    ctx.arc(w - 76, h - 68, 22, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "rgba(250,204,21,0.92)";
-    ctx.beginPath();
-    ctx.arc(w - 50, h - 68, 22, 0, Math.PI * 2);
-    ctx.fill();
-  });
-}
-
-function drawScreenCanvas(
-  ctx: CanvasRenderingContext2D,
-  w: number,
-  h: number,
-  mode: ScreenMode
-): void {
-  const gr = ctx.createLinearGradient(0, 0, 0, h);
-  if (mode === "approved" || mode === "approved_cut") {
-    gr.addColorStop(0, "#0b221a");
-    gr.addColorStop(1, "#060e12");
-  } else {
-    gr.addColorStop(0, "#0c192c");
-    gr.addColorStop(1, "#060d18");
-  }
-  ctx.fillStyle = gr;
-  ctx.fillRect(0, 0, w, h);
-
-  const isCut = mode === "approved_cut";
-  const isApprovedMode = mode === "approved" || isCut;
-
-  // Header bar
-  ctx.fillStyle = isApprovedMode
-    ? "rgba(34,197,94,0.22)"
-    : "rgba(255,255,255,0.08)";
-  ctx.fillRect(0, 0, w, 54);
-  ctx.font = "bold 22px sans-serif";
-  ctx.fillStyle = isApprovedMode ? "#4ade80" : "#7dd3fc";
-  ctx.fillText(isApprovedMode ? "APPROVED" : "SECURE PAY", 28, 35);
-
-  ctx.fillStyle = isApprovedMode ? "#22c55e" : "#38bdf8";
-  ctx.beginPath();
-  ctx.arc(isCut ? 294 : w - 34, 27, 9, 0, Math.PI * 2);
-  ctx.fill();
-
-  const cx = isCut ? 172 : w / 2;
-  ctx.textAlign = "center";
-  if (mode === "due") {
-    // Contactless arcs
-    ctx.save();
-    ctx.translate(cx, 162);
-    ctx.strokeStyle = "#38bdf8";
-    ctx.lineWidth = 8;
-    ctx.lineCap = "round";
-    for (let i = 0; i < 3; i++) {
-      ctx.globalAlpha = 0.95 - i * 0.24;
-      ctx.beginPath();
-      ctx.arc(0, 0, 26 + i * 21, -Math.PI * 0.72, -Math.PI * 0.28);
-      ctx.stroke();
-    }
-    ctx.restore();
-    ctx.globalAlpha = 1;
-
-    ctx.fillStyle = "rgba(15,34,58,0.92)";
-    ctx.strokeStyle = "rgba(56,189,248,0.5)";
-    ctx.lineWidth = 3;
-    ctx.fillRect(42, 198, w - 84, 178);
-    ctx.strokeRect(42, 198, w - 84, 178);
-
-    ctx.fillStyle = "#94a3b8";
-    ctx.font = "bold 24px sans-serif";
-    ctx.fillText("TOTAL DUE", cx, 246);
-    ctx.fillStyle = "#ffffff";
-    ctx.font = "900 84px sans-serif";
-    ctx.fillText("$100.00", cx, 338);
-
-    ctx.fillStyle = "#ffe14d";
-    ctx.font = "bold 26px sans-serif";
-    ctx.fillText("TAP CARD", cx, 434);
-  } else {
-    // Checkmark badge
-    ctx.fillStyle = "#16a34a";
-    ctx.beginPath();
-    ctx.arc(cx, 118, 36, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 9;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.beginPath();
-    ctx.moveTo(cx - 16, 119);
-    ctx.lineTo(cx - 4, 132);
-    ctx.lineTo(cx + 18, 104);
-    ctx.stroke();
-
-    ctx.fillStyle = "#ffffff";
-    ctx.font = isCut ? "900 60px sans-serif" : "900 66px sans-serif";
-    ctx.fillText("$100.00", cx, 224);
-
-    // High-contrast red fee banner (sized to stay 100% legible in cutaway!)
-    const bannerX = isCut ? 24 : 36;
-    const bannerW = isCut ? 296 : w - 72;
-    ctx.fillStyle = "#dc2626";
-    ctx.fillRect(bannerX, 260, bannerW, 92);
-    ctx.strokeStyle = "#fca5a5";
-    ctx.lineWidth = 3;
-    ctx.strokeRect(bannerX, 260, bannerW, 92);
-    ctx.fillStyle = "#ffffff";
-    ctx.font = isCut ? "900 40px sans-serif" : "900 40px sans-serif";
-    ctx.fillText(isCut ? "+3% FEE" : "APPROVED +3% FEE", cx, 320);
-
-    ctx.fillStyle = "#ffe14d";
-    ctx.font = isCut ? "bold 24px monospace" : "bold 26px monospace";
-    ctx.fillText(isCut ? "TOLL: $3.00" : "SWIPE TOLL: $3.00", cx, 408);
-    ctx.fillStyle = "#94a3b8";
-    ctx.font = isCut ? "bold 20px monospace" : "bold 20px monospace";
-    ctx.fillText(isCut ? "NET: $97.00" : "MERCHANT NET $97.00", cx, 452);
-  }
-  ctx.textAlign = "left";
-}
-
-function makeCoinTextures(seed: number): {
-  faceMap: THREE.CanvasTexture;
-  edgeMap: THREE.CanvasTexture;
-} {
-  const faceMap = createCanvasTex(256, 256, (ctx, w, h) => {
+function getCachedCoinFaceTex(glyph: string): THREE.CanvasTexture {
+  return getCachedPropTexture(`card_coin_face|${glyph}`, 256, 256, (ctx, w, h) => {
     const gr = ctx.createRadialGradient(w * 0.38, h * 0.34, 8, w / 2, h / 2, w / 2);
     gr.addColorStop(0, "#fff0b0");
     gr.addColorStop(0.55, "#d8a138");
@@ -332,12 +188,35 @@ function makeCoinTextures(seed: number): {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = "#6e460d";
-    ctx.font = "900 132px sans-serif";
-    ctx.fillText("$", w / 2 + 2, h / 2 + 6);
+    ctx.font = `900 ${glyph.length > 1 ? 86 : 132}px sans-serif`;
+    ctx.fillText(glyph, w / 2 + 2, h / 2 + 6);
     ctx.fillStyle = "#ffe89a";
-    ctx.fillText("$", w / 2, h / 2 + 2);
+    ctx.fillText(glyph, w / 2, h / 2 + 2);
   });
-  const edgeMap = createCanvasTex(
+}
+
+function getCachedTapDecalTex(label: string, accent: string): THREE.CanvasTexture {
+  return getCachedPropTexture(`card_tap_decal|${label}|${accent}`, 256, 128, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 7;
+    ctx.lineCap = "round";
+    for (let i = 0; i < 4; i++) {
+      ctx.globalAlpha = 0.92 - i * 0.18;
+      ctx.beginPath();
+      ctx.arc(w / 2, h * 0.68, 16 + i * 16, -Math.PI * 0.78, -Math.PI * 0.22);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = "#94a3b8";
+    ctx.font = "bold 18px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(label, w / 2, h * 0.9);
+  });
+}
+
+function makeCoinEdgeTex(seed: number): THREE.CanvasTexture {
+  return createCanvasTex(
     256,
     32,
     (ctx, w, h) => {
@@ -356,7 +235,6 @@ function makeCoinTextures(seed: number): {
     true,
     [2, 1]
   );
-  return { faceMap, edgeMap };
 }
 
 function buildSculptedFinger(
@@ -433,27 +311,58 @@ function buildSculptedFinger(
   return root;
 }
 
-export function buildCardTerminalRig(seed = 101): RigHandle {
+export function buildCardTerminalRig(seed = 101): MacroRigHandle {
   const root = new THREE.Group();
   const metal = makeAnodizedTex("#252d3b", seed);
   const pcbTex = makePcbTex(seed + 5);
-  const cardTex = makeCreditCardTex();
   const skinTex = makeSkinTex(seed + 9);
-  const coinTex = makeCoinTextures(seed + 13);
+  const coinEdgeTex = makeCoinEdgeTex(seed + 13);
 
-  // Dynamic dual-state screen canvas
-  const screenCanvas = document.createElement("canvas");
-  screenCanvas.width = 512;
-  screenCanvas.height = 512;
-  const screenCtx = screenCanvas.getContext("2d");
-  if (screenCtx) {
-    drawScreenCanvas(screenCtx, 512, 512, "due");
-  }
-  const screenTex = new THREE.CanvasTexture(screenCanvas);
-  screenTex.colorSpace = THREE.SRGBColorSpace;
-  screenTex.anisotropy = 4;
-  screenTex.needsUpdate = true;
+  let activeSpec: DynamicPropSpec = {
+    propTitle: "PAYMENT",
+    propMetric: "$0.00",
+    propSublabel: "TAP TO PAY",
+    propVariant: "debit",
+    accentColor: "#FFE14D",
+    seed,
+  };
+  let currentSlotKey = "";
   let currentScreenMode: ScreenMode = "due";
+  let safeCutSliceX = computeSafeSliceX(activeSpec);
+  const accentColorObj = new THREE.Color(0x38bdf8);
+  const alertColorObj = new THREE.Color(0xff5e3a);
+  const approvedColorObj = new THREE.Color(0x22c55e);
+
+  let lastPropTitle: string | undefined;
+  let lastPropMetric: string | undefined;
+  let lastCalloutMetric: string | undefined;
+  let lastPropSublabel: string | undefined;
+  let lastPropVariant: string | undefined;
+  let lastAccentColor: string | undefined;
+  let lastPropItems: MacroRigUpdateState["propItems"];
+
+  const getScreenTex = (mode: ScreenMode): THREE.CanvasTexture => {
+    const key = buildPropCacheKey(`screen_${mode}`, activeSpec);
+    return getCachedPropTexture(key, 512, 512, (ctx, w, h) =>
+      drawDynamicScreenCanvas(ctx, w, h, activeSpec, mode)
+    );
+  };
+
+  const getCardTex = (): THREE.CanvasTexture => {
+    const cardSpec: DynamicPropSpec = {
+      ...activeSpec,
+      propSublabel: buildCardSublabel(activeSpec.propMetric, activeSpec.propSublabel),
+    };
+    const key = buildPropCacheKey("card_face", cardSpec);
+    return getCachedPropTexture(key, 512, 320, (ctx, w, h) =>
+      drawDynamicCardCanvas(ctx, w, h, cardSpec)
+    );
+  };
+
+  const cardTex = getCardTex();
+  const screenTex = getScreenTex("due");
+  const coinFaceTex = getCachedCoinFaceTex(resolveCoinGlyph(activeSpec));
+  const tapDecalTex = getCachedTapDecalTex(resolveTapLabel(activeSpec.propVariant), "#38bdf8");
 
   // World-space clipping plane synced every update() from local X slice
   const localSlicePlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0.35);
@@ -585,23 +494,7 @@ export function buildCardTerminalRig(seed = 101): RigHandle {
 
   // Subtle NFC wave ring decal printed on top glass
   const nfcIconMat = new THREE.MeshBasicMaterial({
-    map: createCanvasTex(256, 128, (ctx, w, h) => {
-      ctx.clearRect(0, 0, w, h);
-      ctx.strokeStyle = "#38bdf8";
-      ctx.lineWidth = 7;
-      ctx.lineCap = "round";
-      for (let i = 0; i < 4; i++) {
-        ctx.globalAlpha = 0.92 - i * 0.18;
-        ctx.beginPath();
-        ctx.arc(w / 2, h * 0.68, 16 + i * 16, -Math.PI * 0.78, -Math.PI * 0.22);
-        ctx.stroke();
-      }
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = "#94a3b8";
-      ctx.font = "bold 18px sans-serif";
-      ctx.textAlign = "center";
-      ctx.fillText("TAP TO PAY", w / 2, h * 0.9);
-    }),
+    map: tapDecalTex,
     transparent: true,
     opacity: 0.9,
     clippingPlanes: [worldSlicePlane],
@@ -655,7 +548,7 @@ export function buildCardTerminalRig(seed = 101): RigHandle {
   screenFace.position.set(0, 0, 0.0112);
   screenBezel.add(screenFace);
 
-  // Compact tactile rubber keypad (InstancedMesh — 1 draw call for 12 keys!)
+  // Compact tactile rubber keypad (InstancedMesh, 1 draw call for 12 keys!)
   const keyGeo = createRoundedBoxGeometry(0.068, 0.018, 0.036, 0.005, 0.003);
   const keyMat = new THREE.MeshStandardMaterial({
     color: 0x222936,
@@ -950,12 +843,12 @@ export function buildCardTerminalRig(seed = 101): RigHandle {
   const coinCount = 12;
   const coinGeo = new THREE.CylinderGeometry(coinRadius, coinRadius, coinThick, 22, 1);
   const coinMatFace = new THREE.MeshStandardMaterial({
-    map: coinTex.faceMap,
+    map: coinFaceTex,
     metalness: 0.88,
     roughness: 0.26,
   });
   const coinMatEdge = new THREE.MeshStandardMaterial({
-    map: coinTex.edgeMap,
+    map: coinEdgeTex,
     metalness: 0.9,
     roughness: 0.34,
   });
@@ -1005,7 +898,7 @@ export function buildCardTerminalRig(seed = 101): RigHandle {
   const handRig = new THREE.Group();
   terminal.add(handRig);
 
-  // Card is a child of handRig — ZERO floating unheld cards!
+  // Card is a child of handRig, zero floating unheld cards!
   const cardMatFace = new THREE.MeshPhysicalMaterial({
     map: cardTex,
     metalness: 0.38,
@@ -1123,14 +1016,65 @@ export function buildCardTerminalRig(seed = 101): RigHandle {
   focusAnchor.position.set(-0.02, 0.42, 0.04);
   root.add(focusAnchor);
 
-  const update = ({
-    time,
-    localProgress,
-    beat,
-    xray,
-    payoff,
-    cutawayStyle = "cross_section",
-  }: RigUpdateState) => {
+  const setProps = (state: MacroRigUpdateState) => {
+    lastPropTitle = state.propTitle;
+    lastPropMetric = state.propMetric;
+    lastCalloutMetric = state.calloutMetric;
+    lastPropSublabel = state.propSublabel;
+    lastPropVariant = state.propVariant;
+    lastAccentColor = state.accentColor;
+    lastPropItems = state.propItems;
+
+    const accent = safeAccent(state.accentColor, "#FFE14D");
+    const nextSpec: DynamicPropSpec = {
+      propTitle: state.propTitle,
+      propMetric: state.propMetric ?? state.calloutMetric,
+      propSublabel: state.propSublabel,
+      propVariant: state.propVariant,
+      propItems: state.propItems,
+      accentColor: accent,
+      seed,
+    };
+    const slotKey = buildPropCacheKey("card_terminal_slot", nextSpec);
+    if (slotKey === currentSlotKey) {
+      return;
+    }
+    currentSlotKey = slotKey;
+    activeSpec = nextSpec;
+    safeCutSliceX = computeSafeSliceX(activeSpec);
+    accentColorObj.set(accent);
+
+    cardMatFace.map = getCardTex();
+    coinMatFace.map = getCachedCoinFaceTex(resolveCoinGlyph(activeSpec));
+    nfcIconMat.map = getCachedTapDecalTex(resolveTapLabel(activeSpec.propVariant), accent);
+
+    const nextScrTex = getScreenTex(currentScreenMode);
+    screenFaceMat.map = nextScrTex;
+    screenFaceMat.emissiveMap = nextScrTex;
+  };
+
+  const update = (state: MacroRigUpdateState) => {
+    const {
+      time,
+      localProgress,
+      beat,
+      xray,
+      payoff,
+      cutawayStyle = "cross_section",
+    } = state;
+
+    if (
+      state.propTitle !== lastPropTitle ||
+      state.propMetric !== lastPropMetric ||
+      state.calloutMetric !== lastCalloutMetric ||
+      state.propSublabel !== lastPropSublabel ||
+      state.propVariant !== lastPropVariant ||
+      state.accentColor !== lastAccentColor ||
+      state.propItems !== lastPropItems
+    ) {
+      setProps(state);
+    }
+
     const xk = clamp(xray);
     const isApproved =
       beat === "result" ||
@@ -1144,24 +1088,26 @@ export function buildCardTerminalRig(seed = 101): RigHandle {
         ? "approved_cut"
         : "approved"
       : "due";
-    if (nextMode !== currentScreenMode && screenCtx) {
-      drawScreenCanvas(screenCtx, 512, 512, nextMode);
-      screenTex.needsUpdate = true;
+    if (nextMode !== currentScreenMode) {
+      const nextScrTex = getScreenTex(nextMode);
+      screenFaceMat.map = nextScrTex;
+      screenFaceMat.emissiveMap = nextScrTex;
       currentScreenMode = nextMode;
     }
 
-    // Status LED reflects tap -> fee reveal
-    if (nextMode === "approved" && (beat === "result" || xk > 0.35)) {
-      statusLedMat.color.setHex(0xff5e3a);
-      statusLedMat.emissive.setHex(0xff5e3a);
+    // Status LED reflects tap -> reveal with topic accent
+    const isApprovedMode = nextMode === "approved" || nextMode === "approved_cut";
+    if (isApprovedMode && (beat === "result" || xk > 0.35)) {
+      statusLedMat.color.copy(alertColorObj);
+      statusLedMat.emissive.copy(alertColorObj);
       statusLedMat.emissiveIntensity = 1.4 + 0.5 * Math.sin(time * 9.0);
-    } else if (nextMode === "approved") {
-      statusLedMat.color.setHex(0x22c55e);
-      statusLedMat.emissive.setHex(0x22c55e);
+    } else if (isApprovedMode) {
+      statusLedMat.color.copy(approvedColorObj);
+      statusLedMat.emissive.copy(approvedColorObj);
       statusLedMat.emissiveIntensity = 1.5;
     } else {
-      statusLedMat.color.setHex(0x38bdf8);
-      statusLedMat.emissive.setHex(0x38bdf8);
+      statusLedMat.color.copy(accentColorObj);
+      statusLedMat.emissive.copy(accentColorObj);
       statusLedMat.emissiveIntensity = 1.1 + 0.35 * Math.sin(time * 4.0);
     }
 
@@ -1208,8 +1154,8 @@ export function buildCardTerminalRig(seed = 101): RigHandle {
     const ghostMode = cutawayStyle === "xray_shell";
 
     if (clipMode) {
-      // Slice open right side of terminal inward to x = +0.06 so LCD "$100.00" + "+3% FEE" stays crisp!
-      const sliceX = lerp(0.30, 0.06, openK);
+      // Slice open right side of terminal inward to safe dynamic sliceX so LCD banner + metric stay crisp!
+      const sliceX = lerp(0.30, safeCutSliceX, openK);
       // Local plane normal (-1, 0, 0) keeps everything with x <= sliceX!
       localSlicePlane.set(new THREE.Vector3(-1, 0, 0), sliceX);
       shellGroup.position.set(0, 0, 0);
@@ -1330,6 +1276,7 @@ export function buildCardTerminalRig(seed = 101): RigHandle {
     root,
     focusAnchor,
     heroHeight: 0.46,
+    setProps,
     update,
   };
 }

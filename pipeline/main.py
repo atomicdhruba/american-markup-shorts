@@ -18,26 +18,50 @@ from .discovery import fetch_candidate_topics, is_similar_to_recent
 from .longform import build_youtube_chapters_block, create_verified_longform_blueprint
 from .media_fetcher import populate_scene_broll
 from .models import (
+    CameraFraming,
+    CharacterMood,
+    CharacterProp,
     CutawayStyle,
     EnvironmentId,
+    LightingMood,
+    PropItemProps,
     RemotionProps,
     ShortBlueprint,
     ShotBeatProps,
+    TransitionKind,
     VisualMode,
     VisualRigId,
+    _HEX_COLOR_RE,
+    _ZACKD_ALL_ENVIRONMENTS,
+    _ZACKD_ALL_RIGS,
+    _ZACKD_EVERGREEN_SPECS,
+    _ZACKD_VALID_CAMERA_FRAMINGS,
+    _ZACKD_VALID_CHARACTER_MOODS,
+    _ZACKD_VALID_CHARACTER_PROPS,
     _ZACKD_VALID_CUTAWAYS,
-    _ZACKD_VALID_ENVIRONMENTS,
+    _ZACKD_VALID_LIGHTING_MOODS,
     _ZACKD_VALID_MODES,
-    _ZACKD_VALID_RIGS,
+    _ZACKD_VALID_TRANSITION_KINDS,
     resolve_default_environment,
+    resolve_topic_rig_pool,
     resolve_zackd_visual_spec,
 )
 from .music_fetcher import fetch_commercial_music_bed
 from .renderer import prepare_remotion_public, render_short_mp4, verify_rendered_mp4
 from .script_generator import (
+    _ZACKD_ALT_MOOD_ROTATION,
+    _ZACKD_BEAT_PROP_VARIANTS,
+    _ZACKD_DEFAULT_MOOD_BY_ENV,
+    _ZACKD_MIDDLE_FRAMINGS,
+    _ZACKD_RIG_CHAR_PROPS,
+    _ZACKD_TRANSITION_CYCLE,
+    _clip_ui_text,
+    _strip_dashes,
     build_broll_vision_selector,
     create_verified_blueprint,
+    pick_topic_outfit_hex,
     synthesize_dynamic_topics,
+    synthesize_scene_prop_fields,
 )
 from .site_publisher import publish_news_dispatch, sync_site_feeds
 from .telegram_notifier import send_community_pack, send_short_preview, send_weekly_summary
@@ -64,16 +88,13 @@ _ALL_ZACKD_RIGS: tuple[VisualRigId, ...] = (
     "subscription_vault",
     "shrink_package",
     "ai_chip_server",
+    "stock_ticker_tower",
+    "airline_cabin_seat",
+    "medical_billing_desk",
+    "drive_thru_kiosk",
+    "shipping_container",
+    "filing_ledger_press",
 )
-
-_DISTINCT_ENV_BY_RIG: dict[VisualRigId, EnvironmentId] = {
-    "card_terminal": "retail_checkout",
-    "receipt_printer": "subscription_office",
-    "money_flow_scale": "warehouse_scale_bay",
-    "subscription_vault": "bank_vault_desk",
-    "shrink_package": "grocery_aisle",
-    "ai_chip_server": "datacenter_aisle",
-}
 
 _ALL_CUTAWAY_STYLES: tuple[CutawayStyle, ...] = (
     "cross_section",
@@ -82,92 +103,46 @@ _ALL_CUTAWAY_STYLES: tuple[CutawayStyle, ...] = (
 )
 
 _NICHE_RIG_PREFERENCE: dict[str, tuple[VisualRigId, ...]] = {
-    "fintech_and_cards": (
-        "receipt_printer",
-        "money_flow_scale",
-        "subscription_vault",
-        "card_terminal",
-        "shrink_package",
-        "ai_chip_server",
-    ),
-    "consumer_economics": (
-        "receipt_printer",
-        "shrink_package",
-        "money_flow_scale",
-        "subscription_vault",
-        "card_terminal",
-        "ai_chip_server",
-    ),
-    "us_business_money": (
-        "money_flow_scale",
-        "receipt_printer",
-        "subscription_vault",
-        "card_terminal",
-        "shrink_package",
-        "ai_chip_server",
-    ),
-    "ai_business_models": (
-        "ai_chip_server",
-        "money_flow_scale",
-        "subscription_vault",
-        "receipt_printer",
-        "card_terminal",
-        "shrink_package",
-    ),
-    "big_tech_money": (
-        "ai_chip_server",
-        "subscription_vault",
-        "money_flow_scale",
-        "card_terminal",
-        "receipt_printer",
-        "shrink_package",
-    ),
-    "ai_architecture": (
-        "ai_chip_server",
-        "money_flow_scale",
-        "receipt_printer",
-        "subscription_vault",
-        "card_terminal",
-        "shrink_package",
-    ),
-    "internet_infrastructure": (
-        "ai_chip_server",
-        "money_flow_scale",
-        "subscription_vault",
-        "card_terminal",
-        "receipt_printer",
-        "shrink_package",
-    ),
-    "chip_hardware": (
-        "ai_chip_server",
-        "shrink_package",
-        "money_flow_scale",
-        "receipt_printer",
-        "card_terminal",
-        "subscription_vault",
-    ),
+    "fintech_and_cards": ("card_terminal", "receipt_printer", "money_flow_scale", "subscription_vault"),
+    "consumer_economics": ("receipt_printer", "money_flow_scale", "subscription_vault", "shrink_package"),
+    "us_business_money": ("stock_ticker_tower", "filing_ledger_press", "money_flow_scale", "receipt_printer"),
+    "ai_business_models": ("ai_chip_server", "stock_ticker_tower", "money_flow_scale", "shipping_container"),
+    "big_tech_money": ("ai_chip_server", "stock_ticker_tower", "subscription_vault", "money_flow_scale"),
+    "ai_architecture": ("ai_chip_server", "shipping_container", "money_flow_scale", "filing_ledger_press"),
+    "internet_infrastructure": ("ai_chip_server", "shipping_container", "money_flow_scale", "stock_ticker_tower"),
+    "chip_hardware": ("ai_chip_server", "shipping_container", "money_flow_scale", "shrink_package"),
 }
 
 _SCENE_TYPE_RIG_ORDER: dict[str, tuple[VisualRigId, ...]] = {
-    "receipt_breakdown": ("receipt_printer", "card_terminal", "money_flow_scale", "subscription_vault", "shrink_package", "ai_chip_server"),
-    "document_zoom": ("receipt_printer", "subscription_vault", "card_terminal", "money_flow_scale", "shrink_package", "ai_chip_server"),
-    "dollar_split": ("money_flow_scale", "receipt_printer", "subscription_vault", "card_terminal", "shrink_package", "ai_chip_server"),
-    "bar_chart": ("money_flow_scale", "receipt_printer", "subscription_vault", "card_terminal", "ai_chip_server", "shrink_package"),
-    "line_chart": ("money_flow_scale", "ai_chip_server", "receipt_printer", "subscription_vault", "shrink_package", "card_terminal"),
-    "comparison_table": ("money_flow_scale", "shrink_package", "receipt_printer", "subscription_vault", "card_terminal", "ai_chip_server"),
-    "flow_diagram": ("subscription_vault", "card_terminal", "ai_chip_server", "receipt_printer", "money_flow_scale", "shrink_package"),
-    "dot_grid": ("subscription_vault", "shrink_package", "receipt_printer", "ai_chip_server", "card_terminal", "money_flow_scale"),
-    "stat_counter": ("shrink_package", "receipt_printer", "subscription_vault", "ai_chip_server", "card_terminal", "money_flow_scale"),
-    "callout_card": ("subscription_vault", "card_terminal", "receipt_printer", "shrink_package", "ai_chip_server", "money_flow_scale"),
-    "timeline_stack": ("receipt_printer", "subscription_vault", "money_flow_scale", "ai_chip_server", "card_terminal", "shrink_package"),
-    "quote_highlight": ("receipt_printer", "subscription_vault", "card_terminal", "money_flow_scale", "shrink_package", "ai_chip_server"),
+    "receipt_breakdown": ("receipt_printer", "medical_billing_desk", "drive_thru_kiosk", "card_terminal", "filing_ledger_press"),
+    "document_zoom": ("filing_ledger_press", "medical_billing_desk", "receipt_printer", "subscription_vault"),
+    "dollar_split": ("money_flow_scale", "receipt_printer", "filing_ledger_press", "subscription_vault"),
+    "bar_chart": ("stock_ticker_tower", "money_flow_scale", "receipt_printer", "subscription_vault"),
+    "line_chart": ("stock_ticker_tower", "money_flow_scale", "ai_chip_server", "filing_ledger_press"),
+    "comparison_table": ("money_flow_scale", "filing_ledger_press", "shrink_package", "airline_cabin_seat"),
+    "flow_diagram": ("subscription_vault", "card_terminal", "shipping_container", "ai_chip_server"),
+    "dot_grid": ("subscription_vault", "shrink_package", "airline_cabin_seat", "receipt_printer"),
+    "stat_counter": ("shrink_package", "stock_ticker_tower", "receipt_printer", "medical_billing_desk"),
+    "callout_card": ("subscription_vault", "filing_ledger_press", "card_terminal", "drive_thru_kiosk"),
+    "timeline_stack": ("filing_ledger_press", "stock_ticker_tower", "receipt_printer", "shipping_container"),
+    "quote_highlight": ("filing_ledger_press", "medical_billing_desk", "receipt_printer", "subscription_vault"),
 }
 
 
 def _rig_default_mode(rig: VisualRigId, primary_mode: VisualMode) -> VisualMode:
-    if rig == "subscription_vault":
+    if rig in {"subscription_vault", "airline_cabin_seat", "drive_thru_kiosk"}:
         return "clay_cartoon"
-    if rig in {"money_flow_scale", "receipt_printer", "ai_chip_server", "shrink_package", "card_terminal"}:
+    if rig in {
+        "money_flow_scale",
+        "receipt_printer",
+        "ai_chip_server",
+        "shrink_package",
+        "card_terminal",
+        "stock_ticker_tower",
+        "medical_billing_desk",
+        "shipping_container",
+        "filing_ledger_press",
+    }:
         return "macro_object"
     return primary_mode
 
@@ -254,38 +229,71 @@ def _route_middle_scene_visual(
     primary_rig: VisualRigId,
     prev_rig: VisualRigId,
     sub_niche: str = "",
+    topic_pool: list[VisualRigId] | None = None,
     used_middle_rigs: list[VisualRigId] | None = None,
     avoid_next_rig: VisualRigId | None = None,
 ) -> tuple[VisualMode, VisualRigId]:
-    """Route middle Zack D editorial scenes across all 6 rigs with zero consecutive duplicates."""
+    """Route middle Zack D scenes within a story-coherent 3-5 rig topic pool with no consecutive repeats."""
     scene_order = _SCENE_TYPE_RIG_ORDER.get(scene_type, _ALL_ZACKD_RIGS)
-    niche_order = _NICHE_RIG_PREFERENCE.get(sub_niche.strip().lower(), ())
+    if topic_pool:
+        pool_candidates: list[VisualRigId] = [r for r in topic_pool if r in _ZACKD_ALL_RIGS]
+        if not pool_candidates:
+            pool_candidates = [primary_rig]
+        candidates: list[VisualRigId] = [r for r in scene_order if r in pool_candidates]
+        for rig in pool_candidates:
+            if rig not in candidates:
+                candidates.append(rig)
+    else:
+        niche_order = _NICHE_RIG_PREFERENCE.get(sub_niche.strip().lower(), ())
+        candidates = []
+        for rig in (*niche_order, *scene_order):
+            if rig not in candidates:
+                candidates.append(rig)
+        if not candidates:
+            candidates = list(_ALL_ZACKD_RIGS)
 
-    candidates: list[VisualRigId] = [scene_order[0]]
-    for rig in (*niche_order, *scene_order, *_ALL_ZACKD_RIGS):
-        if rig not in candidates:
-            candidates.append(rig)
-
-    allowed = [r for r in candidates if r != prev_rig]
+    allowed = [r for r in candidates if r != prev_rig] or candidates
     if avoid_next_rig is not None:
         non_next = [r for r in allowed if r != avoid_next_rig]
         if non_next:
             allowed = non_next
 
-    used_counts: dict[VisualRigId, int] = {r: 0 for r in _ALL_ZACKD_RIGS}
+    used_counts: dict[VisualRigId, int] = {}
     for r in (used_middle_rigs or ()):
         used_counts[r] = used_counts.get(r, 0) + 1
 
-    primary_match = scene_order[0]
-    if primary_match in allowed and used_counts[primary_match] == 0:
-        best = primary_match
-    else:
-        best = min(
-            allowed,
-            key=lambda r: (used_counts[r], 1 if r == primary_rig else 0, allowed.index(r)),
-        )
-
+    min_used = min(used_counts.get(r, 0) for r in allowed)
+    least_used = [r for r in allowed if used_counts.get(r, 0) == min_used]
+    best = min(
+        least_used,
+        key=lambda r: (1 if (r == primary_rig and len(least_used) > 1) else 0, allowed.index(r)),
+    )
     return (_rig_default_mode(best, primary_mode), best)
+
+
+def _select_framing(
+    *,
+    scene_index: int,
+    is_opener: bool,
+    is_closer: bool,
+    rig: VisualRigId,
+    prev_rig: VisualRigId | None,
+    prev_framing: CameraFraming | None,
+    explicit_framing: CameraFraming | None,
+) -> CameraFraming:
+    if explicit_framing is not None and not (rig == prev_rig and explicit_framing == prev_framing):
+        return explicit_framing
+    if is_opener:
+        return "establishing_wide"
+    if is_closer:
+        if rig == prev_rig and prev_framing == "aftermath_pullback":
+            return "low_hero"
+        return "aftermath_pullback"
+    for offset in range(len(_ZACKD_MIDDLE_FRAMINGS)):
+        cand = _ZACKD_MIDDLE_FRAMINGS[(scene_index + offset) % len(_ZACKD_MIDDLE_FRAMINGS)]
+        if cand != prev_framing:
+            return cand  # type: ignore[return-value]
+    return "macro_tight"
 
 
 def _apply_zackd_props(
@@ -295,28 +303,42 @@ def _apply_zackd_props(
     topic_slug: str = "",
     topic_title: str = "",
 ) -> RemotionProps:
-    """Populate Zack D 3D Cinema x American Markup Cards props, rig routing, environments, and shot beats."""
+    """Populate Zack D 3D Cinema x Markup Cards props with topic-coherent pools and synthesized prop data."""
+    effective_title = topic_title or str(getattr(blueprint, "title", ""))
     sub_niche = str(getattr(blueprint, "sub_niche", "consumer_economics"))
+    is_evergreen = (topic_slug or "").strip().lower() in _ZACKD_EVERGREEN_SPECS
     resolved = resolve_zackd_visual_spec(
-        title=topic_title or str(getattr(blueprint, "title", "")),
+        title=effective_title,
         slug=topic_slug,
         sub_niche=sub_niche,
         hook_style=str(getattr(blueprint, "hook_style", "hidden_mechanism")),
     )
+    raw_pool = list(resolve_topic_rig_pool(title=effective_title, slug=topic_slug, sub_niche=sub_niche))
     raw_mode = str(getattr(blueprint, "visual_mode", "") or "").strip().lower()
     raw_rig = str(getattr(blueprint, "visual_rig", "") or "").strip().lower()
     raw_env = str(getattr(blueprint, "environment_id", "") or "").strip().lower()
     raw_cutaway = str(getattr(blueprint, "cutaway_style", "") or "").strip().lower()
+    raw_mood = str(getattr(blueprint, "lighting_mood", "") or "").strip().lower()
+    raw_outfit = str(getattr(blueprint, "character_outfit_hex", "") or "").strip()
 
     primary_mode: VisualMode = (
         raw_mode if raw_mode in _ZACKD_VALID_MODES else resolved["visual_mode"]  # type: ignore[assignment]
     )
-    primary_rig: VisualRigId = (
-        raw_rig if raw_rig in _ZACKD_VALID_RIGS else resolved["visual_rig"]  # type: ignore[assignment]
-    )
-    if raw_env in _ZACKD_VALID_ENVIRONMENTS:
+    if raw_rig in _ZACKD_ALL_RIGS and (raw_rig in raw_pool or is_evergreen or not (effective_title or topic_slug)):
+        primary_rig: VisualRigId = raw_rig  # type: ignore[assignment]
+    elif resolved["visual_rig"] in raw_pool or is_evergreen:
+        primary_rig = resolved["visual_rig"]  # type: ignore[assignment]
+    else:
+        primary_rig = raw_pool[0] if raw_pool else resolved["visual_rig"]  # type: ignore[assignment]
+
+    topic_pool: list[VisualRigId] = [primary_rig]
+    for cand in raw_pool:
+        if cand not in topic_pool:
+            topic_pool.append(cand)
+
+    if raw_env in _ZACKD_ALL_ENVIRONMENTS:
         primary_env: EnvironmentId = raw_env  # type: ignore[assignment]
-    elif primary_rig == resolved["visual_rig"] and resolved.get("environment_id") in _ZACKD_VALID_ENVIRONMENTS:
+    elif primary_rig == resolved["visual_rig"] and resolved.get("environment_id") in _ZACKD_ALL_ENVIRONMENTS:
         primary_env = resolved["environment_id"]  # type: ignore[assignment]
     else:
         primary_env = resolve_default_environment(primary_rig)
@@ -328,65 +350,110 @@ def _apply_zackd_props(
     else:
         primary_cutaway = "cross_section"
 
-    raw_focus = str(getattr(blueprint, "xray_focus", "") or "").replace("\u2014", " ").replace("\u2013", " to ").strip()
-    xray_focus = raw_focus[:64] if raw_focus else resolved["xray_focus"]
+    primary_mood: LightingMood = (
+        raw_mood
+        if raw_mood in _ZACKD_VALID_LIGHTING_MOODS
+        else _ZACKD_DEFAULT_MOOD_BY_ENV.get(primary_env, "warm_retail")  # type: ignore[assignment]
+    )
+    outfit_hex: str = (
+        raw_outfit if _HEX_COLOR_RE.match(raw_outfit) else pick_topic_outfit_hex(topic_slug or effective_title or props.runId)
+    )
+    xray_focus = _strip_dashes(str(getattr(blueprint, "xray_focus", "") or ""))[:64] or resolved["xray_focus"]
 
     total = len(props.scenes)
     updated_scenes = []
     prev_rig: VisualRigId | None = None
+    prev_framing: CameraFraming | None = None
+    prev_mood: LightingMood | None = None
+    used_counts: dict[VisualRigId, int] = {}
     used_rigs: list[VisualRigId] = []
     base_cutaway_idx = (
         _ALL_CUTAWAY_STYLES.index(primary_cutaway)
         if primary_cutaway in _ALL_CUTAWAY_STYLES
         else 0
     )
-    for idx, sc in enumerate(props.scenes):
-        data_mode = str(sc.data.get("visual_mode") or "").strip().lower()
-        data_rig = str(sc.data.get("visual_rig") or "").strip().lower()
-        data_env = str(sc.data.get("environment_id") or "").strip().lower()
-        data_cutaway = str(sc.data.get("cutaway_style") or "").strip().lower()
 
-        sc_cutaway: CutawayStyle
-        if sc.cutawayStyle is not None:
-            sc_cutaway = sc.cutawayStyle
-        elif data_cutaway in _ZACKD_VALID_CUTAWAYS:
-            sc_cutaway = data_cutaway  # type: ignore[assignment]
-        elif idx >= 6:
-            sc_cutaway = _ALL_CUTAWAY_STYLES[(base_cutaway_idx + (idx - 5)) % len(_ALL_CUTAWAY_STYLES)]
-        else:
-            sc_cutaway = primary_cutaway
+    for idx, sc in enumerate(props.scenes):
+        d = sc.data or {}
+        data_mode = str(d.get("visual_mode") or "").strip().lower()
+        data_rig = str(d.get("visual_rig") or "").strip().lower()
+        data_env = str(d.get("environment_id") or "").strip().lower()
+        data_cutaway = str(d.get("cutaway_style") or "").strip().lower()
+        data_mood = str(d.get("lighting_mood") or "").strip().lower()
+        data_framing = str(d.get("camera_framing") or "").strip().lower()
+        data_trans = str(d.get("transition_in") or "").strip().lower()
+        data_char_mood = str(d.get("character_mood") or "").strip().lower()
+        data_char_prop = str(d.get("character_prop") or "").strip().lower()
+        data_outfit = str(d.get("character_outfit_hex") or "").strip()
 
         explicit_rig: VisualRigId | None = (
             sc.visualRig
-            if sc.visualRig is not None
-            else (data_rig if data_rig in _ZACKD_VALID_RIGS else None)  # type: ignore[assignment]
+            if sc.visualRig in _ZACKD_ALL_RIGS
+            else (data_rig if data_rig in _ZACKD_ALL_RIGS else None)  # type: ignore[assignment]
+        )
+        relevant_rig: VisualRigId | None = (
+            explicit_rig
+            if (explicit_rig is not None and (explicit_rig in topic_pool or not (effective_title or topic_slug)))
+            else None
         )
         explicit_mode: VisualMode | None = (
             sc.visualMode
-            if sc.visualMode is not None
+            if sc.visualMode in _ZACKD_VALID_MODES
             else (data_mode if data_mode in _ZACKD_VALID_MODES else None)  # type: ignore[assignment]
         )
         explicit_env: EnvironmentId | None = (
             sc.environmentId
-            if sc.environmentId is not None
-            else (data_env if data_env in _ZACKD_VALID_ENVIRONMENTS else None)  # type: ignore[assignment]
+            if sc.environmentId in _ZACKD_ALL_ENVIRONMENTS
+            else (data_env if data_env in _ZACKD_ALL_ENVIRONMENTS else None)  # type: ignore[assignment]
+        )
+        explicit_cutaway: CutawayStyle | None = (
+            sc.cutawayStyle
+            if sc.cutawayStyle in _ZACKD_VALID_CUTAWAYS
+            else (data_cutaway if data_cutaway in _ZACKD_VALID_CUTAWAYS else None)  # type: ignore[assignment]
+        )
+        explicit_mood: LightingMood | None = (
+            sc.lightingMood
+            if sc.lightingMood in _ZACKD_VALID_LIGHTING_MOODS
+            else (data_mood if data_mood in _ZACKD_VALID_LIGHTING_MOODS else None)  # type: ignore[assignment]
+        )
+        explicit_framing: CameraFraming | None = (
+            sc.cameraFraming
+            if sc.cameraFraming in _ZACKD_VALID_CAMERA_FRAMINGS
+            else (data_framing if data_framing in _ZACKD_VALID_CAMERA_FRAMINGS else None)  # type: ignore[assignment]
+        )
+        explicit_trans: TransitionKind | None = (
+            sc.transitionIn
+            if sc.transitionIn in _ZACKD_VALID_TRANSITION_KINDS
+            else (data_trans if data_trans in _ZACKD_VALID_TRANSITION_KINDS else None)  # type: ignore[assignment]
+        )
+        explicit_char_mood: CharacterMood | None = (
+            sc.characterMood
+            if sc.characterMood in _ZACKD_VALID_CHARACTER_MOODS
+            else (data_char_mood if data_char_mood in _ZACKD_VALID_CHARACTER_MOODS else None)  # type: ignore[assignment]
+        )
+        explicit_char_prop: CharacterProp | None = (
+            sc.characterProp
+            if sc.characterProp in _ZACKD_VALID_CHARACTER_PROPS
+            else (data_char_prop if data_char_prop in _ZACKD_VALID_CHARACTER_PROPS else None)  # type: ignore[assignment]
+        )
+        explicit_outfit = (
+            sc.characterOutfitHex
+            if (sc.characterOutfitHex and _HEX_COLOR_RE.match(sc.characterOutfitHex))
+            else (data_outfit if _HEX_COLOR_RE.match(data_outfit) else None)
         )
 
-        if idx == 0:
+        is_opener = idx == 0
+        is_closer = total > 2 and idx == total - 1
+        if is_opener:
             beat = "establishing"
             sc_mode: VisualMode = explicit_mode if explicit_mode is not None else primary_mode
-            sc_rig: VisualRigId = explicit_rig if explicit_rig is not None else primary_rig
-            sc_env: EnvironmentId = (
-                explicit_env
-                if explicit_env is not None
-                else _DISTINCT_ENV_BY_RIG.get(sc_rig, primary_env)
-            )
-        elif total > 2 and idx == total - 1:
+            sc_rig: VisualRigId = relevant_rig if relevant_rig is not None else primary_rig
+            sc_env: EnvironmentId = explicit_env if explicit_env is not None else primary_env
+        elif is_closer:
             beat = "aftermath"
-            sc_mode = "clay_cartoon"
-            all_used = len(set(used_rigs)) >= len(_ALL_ZACKD_RIGS)
-            if explicit_rig is not None and explicit_rig != prev_rig and (all_used or explicit_rig not in used_rigs):
-                sc_rig = explicit_rig
+            sc_mode = explicit_mode if explicit_mode is not None else "clay_cartoon"
+            if relevant_rig is not None and relevant_rig != prev_rig:
+                sc_rig = relevant_rig
             else:
                 _, sc_rig = _route_middle_scene_visual(
                     sc.scene_type,
@@ -394,19 +461,15 @@ def _apply_zackd_props(
                     primary_rig=primary_rig,
                     prev_rig=prev_rig or primary_rig,
                     sub_niche=sub_niche,
+                    topic_pool=topic_pool,
                     used_middle_rigs=used_rigs,
-                    avoid_next_rig=primary_rig,
+                    avoid_next_rig=primary_rig if len(topic_pool) > 2 else None,
                 )
-            sc_env = (
-                explicit_env
-                if explicit_env is not None
-                else _DISTINCT_ENV_BY_RIG.get(sc_rig, resolve_default_environment(sc_rig))
-            )
+            sc_env = explicit_env if explicit_env is not None else primary_env
         else:
             beat = "xray" if (idx == 1 or sc.sfx == "xray_scan") else "result"
-            all_used = len(set(used_rigs)) >= len(_ALL_ZACKD_RIGS)
-            if explicit_rig is not None and explicit_rig != prev_rig and (all_used or explicit_rig not in used_rigs):
-                sc_rig = explicit_rig
+            if relevant_rig is not None and relevant_rig != prev_rig:
+                sc_rig = relevant_rig
                 sc_mode = explicit_mode if explicit_mode is not None else _rig_default_mode(sc_rig, primary_mode)
             else:
                 sc_mode, sc_rig = _route_middle_scene_visual(
@@ -415,23 +478,118 @@ def _apply_zackd_props(
                     primary_rig=primary_rig,
                     prev_rig=prev_rig or primary_rig,
                     sub_niche=sub_niche,
+                    topic_pool=topic_pool,
                     used_middle_rigs=used_rigs,
-                    avoid_next_rig=None,
                 )
                 if explicit_mode is not None:
                     sc_mode = explicit_mode
-            sc_env = (
-                explicit_env
-                if explicit_env is not None
-                else _DISTINCT_ENV_BY_RIG.get(sc_rig, resolve_default_environment(sc_rig))
-            )
+            sc_env = explicit_env if explicit_env is not None else resolve_default_environment(sc_rig)
+
+        reused_rig = used_counts.get(sc_rig, 0) > 0
+        used_counts[sc_rig] = used_counts.get(sc_rig, 0) + 1
         used_rigs.append(sc_rig)
-        prev_rig = sc_rig
+
+        sc_framing = _select_framing(
+            scene_index=idx,
+            is_opener=is_opener,
+            is_closer=is_closer,
+            rig=sc_rig,
+            prev_rig=prev_rig,
+            prev_framing=prev_framing,
+            explicit_framing=explicit_framing,
+        )
+        if explicit_mood is not None:
+            sc_mood: LightingMood = explicit_mood
+        elif is_opener or is_closer:
+            sc_mood = primary_mood
+        else:
+            base_mood = _ZACKD_DEFAULT_MOOD_BY_ENV.get(sc_env, primary_mood)
+            if reused_rig or base_mood == prev_mood:
+                mood_idx = (_ZACKD_ALT_MOOD_ROTATION.index(base_mood) + used_counts[sc_rig]) % len(_ZACKD_ALT_MOOD_ROTATION)
+                sc_mood = _ZACKD_ALT_MOOD_ROTATION[mood_idx]  # type: ignore[assignment]
+            else:
+                sc_mood = base_mood  # type: ignore[assignment]
+
+        if explicit_cutaway is not None:
+            sc_cutaway: CutawayStyle = explicit_cutaway
+        elif reused_rig or idx >= 5:
+            sc_cutaway = _ALL_CUTAWAY_STYLES[
+                (base_cutaway_idx + used_counts[sc_rig] + (1 if idx >= 5 else 0)) % len(_ALL_CUTAWAY_STYLES)
+            ]
+        else:
+            sc_cutaway = primary_cutaway
+
+        raw_variant = _clip_ui_text(_strip_dashes(sc.propVariant or d.get("prop_variant") or ""), 24).lower()
+        if raw_variant:
+            sc_variant = raw_variant
+        elif is_opener:
+            sc_variant = "opening_bill"
+        elif is_closer:
+            sc_variant = "loop_aftermath"
+        else:
+            base_var = _ZACKD_BEAT_PROP_VARIANTS[idx % len(_ZACKD_BEAT_PROP_VARIANTS)]
+            sc_variant = f"{base_var}_{used_counts[sc_rig]}" if reused_rig else base_var
+
+        derived = synthesize_scene_prop_fields(sc.scene_type, d)
+        sc_prop_title = (
+            _clip_ui_text(_strip_dashes(sc.propTitle or d.get("prop_title") or ""), 24)
+            or derived.get("prop_title")
+            or None
+        )
+        sc_prop_metric = (
+            _clip_ui_text(_strip_dashes(sc.propMetric or d.get("prop_metric") or ""), 16)
+            or derived.get("prop_metric")
+            or None
+        )
+        sc_prop_sublabel = (
+            _clip_ui_text(_strip_dashes(sc.propSublabel or d.get("prop_sublabel") or ""), 28)
+            or derived.get("prop_sublabel")
+            or None
+        )
+
+        sc_prop_items: list[PropItemProps] | None = None
+        if sc.propItems:
+            sc_prop_items = [
+                PropItemProps(label=it.label, value=it.value, highlight=it.highlight)
+                for it in sc.propItems[:4]
+                if it.label.strip() and it.value.strip()
+            ]
+        elif isinstance(d.get("prop_items"), list):
+            validated: list[PropItemProps] = []
+            for raw_it in d["prop_items"][:4]:
+                if isinstance(raw_it, dict) and raw_it.get("label") and raw_it.get("value"):
+                    validated.append(
+                        PropItemProps(
+                            label=str(raw_it["label"]),
+                            value=str(raw_it["value"]),
+                            highlight=bool(raw_it.get("highlight")),
+                        )
+                    )
+            if validated:
+                sc_prop_items = validated
+        if not sc_prop_items and derived.get("prop_items"):
+            sc_prop_items = [
+                PropItemProps(label=it["label"], value=it["value"], highlight=bool(it.get("highlight")))
+                for it in derived["prop_items"][:4]
+            ]
+
+        if isinstance(sc.showCharacter, bool):
+            sc_show_char = sc.showCharacter
+        elif isinstance(d.get("show_character"), bool):
+            sc_show_char = d["show_character"]
+        else:
+            sc_show_char = is_closer or (is_opener and sc_mode == "clay_cartoon")
+        sc_char_mood: CharacterMood = explicit_char_mood or (
+            "shock" if is_closer else ("worried" if beat == "xray" else "neutral")
+        )
+        sc_char_prop: CharacterProp = explicit_char_prop or _ZACKD_RIG_CHAR_PROPS.get(sc_rig, "receipt")  # type: ignore[assignment]
+        sc_char_outfit = explicit_outfit or outfit_hex
+        sc_transition: TransitionKind = explicit_trans or _ZACKD_TRANSITION_CYCLE[max(0, idx - 1) % len(_ZACKD_TRANSITION_CYCLE)]  # type: ignore[assignment]
 
         resolved_beat = sc.cameraBeat or beat
         sc_shot_beats = sc.shotBeats if sc.shotBeats else _build_default_shot_beats(resolved_beat, sc_rig, sc_cutaway)
 
-        raw_metric = str(sc.data.get("callout_metric") or "").replace("\u2014", " ").replace("\u2013", " to ").strip()
+        raw_metric = _strip_dashes(str(d.get("callout_metric") or ""))
         updated_scenes.append(
             sc.model_copy(
                 update={
@@ -439,12 +597,27 @@ def _apply_zackd_props(
                     "visualRig": sc_rig,
                     "environmentId": sc_env,
                     "cutawayStyle": sc_cutaway,
+                    "propTitle": sc_prop_title,
+                    "propMetric": sc_prop_metric,
+                    "propSublabel": sc_prop_sublabel,
+                    "propVariant": sc_variant,
+                    "propItems": sc_prop_items or None,
+                    "lightingMood": sc_mood,
+                    "cameraFraming": sc_framing,
+                    "showCharacter": sc_show_char,
+                    "characterMood": sc_char_mood,
+                    "characterProp": sc_char_prop,
+                    "characterOutfitHex": sc_char_outfit,
+                    "transitionIn": sc_transition,
                     "cameraBeat": resolved_beat,
                     "shotBeats": sc_shot_beats,
-                    "calloutMetric": sc.calloutMetric or raw_metric[:28],
+                    "calloutMetric": sc.calloutMetric or (raw_metric[:28] if raw_metric else (sc_prop_metric or "")),
                 }
             )
         )
+        prev_rig = sc_rig
+        prev_framing = sc_framing
+        prev_mood = sc_mood
 
     return props.model_copy(
         update={
@@ -453,14 +626,32 @@ def _apply_zackd_props(
             "visualRig": primary_rig,
             "environmentId": primary_env,
             "cutawayStyle": primary_cutaway,
+            "lightingMood": primary_mood,
+            "characterOutfitHex": outfit_hex,
             "xrayFocus": xray_focus,
             "scenes": updated_scenes,
         }
     )
 
 
+def _log_scene_choreography(props: RemotionProps) -> None:
+    """Emit concise per-scene telemetry proving every scene's rig, mood, framing, and real prop text."""
+    print(
+        f"[main] Stage plan: rig={props.visualRig}, env={props.environmentId}, "
+        f"mood={props.lightingMood}, cutaway={props.cutawayStyle}, "
+        f"outfit={props.characterOutfitHex}, scenes={len(props.scenes)}"
+    )
+    for idx, sc in enumerate(props.scenes):
+        print(
+            f"[main] Scene {idx}: rig={sc.visualRig}, env={sc.environmentId}, "
+            f"mood={sc.lightingMood}, framing={sc.cameraFraming}, "
+            f"cutaway={sc.cutawayStyle}, variant={sc.propVariant or 'default'}, "
+            f"title={sc.propTitle or ''!r}"
+        )
+
+
 def _demo_blueprint() -> ShortBlueprint:
-    """Deterministic offline blueprint for --demo-render showcasing Zack D 3D Cinema x Markup Cards."""
+    """Deterministic offline blueprint for --demo-render using coherent fintech/card rigs and real props."""
     return ShortBlueprint(
         hook_style="costly_mistake",
         sub_niche="fintech_and_cards",
@@ -476,6 +667,8 @@ def _demo_blueprint() -> ShortBlueprint:
         visual_rig="card_terminal",
         environment_id="retail_checkout",
         cutaway_style="cross_section",
+        lighting_mood="warm_retail",
+        character_outfit_hex="#2B6CB0",
         xray_focus="3% hidden swipe toll",
         synthetic_media_disclosure=False,
         scenes=[
@@ -492,13 +685,27 @@ def _demo_blueprint() -> ShortBlueprint:
                 "visual_rig": "card_terminal",
                 "environment_id": "retail_checkout",
                 "cutaway_style": "cross_section",
+                "lighting_mood": "warm_retail",
+                "camera_framing": "establishing_wide",
+                "show_character": True,
+                "character_mood": "neutral",
+                "character_prop": "card",
+                "transition_in": "dolly_through",
+                "prop_title": "CASH VS CARD",
+                "prop_metric": "+3% TOLL",
+                "prop_sublabel": "CHECKOUT MARKUP",
+                "prop_variant": "opening_bill",
+                "prop_items": [
+                    {"label": "Cash Buyer", "value": "$0 Fee", "highlight": False},
+                    {"label": "Card Markup", "value": "+3%", "highlight": True},
+                ],
                 "broll_query": "hand paying dollar cash",
                 "narration": "What happens when you pay cash at checkout?",
                 "sfx": "hook_hit",
             },
             {
                 "scene_type": "receipt_breakdown",
-                "receipt_title": "YOUR $100 GROCERY BILL",
+                "receipt_title": "YOUR $100 CHECKOUT BILL",
                 "items": [
                     {"label": "Goods & Store Margin", "amount": "$97.00", "highlight": False, "tag": ""},
                     {"label": "Baked-In Swipe Fee", "amount": "$3.00", "highlight": True, "tag": "HIDDEN MARKUP"},
@@ -510,6 +717,14 @@ def _demo_blueprint() -> ShortBlueprint:
                 "visual_rig": "receipt_printer",
                 "environment_id": "subscription_office",
                 "cutaway_style": "cross_section",
+                "lighting_mood": "warm_retail",
+                "camera_framing": "macro_tight",
+                "show_character": False,
+                "transition_in": "whip_left",
+                "prop_title": "YOUR $100 BILL",
+                "prop_metric": "$3.00 FEE",
+                "prop_sublabel": "3% BUILT IN",
+                "prop_variant": "xray_cutaway",
                 "broll_query": "paper receipt close up",
                 "narration": "Inside the terminal, every swipe pulls three dollars from a hundred dollar sale,",
                 "sfx": "xray_scan",
@@ -527,6 +742,14 @@ def _demo_blueprint() -> ShortBlueprint:
                 "visual_rig": "money_flow_scale",
                 "environment_id": "warehouse_scale_bay",
                 "cutaway_style": "cross_section",
+                "lighting_mood": "amber_industrial",
+                "camera_framing": "side_profile",
+                "show_character": False,
+                "transition_in": "hard_match",
+                "prop_title": "WHO KEEPS $3",
+                "prop_metric": "$3.00 FEE",
+                "prop_sublabel": "BANK VS NETWORK",
+                "prop_variant": "fee_split",
                 "broll_query": "hand tapping credit card",
                 "narration": "sending two dollars ten to the bank and ninety cents to networks.",
                 "sfx": "coin_clink",
@@ -543,6 +766,14 @@ def _demo_blueprint() -> ShortBlueprint:
                 "visual_rig": "subscription_vault",
                 "environment_id": "bank_vault_desk",
                 "cutaway_style": "cross_section",
+                "lighting_mood": "noir_vault",
+                "camera_framing": "low_hero",
+                "show_character": False,
+                "transition_in": "crane_tilt",
+                "prop_title": "REWARDS POOL",
+                "prop_metric": "70% SHARE",
+                "prop_sublabel": "FUNDS 2% BACK",
+                "prop_variant": "proof_ledger",
                 "broll_query": "credit card chip close up",
                 "narration": "That seventy percent slice pays for two percent cash back perks.",
                 "sfx": "vault_latch",
@@ -556,9 +787,17 @@ def _demo_blueprint() -> ShortBlueprint:
                 "stat_label": "Buyers face higher sticker prices",
                 "subtext": "Stores rarely discount cash, so cash buyers subsidize rewards.",
                 "callout_metric": "100% PAY",
-                "visual_rig": "shrink_package",
-                "environment_id": "grocery_aisle",
-                "cutaway_style": "cross_section",
+                "visual_rig": "receipt_printer",
+                "environment_id": "retail_checkout",
+                "cutaway_style": "exploded",
+                "lighting_mood": "clinical_white",
+                "camera_framing": "top_cutaway",
+                "show_character": False,
+                "transition_in": "whip_right",
+                "prop_title": "EVERY SHOPPER",
+                "prop_metric": "100% PAY",
+                "prop_sublabel": "NO CASH DISCOUNT",
+                "prop_variant": "audit_detail_2",
                 "broll_query": "us dollar bills table",
                 "narration": "So stores raise shelf tags for one hundred percent of shoppers.",
                 "sfx": "stamp",
@@ -567,16 +806,24 @@ def _demo_blueprint() -> ShortBlueprint:
                 "scene_type": "flow_diagram",
                 "diagram_title": "THE SWIPE ROUTING LOOP",
                 "steps": [
-                    {"title": "1. Card Tap", "detail": "Cloud servers route every swipe"},
+                    {"title": "1. Card Tap", "detail": "Networks route every swipe"},
                     {"title": "2. Higher Shelf Tag", "detail": "Retailers bake fees into prices"},
                     {"title": "3. Cash Subsidy", "detail": "Non-card buyers get zero rebate"},
                 ],
                 "callout_metric": "NO REBATE",
-                "visual_rig": "ai_chip_server",
-                "environment_id": "datacenter_aisle",
-                "cutaway_style": "cross_section",
+                "visual_rig": "card_terminal",
+                "environment_id": "bank_vault_desk",
+                "cutaway_style": "xray_shell",
+                "lighting_mood": "cold_tech",
+                "camera_framing": "over_shoulder",
+                "show_character": False,
+                "transition_in": "iris_reveal",
+                "prop_title": "SWIPE ROUTING",
+                "prop_metric": "ZERO REBATE",
+                "prop_sublabel": "CASH FUNDS POINTS",
+                "prop_variant": "routing_cutaway_2",
                 "broll_query": "wallet counting cash",
-                "narration": "Routing servers clear every tap fast while cash pays the markup with zero points back.",
+                "narration": "Networks clear every tap fast while cash pays the markup with zero points back.",
                 "sfx": "card_tap",
             },
             {
@@ -586,8 +833,19 @@ def _demo_blueprint() -> ShortBlueprint:
                 "loop_prompt": "FOLLOW THE DOLLAR ->",
                 "callout_metric": "CHECK TAG",
                 "visual_mode": "clay_cartoon",
+                "visual_rig": "money_flow_scale",
                 "environment_id": "retail_checkout",
                 "cutaway_style": "cross_section",
+                "lighting_mood": "warm_retail",
+                "camera_framing": "aftermath_pullback",
+                "show_character": True,
+                "character_mood": "shock",
+                "character_prop": "receipt",
+                "transition_in": "light_leak_warm",
+                "prop_title": "CHECK RECEIPT",
+                "prop_metric": "2% BACK",
+                "prop_sublabel": "CASH COVERS POINTS",
+                "prop_variant": "loop_aftermath",
                 "broll_query": "credit card payment terminal dark",
                 "narration": "Your paper dollars quietly fund someone else's rewards, which explains",
                 "sfx": "whoosh",
@@ -634,6 +892,7 @@ def run_daily(args: argparse.Namespace) -> int:
             topic_slug="evergreen-credit-card-interchange-fees",
             topic_title=blueprint.title,
         )
+        _log_scene_choreography(props)
         if props.visualStyle != "zackd_editorial":
             vision_selector = build_broll_vision_selector(
                 api_key=settings.gemini_api_key,
@@ -779,6 +1038,7 @@ def run_daily(args: argparse.Namespace) -> int:
         topic_slug=topic.slug,
         topic_title=topic.title,
     )
+    _log_scene_choreography(props)
     if is_longform:
         chapters_block = build_youtube_chapters_block(props.scenes, props.fps)
         if chapters_block and chapters_block not in blueprint.description:
@@ -865,7 +1125,7 @@ def run_daily(args: argparse.Namespace) -> int:
     publish_at: str | None = None
     publish_status = "rendered"
     comment_posted = False
-    if not (args.dry_run or settings.dry_run):
+    if not (args.dry_run or settings.dry_run) and bool(getattr(settings, "youtube_upload_enabled", False)):
         today_utc = datetime.now(timezone.utc).date()
         quota = db.get_daily_quota_usage(today_utc)
         if quota["units_used"] + 1600 > settings.youtube_daily_quota_limit:
@@ -914,6 +1174,12 @@ def run_daily(args: argparse.Namespace) -> int:
             publish_status = "published"
         else:
             publish_status = "uploaded_private"
+    else:
+        print(
+            f"[main] Skipping YouTube upload (dry_run={bool(args.dry_run or settings.dry_run)}, "
+            f"youtube_upload_enabled={bool(getattr(settings, 'youtube_upload_enabled', False))}); "
+            "Telegram delivery still active."
+        )
 
     db.upsert_video_run(
         run_id=run_id,

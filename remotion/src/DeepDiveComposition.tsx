@@ -183,6 +183,18 @@ export const DeepDiveComposition: React.FC<ShortProps> = (props) => {
         visualRig: s.visualRig ?? undefined,
         environmentId: s.environmentId ?? undefined,
         cutawayStyle: s.cutawayStyle ?? undefined,
+        propTitle: s.propTitle ?? undefined,
+        propMetric: s.propMetric ?? undefined,
+        propSublabel: s.propSublabel ?? undefined,
+        propVariant: s.propVariant ?? undefined,
+        propItems: s.propItems ?? undefined,
+        lightingMood: s.lightingMood ?? undefined,
+        cameraFraming: s.cameraFraming ?? undefined,
+        showCharacter: s.showCharacter ?? undefined,
+        characterMood: s.characterMood ?? undefined,
+        characterProp: s.characterProp ?? undefined,
+        characterOutfitHex: s.characterOutfitHex ?? undefined,
+        transitionIn: s.transitionIn ?? undefined,
         shotBeats: s.shotBeats,
         captions: s.captions,
         data: s.data,
@@ -236,6 +248,8 @@ export const DeepDiveComposition: React.FC<ShortProps> = (props) => {
             visualRig={props.visualRig ?? undefined}
             environmentId={props.environmentId ?? undefined}
             cutawayStyle={props.cutawayStyle ?? undefined}
+            lightingMood={props.lightingMood ?? undefined}
+            characterOutfitHex={props.characterOutfitHex ?? undefined}
             xrayFocus={props.xrayFocus}
             scenes={stageScenes}
             showVignette={false}
@@ -326,6 +340,10 @@ export const DeepDiveComposition: React.FC<ShortProps> = (props) => {
                       accentColor={theme.accentPrimary}
                       visualMode={props.visualMode ?? undefined}
                       visualRig={props.visualRig ?? undefined}
+                      environmentId={props.environmentId ?? undefined}
+                      cutawayStyle={props.cutawayStyle ?? undefined}
+                      lightingMood={props.lightingMood ?? undefined}
+                      characterOutfitHex={props.characterOutfitHex ?? undefined}
                       xrayFocus={props.xrayFocus}
                       scenes={stageScenes}
                       showVignette={false}

@@ -8,9 +8,15 @@ export const VisualRigSchema = z.enum([
   "card_terminal",
   "receipt_printer",
   "shrink_package",
-  "ai_chip_server",
   "subscription_vault",
   "money_flow_scale",
+  "ai_chip_server",
+  "stock_ticker_tower",
+  "airline_cabin_seat",
+  "medical_billing_desk",
+  "drive_thru_kiosk",
+  "shipping_container",
+  "filing_ledger_press",
 ]);
 
 export type VisualRig = z.infer<typeof VisualRigSchema>;
@@ -22,9 +28,86 @@ export const EnvironmentIdSchema = z.enum([
   "datacenter_aisle",
   "subscription_office",
   "warehouse_scale_bay",
+  "trading_floor_wall",
+  "airport_gate_desk",
+  "clinic_pharmacy_counter",
+  "port_customs_dock",
 ]);
 
 export type EnvironmentId = z.infer<typeof EnvironmentIdSchema>;
+
+export const LightingMoodSchema = z.enum([
+  "warm_retail",
+  "cold_tech",
+  "noir_vault",
+  "clinical_white",
+  "market_neon",
+  "daylight_terminal",
+  "amber_industrial",
+]);
+
+export type LightingMood = z.infer<typeof LightingMoodSchema>;
+
+export const CameraFramingSchema = z.enum([
+  "establishing_wide",
+  "macro_tight",
+  "low_hero",
+  "top_cutaway",
+  "over_shoulder",
+  "side_profile",
+  "aftermath_pullback",
+]);
+
+export type CameraFraming = z.infer<typeof CameraFramingSchema>;
+
+export const TransitionKindSchema = z.enum([
+  "hard_match",
+  "whip_left",
+  "whip_right",
+  "dolly_through",
+  "crane_tilt",
+  "iris_reveal",
+  "light_leak_warm",
+]);
+
+export type TransitionKind = z.infer<typeof TransitionKindSchema>;
+
+export const CharacterMoodSchema = z.enum([
+  "neutral",
+  "worried",
+  "shock",
+  "smug",
+  "skeptical",
+]);
+
+export type CharacterMood = z.infer<typeof CharacterMoodSchema>;
+
+export const CharacterPropSchema = z.enum([
+  "none",
+  "wallet",
+  "receipt",
+  "card",
+  "phone_bill",
+  "boarding_pass",
+  "bag",
+  "dossier",
+]);
+
+export type CharacterProp = z.infer<typeof CharacterPropSchema>;
+
+export const PropItemSchema = z.object({
+  label: z
+    .string()
+    .max(24)
+    .refine((s) => !/[\u2013\u2014]/.test(s), "No em/en-dashes in prop labels"),
+  value: z
+    .string()
+    .max(16)
+    .refine((s) => !/[\u2013\u2014]/.test(s), "No em/en-dashes in prop values"),
+  highlight: z.boolean().optional(),
+});
+
+export type PropItem = z.infer<typeof PropItemSchema>;
 
 export const CutawayStyleSchema = z.enum([
   "cross_section",
@@ -110,6 +193,22 @@ export const RenderedSceneSchema = z.object({
   visualRig: VisualRigSchema.nullable().optional(),
   environmentId: EnvironmentIdSchema.nullable().optional(),
   cutawayStyle: CutawayStyleSchema.nullable().optional(),
+  propTitle: z.string().max(24).nullable().optional(),
+  propMetric: z.string().max(16).nullable().optional(),
+  propSublabel: z.string().max(28).nullable().optional(),
+  propVariant: z.string().max(24).nullable().optional(),
+  propItems: z.array(PropItemSchema).max(4).nullable().optional(),
+  lightingMood: LightingMoodSchema.nullable().optional(),
+  cameraFraming: CameraFramingSchema.nullable().optional(),
+  showCharacter: z.boolean().nullable().optional(),
+  characterMood: CharacterMoodSchema.nullable().optional(),
+  characterProp: CharacterPropSchema.nullable().optional(),
+  characterOutfitHex: z
+    .string()
+    .regex(/^#[0-9A-Fa-f]{6}$/)
+    .nullable()
+    .optional(),
+  transitionIn: TransitionKindSchema.nullable().optional(),
   shotBeats: z.array(ShotBeatSchema).optional(),
   captions: z.array(CaptionWordSchema),
   data: z.record(z.string(), z.unknown()),
@@ -131,6 +230,12 @@ export const ShortPropsSchema = z.object({
   visualRig: VisualRigSchema.nullable().optional(),
   environmentId: EnvironmentIdSchema.nullable().optional(),
   cutawayStyle: CutawayStyleSchema.nullable().optional(),
+  lightingMood: LightingMoodSchema.nullable().optional(),
+  characterOutfitHex: z
+    .string()
+    .regex(/^#[0-9A-Fa-f]{6}$/)
+    .nullable()
+    .optional(),
   xrayFocus: z.string().optional(),
   seriesBadge: z.string(),
   musicFile: z.string(),

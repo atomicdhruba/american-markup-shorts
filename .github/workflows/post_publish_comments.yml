@@ -12,6 +12,7 @@ concurrency:
 
 jobs:
   post-comments:
+    if: ${{ vars.YOUTUBE_UPLOAD_ENABLED == 'true' || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
 

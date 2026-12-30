@@ -1,4 +1,12 @@
 import * as THREE from "three";
+import type { MacroRigHandle, MacroRigUpdateState } from "../macroRigs";
+import {
+  buildPropCacheKey,
+  cleanPropText,
+  drawDynamicNameplateCanvas,
+  getCachedPropTexture,
+  type DynamicPropSpec,
+} from "../propCanvas";
 import {
   clamp,
   createCanvasTex,
@@ -7,27 +15,21 @@ import {
   lerp,
   mulberry32,
 } from "../studioCore";
-import type { CameraBeat, CutawayStyle, ShotType, VisualRigId } from "../types";
 
-export interface MacroRigUpdateState {
-  readonly time: number;
-  readonly localProgress: number;
-  readonly beat: CameraBeat;
-  readonly xray: number;
-  readonly payoff: number;
-  readonly accentColor: string;
-  readonly calloutMetric?: string;
-  readonly cutawayStyle?: CutawayStyle;
-  readonly shotType?: ShotType;
-  readonly cameraQuat?: THREE.Quaternion;
+function safeAccent(raw: string | undefined, fallback = "#FF5E3A"): string {
+  const s = cleanPropText(raw, 12);
+  return /^#[0-9A-Fa-f]{6}$/.test(s) ? s : fallback;
 }
 
-export interface MacroRigHandle {
-  readonly id: VisualRigId;
-  readonly root: THREE.Group;
-  readonly focusAnchor: THREE.Object3D;
-  readonly heroHeight: number;
-  readonly update: (state: MacroRigUpdateState) => void;
+function resolveCoinGlyph(spec: DynamicPropSpec): string {
+  const blob = `${spec.propMetric ?? ""} ${(spec.propItems ?? []).map((it) => it.value).join(" ")}`;
+  if (blob.includes("€")) return "€";
+  if (blob.includes("£")) return "£";
+  if (blob.includes("¥")) return "¥";
+  if (blob.includes("¢")) return "¢";
+  if (blob.includes("$")) return "$";
+  if (blob.includes("%")) return "%";
+  return "$";
 }
 
 function makeGunmetalMaps(seed: number): {
@@ -94,31 +96,15 @@ function makeDialFaceTex(): THREE.CanvasTexture {
   });
 }
 
-function makeVaultNameplateTex(): THREE.CanvasTexture {
-  return createCanvasTex(512, 160, (ctx, w, h) => {
-    const gr = ctx.createLinearGradient(0, 0, 0, h);
-    gr.addColorStop(0, "#d7a94e");
-    gr.addColorStop(0.5, "#f0cf7b");
-    gr.addColorStop(1, "#a97c2d");
-    ctx.fillStyle = gr;
-    ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = "#4b3511";
-    ctx.lineWidth = 8;
-    ctx.strokeRect(10, 10, w - 20, h - 20);
-    ctx.fillStyle = "#1b1409";
-    ctx.font = "800 54px 'Space Grotesk', system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("AUTO-RENEW", w / 2, h / 2 + 2);
-  });
+function getCachedNameplateTex(spec: DynamicPropSpec): THREE.CanvasTexture {
+  const key = buildPropCacheKey("vault_plate", spec);
+  return getCachedPropTexture(key, 512, 160, (ctx, w, h) =>
+    drawDynamicNameplateCanvas(ctx, w, h, spec)
+  );
 }
 
-function makeCoinMaps(): {
-  faceMap: THREE.CanvasTexture;
-  faceBump: THREE.CanvasTexture;
-  edgeBump: THREE.CanvasTexture;
-} {
-  const faceMap = createCanvasTex(256, 256, (ctx, w, h) => {
+function getCachedCoinFaceMap(glyph: string): THREE.CanvasTexture {
+  return getCachedPropTexture(`vault_coin_face|${glyph}`, 256, 256, (ctx, w, h) => {
     const cx = w / 2;
     const cy = h / 2;
     const gr = ctx.createRadialGradient(cx * 0.85, cy * 0.78, 12, cx, cy, 128);
@@ -138,12 +124,16 @@ function makeCoinMaps(): {
     ctx.arc(cx, cy, 94, 0, Math.PI * 2);
     ctx.stroke();
     ctx.fillStyle = "#4a3008";
-    ctx.font = "800 132px 'Anton', 'Space Grotesk', system-ui, sans-serif";
+    ctx.font = `800 ${glyph.length > 1 ? 86 : 132}px 'Anton', 'Space Grotesk', system-ui, sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText("$", cx, cy + 8);
+    ctx.fillText(glyph, cx, cy + 8);
   });
-  const faceBump = createCanvasTex(
+}
+
+function getCachedCoinFaceBump(glyph: string): THREE.CanvasTexture {
+  return getCachedPropTexture(
+    `vault_coin_bump|${glyph}`,
     256,
     256,
     (ctx, w, h) => {
@@ -157,14 +147,17 @@ function makeCoinMaps(): {
       ctx.arc(cx, cy, 108, 0, Math.PI * 2);
       ctx.stroke();
       ctx.fillStyle = "#f2f2f2";
-      ctx.font = "800 132px 'Anton', 'Space Grotesk', system-ui, sans-serif";
+      ctx.font = `800 ${glyph.length > 1 ? 86 : 132}px 'Anton', 'Space Grotesk', system-ui, sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText("$", cx, cy + 8);
+      ctx.fillText(glyph, cx, cy + 8);
     },
-    false
+    { srgb: false }
   );
-  const edgeBump = createCanvasTex(
+}
+
+function makeCoinEdgeBump(): THREE.CanvasTexture {
+  return createCanvasTex(
     256,
     64,
     (ctx, w, h) => {
@@ -177,7 +170,6 @@ function makeCoinMaps(): {
     },
     false
   );
-  return { faceMap, faceBump, edgeBump };
 }
 
 function createRatchetWheelGeometry(
@@ -243,8 +235,28 @@ export function buildSubscriptionVaultRig(seed = 101): MacroRigHandle {
 
   const gunmetal = makeGunmetalMaps(seed + 40);
   const dialTex = makeDialFaceTex();
-  const plateTex = makeVaultNameplateTex();
-  const coinMaps = makeCoinMaps();
+  const defaultSpec: DynamicPropSpec = {
+    propTitle: "LOCKED TERMS",
+    propSublabel: undefined,
+    propMetric: "$",
+    accentColor: "#FF5E3A",
+    seed,
+  };
+  let currentSlotKey = "";
+  const plateTex = getCachedNameplateTex(defaultSpec);
+  const coinEdgeBump = makeCoinEdgeBump();
+  const initGlyph = resolveCoinGlyph(defaultSpec);
+  const coinFaceTex = getCachedCoinFaceMap(initGlyph);
+  const coinFaceBumpTex = getCachedCoinFaceBump(initGlyph);
+  const brassBaseColor = new THREE.Color(0xd9a646);
+  const accentTmpColor = new THREE.Color(0xff5e3a);
+
+  let lastPropTitle: string | undefined;
+  let lastPropMetric: string | undefined;
+  let lastCalloutMetric: string | undefined;
+  let lastPropSublabel: string | undefined;
+  let lastAccentColor: string | undefined;
+  let lastPropItems: MacroRigUpdateState["propItems"];
 
   // Local clipping plane cuts open the RIGHT armor sidewall toward the +X 3/4 camera
   const localClipPlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0.56);
@@ -295,15 +307,15 @@ export function buildSubscriptionVaultRig(seed = 101): MacroRigHandle {
   });
 
   const coinFaceMat = new THREE.MeshStandardMaterial({
-    map: coinMaps.faceMap,
-    bumpMap: coinMaps.faceBump,
+    map: coinFaceTex,
+    bumpMap: coinFaceBumpTex,
     bumpScale: 0.012,
     metalness: 0.92,
     roughness: 0.24,
   });
   const coinEdgeMat = new THREE.MeshStandardMaterial({
     color: 0xd69f38,
-    bumpMap: coinMaps.edgeBump,
+    bumpMap: coinEdgeBump,
     bumpScale: 0.014,
     metalness: 0.92,
     roughness: 0.28,
@@ -464,13 +476,14 @@ export function buildSubscriptionVaultRig(seed = 101): MacroRigHandle {
   }
 
   // Engraved brass nameplate above dial
+  const nameplateMat = new THREE.MeshStandardMaterial({
+    map: plateTex,
+    metalness: 0.78,
+    roughness: 0.28,
+  });
   const nameplate = new THREE.Mesh(
     new THREE.BoxGeometry(0.40, 0.105, 0.016),
-    new THREE.MeshStandardMaterial({
-      map: plateTex,
-      metalness: 0.78,
-      roughness: 0.28,
-    })
+    nameplateMat
   );
   nameplate.position.set(0.42, 0.23, 0.052);
   hingePivot.add(nameplate);
@@ -562,14 +575,15 @@ export function buildSubscriptionVaultRig(seed = 101): MacroRigHandle {
   tumblerBlock.position.set(0.01, 0.66, -0.082);
   internals.add(tumblerBlock);
 
+  const shearLineMat = new THREE.MeshStandardMaterial({
+    color: 0xff5e3a,
+    emissive: 0xff4520,
+    emissiveIntensity: 0.7,
+    roughness: 0.3,
+  });
   const shearLine = new THREE.Mesh(
     new THREE.BoxGeometry(0.31, 0.008, 0.076),
-    new THREE.MeshStandardMaterial({
-      color: 0xff5e3a,
-      emissive: 0xff4520,
-      emissiveIntensity: 0.7,
-      roughness: 0.3,
-    })
+    shearLineMat
   );
   shearLine.position.set(0.01, 0.61, -0.076);
   internals.add(shearLine);
@@ -592,7 +606,7 @@ export function buildSubscriptionVaultRig(seed = 101): MacroRigHandle {
     tumblerSprings.push(spring);
   }
 
-  // --- Stacked trapped `$` coins inside bottom of vault (InstancedMesh!) ---
+  // --- Stacked trapped coins inside bottom of vault (InstancedMesh!) ---
   const stackPositions: [number, number, number][] = [];
   const rng = mulberry32(seed + 77);
   // 3 tidy stacks on vault floor
@@ -659,12 +673,59 @@ export function buildSubscriptionVaultRig(seed = 101): MacroRigHandle {
   focusAnchor.position.set(0.08, 0.48, 0.04);
   root.add(focusAnchor);
 
-  const update = ({
-    time,
-    beat,
-    xray,
-    cutawayStyle = "cross_section",
-  }: MacroRigUpdateState) => {
+  const setProps = (state: MacroRigUpdateState) => {
+    lastPropTitle = state.propTitle;
+    lastPropMetric = state.propMetric;
+    lastCalloutMetric = state.calloutMetric;
+    lastPropSublabel = state.propSublabel;
+    lastAccentColor = state.accentColor;
+    lastPropItems = state.propItems;
+
+    const accent = safeAccent(state.accentColor, "#FF5E3A");
+    const nextSpec: DynamicPropSpec = {
+      propTitle: cleanPropText(state.propTitle || "LOCKED TERMS", 18),
+      propSublabel: state.propSublabel ? cleanPropText(state.propSublabel, 24) : undefined,
+      propMetric: state.propMetric ?? state.calloutMetric,
+      propItems: state.propItems,
+      accentColor: accent,
+      seed,
+    };
+    const slotKey = buildPropCacheKey("vault_slot", nextSpec);
+    if (slotKey === currentSlotKey) {
+      return;
+    }
+    currentSlotKey = slotKey;
+
+    nameplateMat.map = getCachedNameplateTex(nextSpec);
+    const glyph = resolveCoinGlyph(nextSpec);
+    coinFaceMat.map = getCachedCoinFaceMap(glyph);
+    coinFaceMat.bumpMap = getCachedCoinFaceBump(glyph);
+
+    accentTmpColor.set(accent);
+    shearLineMat.color.copy(accentTmpColor);
+    shearLineMat.emissive.copy(accentTmpColor);
+    rimTrimMat.color.copy(brassBaseColor).lerp(accentTmpColor, 0.28);
+  };
+
+  const update = (state: MacroRigUpdateState) => {
+    const {
+      time,
+      beat,
+      xray,
+      cutawayStyle = "cross_section",
+    } = state;
+
+    if (
+      state.propTitle !== lastPropTitle ||
+      state.propMetric !== lastPropMetric ||
+      state.calloutMetric !== lastCalloutMetric ||
+      state.propSublabel !== lastPropSublabel ||
+      state.accentColor !== lastAccentColor ||
+      state.propItems !== lastPropItems
+    ) {
+      setProps(state);
+    }
+
     const xk = clamp(xray);
     const openAmt = beat === "establishing" ? 0 : easeIO(clamp(xk * 1.15));
 
@@ -801,6 +862,7 @@ export function buildSubscriptionVaultRig(seed = 101): MacroRigHandle {
     root,
     focusAnchor,
     heroHeight: 0.50,
+    setProps,
     update,
   };
 }

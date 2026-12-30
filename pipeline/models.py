@@ -50,6 +50,12 @@ VisualRigId = Literal[
     "ai_chip_server",
     "subscription_vault",
     "money_flow_scale",
+    "stock_ticker_tower",
+    "airline_cabin_seat",
+    "medical_billing_desk",
+    "drive_thru_kiosk",
+    "shipping_container",
+    "filing_ledger_press",
 ]
 EnvironmentId = Literal[
     "retail_checkout",
@@ -58,6 +64,48 @@ EnvironmentId = Literal[
     "datacenter_aisle",
     "subscription_office",
     "warehouse_scale_bay",
+    "trading_floor_wall",
+    "airport_gate_desk",
+    "clinic_pharmacy_counter",
+    "port_customs_dock",
+]
+LightingMood = Literal[
+    "warm_retail",
+    "cold_tech",
+    "noir_vault",
+    "clinical_white",
+    "market_neon",
+    "daylight_terminal",
+    "amber_industrial",
+]
+CameraFraming = Literal[
+    "establishing_wide",
+    "macro_tight",
+    "low_hero",
+    "top_cutaway",
+    "over_shoulder",
+    "side_profile",
+    "aftermath_pullback",
+]
+TransitionKind = Literal[
+    "hard_match",
+    "whip_left",
+    "whip_right",
+    "dolly_through",
+    "crane_tilt",
+    "iris_reveal",
+    "light_leak_warm",
+]
+CharacterMood = Literal["neutral", "worried", "shock", "smug", "skeptical"]
+CharacterProp = Literal[
+    "none",
+    "wallet",
+    "receipt",
+    "card",
+    "phone_bill",
+    "boarding_pass",
+    "bag",
+    "dossier",
 ]
 CutawayStyle = Literal["cross_section", "exploded", "xray_shell"]
 ShotType = Literal[
@@ -70,6 +118,7 @@ ShotType = Literal[
 ]
 
 _ZACKD_VALID_MODES: frozenset[str] = frozenset({"clay_cartoon", "macro_object"})
+# Core 6 rigs currently built in Three.js (kept stable for legacy router/tests until Wave 2 expands rigs/*).
 _ZACKD_VALID_RIGS: frozenset[str] = frozenset(
     {
         "card_terminal",
@@ -78,6 +127,17 @@ _ZACKD_VALID_RIGS: frozenset[str] = frozenset(
         "ai_chip_server",
         "subscription_vault",
         "money_flow_scale",
+    }
+)
+# Full 12-archetype schema contract accepted by Pydantic models & validators.
+_ZACKD_ALL_RIGS: frozenset[str] = _ZACKD_VALID_RIGS | frozenset(
+    {
+        "stock_ticker_tower",
+        "airline_cabin_seat",
+        "medical_billing_desk",
+        "drive_thru_kiosk",
+        "shipping_container",
+        "filing_ledger_press",
     }
 )
 _ZACKD_VALID_ENVIRONMENTS: frozenset[str] = frozenset(
@@ -90,17 +150,122 @@ _ZACKD_VALID_ENVIRONMENTS: frozenset[str] = frozenset(
         "warehouse_scale_bay",
     }
 )
+_ZACKD_ALL_ENVIRONMENTS: frozenset[str] = _ZACKD_VALID_ENVIRONMENTS | frozenset(
+    {
+        "trading_floor_wall",
+        "airport_gate_desk",
+        "clinic_pharmacy_counter",
+        "port_customs_dock",
+    }
+)
+_ZACKD_VALID_LIGHTING_MOODS: frozenset[str] = frozenset(
+    {
+        "warm_retail",
+        "cold_tech",
+        "noir_vault",
+        "clinical_white",
+        "market_neon",
+        "daylight_terminal",
+        "amber_industrial",
+    }
+)
+_ZACKD_VALID_CAMERA_FRAMINGS: frozenset[str] = frozenset(
+    {
+        "establishing_wide",
+        "macro_tight",
+        "low_hero",
+        "top_cutaway",
+        "over_shoulder",
+        "side_profile",
+        "aftermath_pullback",
+    }
+)
+_ZACKD_VALID_TRANSITION_KINDS: frozenset[str] = frozenset(
+    {
+        "hard_match",
+        "whip_left",
+        "whip_right",
+        "dolly_through",
+        "crane_tilt",
+        "iris_reveal",
+        "light_leak_warm",
+    }
+)
+_ZACKD_VALID_CHARACTER_MOODS: frozenset[str] = frozenset(
+    {"neutral", "worried", "shock", "smug", "skeptical"}
+)
+_ZACKD_VALID_CHARACTER_PROPS: frozenset[str] = frozenset(
+    {
+        "none",
+        "wallet",
+        "receipt",
+        "card",
+        "phone_bill",
+        "boarding_pass",
+        "bag",
+        "dossier",
+    }
+)
 _ZACKD_VALID_CUTAWAYS: frozenset[str] = frozenset(
     {"cross_section", "exploded", "xray_shell"}
 )
+_HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
 _ZACKD_DEFAULT_ENV_BY_RIG: dict[VisualRigId, EnvironmentId] = {
     "card_terminal": "retail_checkout",
-    "receipt_printer": "retail_checkout",
+    "receipt_printer": "subscription_office",
     "shrink_package": "grocery_aisle",
     "ai_chip_server": "datacenter_aisle",
     "subscription_vault": "bank_vault_desk",
     "money_flow_scale": "warehouse_scale_bay",
+    "stock_ticker_tower": "trading_floor_wall",
+    "airline_cabin_seat": "airport_gate_desk",
+    "medical_billing_desk": "clinic_pharmacy_counter",
+    "drive_thru_kiosk": "retail_checkout",
+    "shipping_container": "port_customs_dock",
+    "filing_ledger_press": "bank_vault_desk",
 }
+_ZACKD_TOPIC_RIG_POOLS: tuple[tuple[tuple[str, ...], tuple[VisualRigId, ...]], ...] = (
+    (
+        ("lawyer", "lawyers", "law firm", "attorney", "attorneys", "legal", "billable", "hourly billing", "retainer", "lawsuit", "sec", "10-k", "ftc", "doj", "antitrust", "ruling", "contract", "settlement", "filing", "filings", "regulation", "fine"),
+        ("filing_ledger_press", "medical_billing_desk", "receipt_printer", "money_flow_scale", "subscription_vault"),
+    ),
+    (
+        ("airline", "airlines", "flight", "flights", "airport", "tsa", "boeing", "plane", "baggage", "carry-on", "delta", "united", "american airlines", "spirit", "frontier", "overbooking", "hotel", "resort fee", "airbnb"),
+        ("airline_cabin_seat", "receipt_printer", "money_flow_scale", "filing_ledger_press"),
+    ),
+    (
+        ("hospital", "hospitals", "er bill", "medical", "healthcare", "clinic", "doctor", "pbm", "pharmacy", "drug", "prescription", "insulin", "copay", "deductible", "health insurance", "insurance"),
+        ("medical_billing_desk", "receipt_printer", "filing_ledger_press", "money_flow_scale"),
+    ),
+    (
+        ("stock", "stocks", "market", "markets", "wall street", "s&p", "nasdaq", "etf", "earnings", "buyback", "dividend", "ipo", "fed", "interest rate", "bond", "yield", "short squeeze", "hedge fund"),
+        ("stock_ticker_tower", "filing_ledger_press", "money_flow_scale", "subscription_vault"),
+    ),
+    (
+        ("tariff", "tariffs", "shipping", "freight", "container", "port", "customs", "supply chain", "import", "imports", "cargo", "logistics", "warehouse"),
+        ("shipping_container", "money_flow_scale", "receipt_printer", "filing_ledger_press"),
+    ),
+    (
+        ("mcdonald", "mcdonalds", "fast food", "drive-thru", "burger", "doordash", "ubereats", "grubhub", "delivery", "restaurant", "diner", "tipping", "tip screen", "tip screens", "self checkout", "starbucks", "coffee"),
+        ("drive_thru_kiosk", "receipt_printer", "card_terminal", "money_flow_scale"),
+    ),
+    (
+        ("nvidia", "gpu", "gpus", "chip", "chips", "semiconductor", "openai", "chatgpt", "ai", "cloud", "server", "data center", "datacenter", "compute", "token", "tokens", "cuda", "tsmc", "microsoft", "apple", "tesla"),
+        ("ai_chip_server", "stock_ticker_tower", "money_flow_scale", "shipping_container"),
+    ),
+    (
+        ("credit card", "debit card", "card", "swipe", "interchange", "visa", "mastercard", "amex", "chase", "sapphire", "bnpl", "pay-in-4", "klarna", "affirm", "gift card", "float", "stripe", "fintech", "bank"),
+        ("card_terminal", "receipt_printer", "money_flow_scale", "subscription_vault"),
+    ),
+    (
+        ("subscription", "subscriptions", "membership", "costco", "prime", "netflix", "spotify", "gym", "warranty", "protection plan", "auto-renew", "renewal", "lock-in", "churn", "saas", "bundle", "ticketmaster", "concert"),
+        ("subscription_vault", "receipt_printer", "filing_ledger_press", "money_flow_scale"),
+    ),
+    (
+        ("shrinkflation", "shrink", "ounce", "ounces", "oz", "package", "packaging", "cereal", "chip bag", "chip bags", "snack bag", "snack bags", "grocery", "supermarket", "printer ink", "ink", "toner", "cartridge", "coffee pod", "keurig", "razor", "retail"),
+        ("shrink_package", "receipt_printer", "money_flow_scale", "shipping_container"),
+    ),
+)
 
 
 def _clean_no_dashes(raw: object, max_len: int) -> str:
@@ -204,6 +369,39 @@ def resolve_default_environment(rig: VisualRigId) -> EnvironmentId:
     return _ZACKD_DEFAULT_ENV_BY_RIG.get(rig, "retail_checkout")
 
 
+def resolve_topic_rig_pool(
+    title: str,
+    slug: str = "",
+    sub_niche: str = "consumer_economics",
+) -> list[VisualRigId]:
+    """Return a story-coherent pool of 4-5 visual rigs tailored to the topic domain."""
+    raw_slug = (slug or "").strip().lower()
+    norm_slug = raw_slug.replace("-", " ")
+    blob = f" {title or ''} {norm_slug} ".lower()
+    pool: list[VisualRigId] | None = None
+    for keywords, rigs in _ZACKD_TOPIC_RIG_POOLS:
+        if any(_has_keyword(blob, kw) for kw in keywords):
+            pool = list(rigs)
+            break
+
+    if pool is None:
+        niche = (sub_niche or "").strip().lower()
+        if niche in {"ai_business_models", "big_tech_money", "ai_architecture", "internet_infrastructure", "chip_hardware"}:
+            pool = ["ai_chip_server", "stock_ticker_tower", "money_flow_scale", "shipping_container"]
+        elif niche == "fintech_and_cards":
+            pool = ["card_terminal", "receipt_printer", "money_flow_scale", "subscription_vault"]
+        elif niche == "us_business_money":
+            pool = ["stock_ticker_tower", "filing_ledger_press", "money_flow_scale", "receipt_printer"]
+        else:
+            pool = ["receipt_printer", "money_flow_scale", "subscription_vault", "shrink_package"]
+
+    if raw_slug in _ZACKD_EVERGREEN_SPECS:
+        spec_rig = _ZACKD_EVERGREEN_SPECS[raw_slug][1]
+        if spec_rig not in pool:
+            pool = [spec_rig, *pool[:4]]
+    return pool
+
+
 def resolve_zackd_visual_spec(
     title: str,
     slug: str = "",
@@ -300,6 +498,31 @@ class ShotBeatProps(BaseModel):
         return clean if clean in _ZACKD_VALID_CUTAWAYS else None
 
 
+class PropItemProps(BaseModel):
+    """Single dynamic text/metric row rendered onto a 3D prop canvas texture."""
+
+    label: str = Field(..., max_length=24)
+    value: str = Field(..., max_length=16)
+    highlight: bool = False
+
+    @field_validator("label", mode="before")
+    @classmethod
+    def clamp_prop_item_label(cls, v: object) -> str:
+        return _clean_no_dashes(v, 24)
+
+    @field_validator("value", mode="before")
+    @classmethod
+    def clamp_prop_item_value(cls, v: object) -> str:
+        return _clean_no_dashes(v, 16)
+
+
+def _clamp_hex_color(v: object) -> str | None:
+    if v is None:
+        return None
+    clean = str(v).strip()
+    return clean if _HEX_COLOR_RE.match(clean) else None
+
+
 class _SceneBase(BaseModel):
     """Common optional Zack D 3D & X-ray metadata shared across all scene templates."""
 
@@ -308,6 +531,18 @@ class _SceneBase(BaseModel):
     visual_rig: VisualRigId | None = None
     environment_id: EnvironmentId | None = None
     cutaway_style: CutawayStyle | None = None
+    prop_title: str | None = Field(default=None, max_length=24)
+    prop_metric: str | None = Field(default=None, max_length=16)
+    prop_sublabel: str | None = Field(default=None, max_length=28)
+    prop_variant: str | None = Field(default=None, max_length=24)
+    prop_items: list[PropItemProps] | None = Field(default=None, max_length=4)
+    lighting_mood: LightingMood | None = None
+    camera_framing: CameraFraming | None = None
+    show_character: bool | None = None
+    character_mood: CharacterMood | None = None
+    character_prop: CharacterProp | None = None
+    character_outfit_hex: str | None = None
+    transition_in: TransitionKind | None = None
 
     @field_validator("callout_metric", mode="before")
     @classmethod
@@ -328,7 +563,7 @@ class _SceneBase(BaseModel):
         if v is None:
             return None
         clean = str(v).strip().lower()
-        return clean if clean in _ZACKD_VALID_RIGS else None
+        return clean if clean in _ZACKD_ALL_RIGS else None
 
     @field_validator("environment_id", mode="before")
     @classmethod
@@ -336,7 +571,7 @@ class _SceneBase(BaseModel):
         if v is None:
             return None
         clean = str(v).strip().lower()
-        return clean if clean in _ZACKD_VALID_ENVIRONMENTS else None
+        return clean if clean in _ZACKD_ALL_ENVIRONMENTS else None
 
     @field_validator("cutaway_style", mode="before")
     @classmethod
@@ -345,6 +580,92 @@ class _SceneBase(BaseModel):
             return None
         clean = str(v).strip().lower()
         return clean if clean in _ZACKD_VALID_CUTAWAYS else None
+
+    @field_validator("prop_title", mode="before")
+    @classmethod
+    def clamp_scene_prop_title(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = _clean_no_dashes(v, 24)
+        return clean or None
+
+    @field_validator("prop_metric", mode="before")
+    @classmethod
+    def clamp_scene_prop_metric(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = _clean_no_dashes(v, 16)
+        return clean or None
+
+    @field_validator("prop_sublabel", mode="before")
+    @classmethod
+    def clamp_scene_prop_sublabel(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = _clean_no_dashes(v, 28)
+        return clean or None
+
+    @field_validator("prop_variant", mode="before")
+    @classmethod
+    def clamp_scene_prop_variant(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = _clean_no_dashes(v, 24).lower()
+        return clean or None
+
+    @field_validator("prop_items", mode="before")
+    @classmethod
+    def clamp_scene_prop_items(cls, v: object) -> object:
+        if v is None:
+            return None
+        if isinstance(v, list):
+            return v[:4]
+        return None
+
+    @field_validator("lighting_mood", mode="before")
+    @classmethod
+    def clamp_scene_lighting_mood(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = str(v).strip().lower()
+        return clean if clean in _ZACKD_VALID_LIGHTING_MOODS else None
+
+    @field_validator("camera_framing", mode="before")
+    @classmethod
+    def clamp_scene_camera_framing(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = str(v).strip().lower()
+        return clean if clean in _ZACKD_VALID_CAMERA_FRAMINGS else None
+
+    @field_validator("character_mood", mode="before")
+    @classmethod
+    def clamp_scene_character_mood(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = str(v).strip().lower()
+        return clean if clean in _ZACKD_VALID_CHARACTER_MOODS else None
+
+    @field_validator("character_prop", mode="before")
+    @classmethod
+    def clamp_scene_character_prop(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = str(v).strip().lower()
+        return clean if clean in _ZACKD_VALID_CHARACTER_PROPS else None
+
+    @field_validator("character_outfit_hex", mode="before")
+    @classmethod
+    def clamp_scene_character_outfit_hex(cls, v: object) -> str | None:
+        return _clamp_hex_color(v)
+
+    @field_validator("transition_in", mode="before")
+    @classmethod
+    def clamp_scene_transition_in(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = str(v).strip().lower()
+        return clean if clean in _ZACKD_VALID_TRANSITION_KINDS else None
 
 
 class TopicCandidate(BaseModel):
@@ -649,6 +970,8 @@ class ShortBlueprint(BaseModel):
     visual_rig: VisualRigId | None = None
     environment_id: EnvironmentId | None = None
     cutaway_style: CutawayStyle | None = None
+    lighting_mood: LightingMood | None = None
+    character_outfit_hex: str | None = None
     xray_focus: str = Field(default="", max_length=64)
     synthetic_media_disclosure: bool = False
     scenes: list[SceneInput] = Field(..., min_length=5, max_length=9)
@@ -667,7 +990,7 @@ class ShortBlueprint(BaseModel):
         if v is None:
             return None
         clean = str(v).strip().lower()
-        return clean if clean in _ZACKD_VALID_RIGS else None
+        return clean if clean in _ZACKD_ALL_RIGS else None
 
     @field_validator("environment_id", mode="before")
     @classmethod
@@ -675,7 +998,7 @@ class ShortBlueprint(BaseModel):
         if v is None:
             return None
         clean = str(v).strip().lower()
-        return clean if clean in _ZACKD_VALID_ENVIRONMENTS else None
+        return clean if clean in _ZACKD_ALL_ENVIRONMENTS else None
 
     @field_validator("cutaway_style", mode="before")
     @classmethod
@@ -684,6 +1007,19 @@ class ShortBlueprint(BaseModel):
             return None
         clean = str(v).strip().lower()
         return clean if clean in _ZACKD_VALID_CUTAWAYS else None
+
+    @field_validator("lighting_mood", mode="before")
+    @classmethod
+    def clamp_lighting_mood(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = str(v).strip().lower()
+        return clean if clean in _ZACKD_VALID_LIGHTING_MOODS else None
+
+    @field_validator("character_outfit_hex", mode="before")
+    @classmethod
+    def clamp_character_outfit_hex(cls, v: object) -> str | None:
+        return _clamp_hex_color(v)
 
     @field_validator("xray_focus", mode="before")
     @classmethod
@@ -770,6 +1106,18 @@ class RenderedSceneProps(BaseModel):
     visualRig: VisualRigId | None = None
     environmentId: EnvironmentId | None = None
     cutawayStyle: CutawayStyle | None = None
+    propTitle: str | None = None
+    propMetric: str | None = None
+    propSublabel: str | None = None
+    propVariant: str | None = None
+    propItems: list[PropItemProps] | None = None
+    lightingMood: LightingMood | None = None
+    cameraFraming: CameraFraming | None = None
+    showCharacter: bool | None = None
+    characterMood: CharacterMood | None = None
+    characterProp: CharacterProp | None = None
+    characterOutfitHex: str | None = None
+    transitionIn: TransitionKind | None = None
     cameraBeat: str | None = None
     shotBeats: list[ShotBeatProps] = Field(default_factory=list)
     calloutMetric: str = ""
@@ -795,6 +1143,8 @@ class RemotionProps(BaseModel):
     visualRig: VisualRigId | None = None
     environmentId: EnvironmentId | None = None
     cutawayStyle: CutawayStyle | None = None
+    lightingMood: LightingMood | None = None
+    characterOutfitHex: str | None = None
     xrayFocus: str = ""
     scenes: list[RenderedSceneProps]
 
@@ -822,6 +1172,8 @@ class LongFormBlueprint(BaseModel):
     visual_rig: VisualRigId | None = None
     environment_id: EnvironmentId | None = None
     cutaway_style: CutawayStyle | None = None
+    lighting_mood: LightingMood | None = None
+    character_outfit_hex: str | None = None
     xray_focus: str = Field(default="", max_length=64)
     synthetic_media_disclosure: bool = False
     chapters: list[LongFormChapter] = Field(..., min_length=3, max_length=6)
@@ -840,7 +1192,7 @@ class LongFormBlueprint(BaseModel):
         if v is None:
             return None
         clean = str(v).strip().lower()
-        return clean if clean in _ZACKD_VALID_RIGS else None
+        return clean if clean in _ZACKD_ALL_RIGS else None
 
     @field_validator("environment_id", mode="before")
     @classmethod
@@ -848,7 +1200,7 @@ class LongFormBlueprint(BaseModel):
         if v is None:
             return None
         clean = str(v).strip().lower()
-        return clean if clean in _ZACKD_VALID_ENVIRONMENTS else None
+        return clean if clean in _ZACKD_ALL_ENVIRONMENTS else None
 
     @field_validator("cutaway_style", mode="before")
     @classmethod
@@ -857,6 +1209,19 @@ class LongFormBlueprint(BaseModel):
             return None
         clean = str(v).strip().lower()
         return clean if clean in _ZACKD_VALID_CUTAWAYS else None
+
+    @field_validator("lighting_mood", mode="before")
+    @classmethod
+    def clamp_lf_lighting_mood(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = str(v).strip().lower()
+        return clean if clean in _ZACKD_VALID_LIGHTING_MOODS else None
+
+    @field_validator("character_outfit_hex", mode="before")
+    @classmethod
+    def clamp_lf_character_outfit_hex(cls, v: object) -> str | None:
+        return _clamp_hex_color(v)
 
     @field_validator("xray_focus", mode="before")
     @classmethod

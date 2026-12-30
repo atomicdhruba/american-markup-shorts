@@ -14,7 +14,16 @@ type Props = {
   readonly data: Record<string, unknown>;
   readonly accentColor: string;
   readonly theme?: VisualTheme;
+  readonly propSublabel?: string | null;
+  readonly calloutMetric?: string;
 };
+
+function cleanText(raw: unknown): string {
+  return String(raw ?? "")
+    .replace(/[\u2013\u2014]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 
 const SerratedEdge: React.FC<{ readonly fill: string; readonly flip?: boolean }> = ({
   fill,
@@ -37,11 +46,20 @@ const SerratedEdge: React.FC<{ readonly fill: string; readonly flip?: boolean }>
   </svg>
 );
 
-export const ReceiptBreakdownScene: React.FC<Props> = ({ data, accentColor, theme }) => {
+export const ReceiptBreakdownScene: React.FC<Props> = ({
+  data,
+  accentColor,
+  theme,
+  propSublabel,
+  calloutMetric,
+}) => {
   const frame = useCurrentFrame();
   const { fps, durationInFrames } = useVideoConfig();
 
   const title = String(data.receipt_title ?? "CUSTOMER RECEIPT");
+  const receiptMeta = cleanText(
+    data.receipt_code || propSublabel || calloutMetric || "ITEMIZED AUDIT"
+  ).toUpperCase();
   const items = Array.isArray(data.items) ? (data.items as ReceiptItem[]) : [];
   const totalLabel = String(data.total_label ?? "TOTAL PAID");
   const totalValue = String(data.total_value ?? "$0.00");
@@ -121,7 +139,7 @@ export const ReceiptBreakdownScene: React.FC<Props> = ({ data, accentColor, them
                   color: theme?.paperMutedText ?? "#64748B",
                 }}
               >
-                TERM #04 · AUTH VERIFIED
+                {receiptMeta}
               </span>
               <span
                 style={{

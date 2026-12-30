@@ -1,11 +1,25 @@
 import type * as THREE from "three";
 import { buildAiChipServerRig } from "./rigs/aiChipServer";
+import { buildAirlineCabinSeatRig } from "./rigs/airlineCabinSeat";
 import { buildCardTerminalRig } from "./rigs/cardTerminal";
+import { buildDriveThruKioskRig } from "./rigs/driveThruKiosk";
+import { buildFilingLedgerPressRig } from "./rigs/filingLedgerPress";
+import { buildMedicalBillingDeskRig } from "./rigs/medicalBillingDesk";
 import { buildMoneyFlowScaleRig } from "./rigs/moneyFlowScale";
 import { buildReceiptPrinterRig } from "./rigs/receiptPrinter";
+import { buildShippingContainerRig } from "./rigs/shippingContainer";
 import { buildShrinkPackageRig } from "./rigs/shrinkPackage";
+import { buildStockTickerTowerRig } from "./rigs/stockTickerTower";
 import { buildSubscriptionVaultRig } from "./rigs/subscriptionVault";
-import type { CameraBeat, CutawayStyle, ShotType, VisualRigId } from "./types";
+import type {
+  CameraBeat,
+  CameraFraming,
+  CutawayStyle,
+  LightingMood,
+  PropItemProps,
+  ShotType,
+  VisualRigId,
+} from "./types";
 
 export interface MacroRigUpdateState {
   readonly time: number;
@@ -18,6 +32,14 @@ export interface MacroRigUpdateState {
   readonly cutawayStyle?: CutawayStyle;
   readonly shotType?: ShotType;
   readonly cameraQuat?: THREE.Quaternion;
+  readonly propTitle?: string;
+  readonly propMetric?: string;
+  readonly propSublabel?: string;
+  readonly propVariant?: string;
+  readonly propItems?: readonly PropItemProps[];
+  readonly propRatio?: number;
+  readonly lightingMood?: LightingMood;
+  readonly cameraFraming?: CameraFraming;
 }
 
 export interface MacroRigHandle {
@@ -25,6 +47,7 @@ export interface MacroRigHandle {
   readonly root: THREE.Group;
   readonly focusAnchor: THREE.Object3D;
   readonly heroHeight: number;
+  readonly setProps?: (state: MacroRigUpdateState) => void;
   readonly update: (state: MacroRigUpdateState) => void;
 }
 
@@ -32,14 +55,26 @@ export function createMacroRig(rigId: VisualRigId, seed = 101): MacroRigHandle {
   switch (rigId) {
     case "receipt_printer":
       return buildReceiptPrinterRig(seed);
+    case "filing_ledger_press":
+      return buildFilingLedgerPressRig(seed);
     case "shrink_package":
       return buildShrinkPackageRig(seed);
+    case "shipping_container":
+      return buildShippingContainerRig(seed);
     case "ai_chip_server":
       return buildAiChipServerRig(seed);
+    case "stock_ticker_tower":
+      return buildStockTickerTowerRig(seed);
     case "subscription_vault":
       return buildSubscriptionVaultRig(seed);
     case "money_flow_scale":
       return buildMoneyFlowScaleRig(seed);
+    case "airline_cabin_seat":
+      return buildAirlineCabinSeatRig(seed);
+    case "medical_billing_desk":
+      return buildMedicalBillingDeskRig(seed);
+    case "drive_thru_kiosk":
+      return buildDriveThruKioskRig(seed);
     case "card_terminal":
     default:
       return buildCardTerminalRig(seed);

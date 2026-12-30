@@ -16,6 +16,10 @@ const ALL_ENV_IDS: readonly EnvironmentId[] = [
   "datacenter_aisle",
   "subscription_office",
   "warehouse_scale_bay",
+  "trading_floor_wall",
+  "airport_gate_desk",
+  "clinic_pharmacy_counter",
+  "port_customs_dock",
 ];
 
 // ---------- Shared 512x512 procedural PBR maps (MeshStandardMaterial only — zero clearcoat/sheen!) ----------
@@ -982,6 +986,441 @@ function buildWarehouseScaleBay(seed: number): EnvironmentRig {
   };
 }
 
+// ---------- Environment 7: trading_floor_wall ----------
+
+function buildTradingFloorWall(seed: number): EnvironmentRig {
+  const group = new THREE.Group();
+  const slateTex = makeConcreteOrStoneTex("#161d28", "#2d3c52", seed + 70, [3, 1.5], true);
+  const railWood = makeWoodTex("#3b2318", "#1d100a", seed + 71, [3, 1]);
+
+  const deskMat = new THREE.MeshStandardMaterial({
+    map: slateTex,
+    roughness: 0.48,
+    metalness: 0.25,
+  });
+  const bevelMat = new THREE.MeshStandardMaterial({
+    map: railWood,
+    roughness: 0.46,
+    metalness: 0.12,
+  });
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: 0x334155,
+    roughness: 0.36,
+    metalness: 0.78,
+  });
+
+  // Dark slate ticker desk + mahogany bevel rail (rear edge z = -0.58 clears shopper)
+  group.add(buildInstancedCounter(deskMat, bevelMat, trimMat, 8.6, 1.78, 0.14, 0.31));
+
+  // Matte curved acoustic backdrop wall framing trading floor depth
+  const arcWall = new THREE.Mesh(
+    new THREE.CylinderGeometry(6.2, 6.2, 5.4, 32, 1, true, Math.PI * 0.62, Math.PI * 0.76),
+    new THREE.MeshStandardMaterial({
+      color: 0x0d1520,
+      roughness: 0.88,
+      metalness: 0.1,
+      side: THREE.BackSide,
+    })
+  );
+  arcWall.position.set(0, 1.9, 1.2);
+  group.add(arcWall);
+
+  // Horizontal brushed aluminum ticker rails
+  const dummy = new THREE.Object3D();
+  const railBars = new THREE.InstancedMesh(new THREE.BoxGeometry(8.8, 0.04, 0.06), trimMat, 4);
+  for (let r = 0; r < 4; r++) {
+    dummy.position.set(0, 0.65 + r * 0.68, -4.3);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    railBars.setMatrixAt(r, dummy.matrix);
+  }
+  railBars.instanceMatrix.needsUpdate = true;
+  group.add(railBars);
+
+  // Instanced glowing cyan/emerald market ticker bars (1 draw call)
+  const cols = 14;
+  const rows = 4;
+  const totalBars = cols * rows;
+  const tickerMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const tickerMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.46, 0.11, 0.04), tickerMat, totalBars);
+  const color = new THREE.Color();
+  const meta: { isUp: boolean; phase: number }[] = [];
+  let idx = 0;
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const a = ((c / (cols - 1)) - 0.5) * 1.15;
+      const rad = 5.9;
+      const x = Math.sin(a) * rad;
+      const z = 1.2 - Math.cos(a) * rad;
+      dummy.position.set(x, 0.82 + r * 0.68, z);
+      dummy.rotation.set(0, -a, 0);
+      dummy.scale.set(0.75 + ((c * 7 + r * 3) % 4) * 0.12, 1, 1);
+      dummy.updateMatrix();
+      tickerMesh.setMatrixAt(idx, dummy.matrix);
+      const isUp = (c + r * 2) % 3 !== 0;
+      meta.push({ isUp, phase: c * 0.55 + r * 1.1 });
+      color.setHex(isUp ? 0x10b981 : 0x22d3ee);
+      tickerMesh.setColorAt(idx, color);
+      idx++;
+    }
+  }
+  tickerMesh.instanceMatrix.needsUpdate = true;
+  if (tickerMesh.instanceColor) tickerMesh.instanceColor.needsUpdate = true;
+  group.add(tickerMesh);
+
+  return {
+    id: "trading_floor_wall",
+    group,
+    update: (time, beat) => {
+      const speed = beat === "xray" ? 5.0 : 2.6;
+      for (let i = 0; i < meta.length; i += 2) {
+        const m = meta[i];
+        const pulse = 0.55 + 0.45 * Math.sin(time * speed + m.phase);
+        if (m.isUp) {
+          color.setRGB(0.06 * pulse, 0.72 * pulse, 0.5 * pulse);
+        } else {
+          color.setRGB(0.13 * pulse, 0.83 * pulse, 0.93 * pulse);
+        }
+        tickerMesh.setColorAt(i, color);
+      }
+      if (tickerMesh.instanceColor) tickerMesh.instanceColor.needsUpdate = true;
+    },
+    setVisible: (v) => {
+      group.visible = v;
+    },
+  };
+}
+
+// ---------- Environment 8: airport_gate_desk ----------
+
+function buildAirportGateDesk(seed: number): EnvironmentRig {
+  const group = new THREE.Group();
+  const terrazzo = makeConcreteOrStoneTex("#343e4a", "#6e7d91", seed + 80, [4, 4], false);
+  const podiumMat = new THREE.MeshStandardMaterial({ color: 0x1f3652, roughness: 0.48, metalness: 0.28 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0x8fa1b8, roughness: 0.34, metalness: 0.82 });
+  const deskTopMat = new THREE.MeshStandardMaterial({ color: 0xdbe3ec, roughness: 0.46, metalness: 0.08 });
+
+  // Boarding podium counter (rear edge z = -0.58 clears shopper/agent)
+  group.add(buildInstancedCounter(deskTopMat, trimMat, podiumMat, 8.2, 1.78, 0.14, 0.31));
+
+  // Terrazzo terminal floor extending into gate lounge
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(18, 18),
+    new THREE.MeshStandardMaterial({ map: terrazzo, roughness: 0.42, metalness: 0.12 })
+  );
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.set(0, -1.05, -6.2);
+  group.add(floor);
+
+  // Back terminal glass curtain wall + bright sky band
+  const glassPane = new THREE.Mesh(
+    new THREE.PlaneGeometry(16, 6.2),
+    new THREE.MeshBasicMaterial({ color: 0x264463 })
+  );
+  glassPane.position.set(0, 2.2, -5.6);
+  group.add(glassPane);
+
+  const horizonBand = new THREE.Mesh(
+    new THREE.PlaneGeometry(16, 1.8),
+    new THREE.MeshBasicMaterial({ color: 0x4b77a3 })
+  );
+  horizonBand.position.set(0, 0.9, -5.56);
+  group.add(horizonBand);
+
+  // Skylight mullion vertical & horizontal frame bars (InstancedMesh)
+  const dummy = new THREE.Object3D();
+  const vMullions = new THREE.InstancedMesh(new THREE.BoxGeometry(0.14, 6.6, 0.18), trimMat, 7);
+  for (let i = 0; i < 7; i++) {
+    dummy.position.set(-4.8 + i * 1.6, 2.2, -5.45);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    vMullions.setMatrixAt(i, dummy.matrix);
+  }
+  vMullions.instanceMatrix.needsUpdate = true;
+  group.add(vMullions);
+
+  const hMullions = new THREE.InstancedMesh(new THREE.BoxGeometry(14, 0.12, 0.16), trimMat, 3);
+  [0.2, 1.9, 3.6].forEach((hy, i) => {
+    dummy.position.set(0, hy, -5.44);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    hMullions.setMatrixAt(i, dummy.matrix);
+  });
+  hMullions.instanceMatrix.needsUpdate = true;
+  group.add(hMullions);
+
+  // Instanced blue gate terminal seats behind boarding zone
+  const seatMat = new THREE.MeshStandardMaterial({ color: 0x1e40af, roughness: 0.65, metalness: 0.1 });
+  const seatGeo = new THREE.BoxGeometry(0.56, 0.42, 0.48);
+  const seats = new THREE.InstancedMesh(seatGeo, seatMat, 10);
+  for (let r = 0; r < 2; r++) {
+    for (let c = 0; c < 5; c++) {
+      const idx = r * 5 + c;
+      dummy.position.set(-2.6 + c * 1.3 + (r === 1 ? 0.3 : 0), -0.66, -3.2 - r * 1.05);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      seats.setMatrixAt(idx, dummy.matrix);
+    }
+  }
+  seats.instanceMatrix.needsUpdate = true;
+  group.add(seats);
+
+  // Chrome queue stanchions + floor base discs moved outward clear of left background seat box
+  const stanchions = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.032, 0.032, 0.92, 8), trimMat, 4);
+  const stanchionBases = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.11, 0.12, 0.04, 12), trimMat, 4);
+  [
+    [-3.2, -2.0],
+    [-2.5, -2.0],
+    [2.5, -2.0],
+    [3.2, -2.0],
+  ].forEach(([sx, sz], i) => {
+    dummy.position.set(sx, -0.58, sz);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    stanchions.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(sx, -1.02, sz);
+    dummy.updateMatrix();
+    stanchionBases.setMatrixAt(i, dummy.matrix);
+  });
+  stanchions.instanceMatrix.needsUpdate = true;
+  stanchionBases.instanceMatrix.needsUpdate = true;
+  group.add(stanchions, stanchionBases);
+
+  return {
+    id: "airport_gate_desk",
+    group,
+    update: () => {},
+    setVisible: (v) => {
+      group.visible = v;
+    },
+  };
+}
+
+// ---------- Environment 9: clinic_pharmacy_counter ----------
+
+function buildClinicPharmacyCounter(seed: number): EnvironmentRig {
+  const group = new THREE.Group();
+  const tileTex = makeTileGridTex("#21383f", "#142429", 6, seed + 90, [4, 2]);
+  const counterMat = new THREE.MeshStandardMaterial({ color: 0xcbd5db, roughness: 0.42, metalness: 0.06 });
+  const tealTrimMat = new THREE.MeshStandardMaterial({ color: 0x1e606b, roughness: 0.46, metalness: 0.25 });
+  const skirtMat = new THREE.MeshStandardMaterial({ color: 0x173138, roughness: 0.62, metalness: 0.14 });
+
+  // Clean light-slate/teal clinical counter (rear edge z = -0.58)
+  group.add(buildInstancedCounter(counterMat, tealTrimMat, skirtMat, 8.2, 1.78, 0.14, 0.31));
+
+  // Tiled medical backing wall
+  const backWall = new THREE.Mesh(
+    new THREE.PlaneGeometry(16, 8),
+    new THREE.MeshStandardMaterial({ map: tileTex, roughness: 0.72, metalness: 0.04 })
+  );
+  backWall.position.set(0, 2.2, -3.7);
+  group.add(backWall);
+
+  // Subtle frosted partition divider panel on left side (no blur/clearcoat!)
+  const frostedMat = new THREE.MeshStandardMaterial({
+    color: 0xdff6fa,
+    transparent: true,
+    opacity: 0.24,
+    roughness: 0.85,
+    metalness: 0.05,
+    depthWrite: false,
+  });
+  const divider = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.55, 0.04), frostedMat);
+  divider.position.set(-2.15, 0.78, -0.55);
+  group.add(divider);
+
+  // Rear pharmacy shelving + instanced prescription vials & medical binders
+  const shelfMat = new THREE.MeshStandardMaterial({ color: 0x9fb8bf, roughness: 0.48, metalness: 0.22 });
+  const dummy = new THREE.Object3D();
+  for (let row = 0; row < 3; row++) {
+    const shelf = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.05, 0.38), shelfMat);
+    shelf.position.set(0, 0.55 + row * 0.72, -3.28);
+    group.add(shelf);
+  }
+
+  const vialMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.45, metalness: 0.1 });
+  const vials = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.08, 0.08, 0.24, 10), vialMat, 18);
+  const vColors = [0xd97706, 0xe0f2fe, 0x0d9488, 0x94a3b8];
+  const color = new THREE.Color();
+  for (let i = 0; i < 18; i++) {
+    const row = i % 2;
+    const col = Math.floor(i / 2);
+    dummy.position.set(-2.2 + col * 0.55, 0.7 + row * 0.72, -3.26);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 0.82 + (i % 3) * 0.16, 1);
+    dummy.updateMatrix();
+    vials.setMatrixAt(i, dummy.matrix);
+    color.setHex(vColors[i % vColors.length]);
+    vials.setColorAt(i, color);
+  }
+  vials.instanceMatrix.needsUpdate = true;
+  if (vials.instanceColor) vials.instanceColor.needsUpdate = true;
+  group.add(vials);
+
+  const binders = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.16, 0.44, 0.3),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.68, metalness: 0.05 }),
+    8
+  );
+  const bColors = [0x0f766e, 0x334155, 0x1e3a5f, 0x475569];
+  for (let i = 0; i < 8; i++) {
+    dummy.position.set(-1.6 + i * 0.42, 2.24, -3.26);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    binders.setMatrixAt(i, dummy.matrix);
+    color.setHex(bColors[i % bColors.length]);
+    binders.setColorAt(i, color);
+  }
+  binders.instanceMatrix.needsUpdate = true;
+  if (binders.instanceColor) binders.instanceColor.needsUpdate = true;
+  group.add(binders);
+
+  // Clean overhead linear cool-white fixture bar
+  const lampBar = new THREE.Mesh(
+    new THREE.BoxGeometry(3.8, 0.05, 0.2),
+    new THREE.MeshBasicMaterial({ color: 0xecfeff })
+  );
+  lampBar.position.set(0, 3.05, -0.7);
+  group.add(lampBar);
+
+  return {
+    id: "clinic_pharmacy_counter",
+    group,
+    update: () => {},
+    setVisible: (v) => {
+      group.visible = v;
+    },
+  };
+}
+
+// ---------- Environment 10: port_customs_dock ----------
+
+function makeCorrugatedTex(seed: number): THREE.CanvasTexture {
+  return createCanvasTex(
+    512,
+    512,
+    (ctx, w, h) => {
+      const rng = mulberry32(seed);
+      ctx.fillStyle = "#2b3340";
+      ctx.fillRect(0, 0, w, h);
+      for (let x = 0; x < w; x += 24) {
+        ctx.fillStyle = "rgba(0,0,0,0.22)";
+        ctx.fillRect(x, 0, 8, h);
+        ctx.fillStyle = "rgba(255,255,255,0.06)";
+        ctx.fillRect(x + 8, 0, 6, h);
+      }
+      for (let i = 0; i < 1200; i++) {
+        ctx.fillStyle = rng() < 0.5 ? "rgba(0,0,0,0.08)" : "rgba(180,150,120,0.04)";
+        ctx.fillRect(rng() * w, rng() * h, 2, 4);
+      }
+    },
+    true,
+    [4, 2]
+  );
+}
+
+function buildPortCustomsDock(seed: number): EnvironmentRig {
+  const group = new THREE.Group();
+  const steelTex = makeConcreteOrStoneTex("#31363d", "#22262b", seed + 100, [3, 1.5], false);
+  const corrTex = makeCorrugatedTex(seed + 101);
+
+  const deckMat = new THREE.MeshStandardMaterial({ map: steelTex, roughness: 0.68, metalness: 0.42 });
+  const ironMat = new THREE.MeshStandardMaterial({ color: 0x252b34, roughness: 0.48, metalness: 0.78 });
+  const wallMat = new THREE.MeshStandardMaterial({ map: corrTex, roughness: 0.74, metalness: 0.42 });
+
+  // Heavy steel inspection table (rear edge z = -0.58)
+  group.add(buildInstancedCounter(deckMat, ironMat, ironMat, 8.6, 1.78, 0.16, 0.31));
+
+  // Instanced yellow/black caution stripe blocks along front table lip
+  const dummy = new THREE.Object3D();
+  const color = new THREE.Color();
+  const stripes = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.42, 0.055, 0.06),
+    new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    16
+  );
+  for (let i = 0; i < 16; i++) {
+    dummy.position.set(-3.15 + i * 0.42, -0.045, 1.21);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    stripes.setMatrixAt(i, dummy.matrix);
+    color.setHex(i % 2 === 0 ? 0xf59e0b : 0x111827);
+    stripes.setColorAt(i, color);
+  }
+  stripes.instanceMatrix.needsUpdate = true;
+  if (stripes.instanceColor) stripes.instanceColor.needsUpdate = true;
+  group.add(stripes);
+
+  // Corrugated cargo bay wall
+  const backWall = new THREE.Mesh(new THREE.PlaneGeometry(18, 9), wallMat);
+  backWall.position.set(0, 2.4, -5.2);
+  group.add(backWall);
+
+  // Instanced background shipping containers stacked across dock
+  const containerMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.68, metalness: 0.35 });
+  const containers = new THREE.InstancedMesh(new THREE.BoxGeometry(2.3, 1.15, 1.2), containerMat, 6);
+  const cCoords: readonly [number, number, number, number][] = [
+    [-2.5, 0.2, -3.7, 0x991b1b],
+    [-2.5, 1.38, -3.7, 0x1e3a5f],
+    [2.5, 0.2, -3.7, 0x0f766e],
+    [2.5, 1.38, -3.7, 0xb45309],
+    [0.0, 0.2, -4.3, 0x374151],
+    [0.0, 1.38, -4.3, 0x7c2d12],
+  ];
+  cCoords.forEach(([x, y, z, hex], i) => {
+    dummy.position.set(x, y, z);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    containers.setMatrixAt(i, dummy.matrix);
+    color.setHex(hex);
+    containers.setColorAt(i, color);
+  });
+  containers.instanceMatrix.needsUpdate = true;
+  if (containers.instanceColor) containers.instanceColor.needsUpdate = true;
+  group.add(containers);
+
+  // Overhead gantry truss crossbeam + upright legs
+  const truss = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.28, 0.28), ironMat);
+  truss.position.set(0, 3.15, -2.5);
+  group.add(truss);
+  const legs = new THREE.InstancedMesh(new THREE.BoxGeometry(0.24, 5.2, 0.24), ironMat, 2);
+  [-3.8, 3.8].forEach((lx, i) => {
+    dummy.position.set(lx, 0.7, -2.5);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    legs.setMatrixAt(i, dummy.matrix);
+  });
+  legs.instanceMatrix.needsUpdate = true;
+  group.add(legs);
+
+  // Overhead amber high-bay floodlight strip
+  const bayLight = new THREE.Mesh(
+    new THREE.BoxGeometry(3.2, 0.04, 0.16),
+    new THREE.MeshBasicMaterial({ color: 0xffd28c })
+  );
+  bayLight.position.set(0, 2.98, -0.6);
+  group.add(bayLight);
+
+  return {
+    id: "port_customs_dock",
+    group,
+    update: () => {},
+    setVisible: (v) => {
+      group.visible = v;
+    },
+  };
+}
+
 // ---------- Factory ----------
 
 export function createEnvironment(
@@ -999,6 +1438,14 @@ export function createEnvironment(
       return buildSubscriptionOffice(seed);
     case "warehouse_scale_bay":
       return buildWarehouseScaleBay(seed);
+    case "trading_floor_wall":
+      return buildTradingFloorWall(seed);
+    case "airport_gate_desk":
+      return buildAirportGateDesk(seed);
+    case "clinic_pharmacy_counter":
+      return buildClinicPharmacyCounter(seed);
+    case "port_customs_dock":
+      return buildPortCustomsDock(seed);
     case "retail_checkout":
     default:
       return buildRetailCheckout(seed);
