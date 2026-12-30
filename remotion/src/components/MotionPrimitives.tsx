@@ -183,7 +183,6 @@ export const ObsidianCard: React.FC<{
         background: bg,
         border,
         boxShadow,
-        backdropFilter: !isPrintLike ? "blur(12px)" : undefined,
         ...restStyle,
         ...(mergedTransform ? { transform: mergedTransform } : {}),
       }}

@@ -203,6 +203,7 @@ def render_short_mp4(
             "--pixel-format=yuv420p",
             "--crf=20",
             "--audio-codec=aac",
+            "--timeout=120000",
         ]
         if gl_renderer:
             cmd.append(f"--gl={gl_renderer}")

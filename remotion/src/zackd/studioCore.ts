@@ -34,6 +34,75 @@ export function mulberry32(seed: number): () => number {
   };
 }
 
+const SOFTWARE_GL_RE = /swiftshader|llvmpipe|softpipe|software|subzero/i;
+let cachedSoftwareWebGL: boolean | null = null;
+
+/**
+ * Probes WebGL renderer strings on a 1x1 offscreen canvas so the real canvas's
+ * context attributes (e.g., `antialias: true` on hardware GPUs) are never locked.
+ */
+export function detectSoftwareWebGL(canvas?: HTMLCanvasElement): boolean {
+  if (cachedSoftwareWebGL !== null) {
+    return cachedSoftwareWebGL;
+  }
+  void canvas;
+  try {
+    const probe = document.createElement("canvas");
+    probe.width = 1;
+    probe.height = 1;
+    const gl =
+      (probe.getContext("webgl2", { failIfMajorPerformanceCaveat: false }) as WebGL2RenderingContext | null) ||
+      (probe.getContext("webgl", { failIfMajorPerformanceCaveat: false }) as WebGLRenderingContext | null) ||
+      (probe.getContext("experimental-webgl") as WebGLRenderingContext | null);
+    if (!gl) {
+      cachedSoftwareWebGL = false;
+      return false;
+    }
+    const parts: string[] = [];
+    try {
+      const rendererStr = gl.getParameter(gl.RENDERER);
+      if (typeof rendererStr === "string") {
+        parts.push(rendererStr);
+      }
+    } catch {
+      // Ignore probe error
+    }
+    try {
+      const vendorStr = gl.getParameter(gl.VENDOR);
+      if (typeof vendorStr === "string") {
+        parts.push(vendorStr);
+      }
+    } catch {
+      // Ignore probe error
+    }
+    try {
+      const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+      if (dbg) {
+        const unmaskedRenderer = gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL);
+        if (typeof unmaskedRenderer === "string") {
+          parts.push(unmaskedRenderer);
+        }
+        const unmaskedVendor = gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL);
+        if (typeof unmaskedVendor === "string") {
+          parts.push(unmaskedVendor);
+        }
+      }
+    } catch {
+      // Ignore probe error
+    }
+    try {
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+    } catch {
+      // Ignore context cleanup error
+    }
+    cachedSoftwareWebGL = SOFTWARE_GL_RE.test(parts.join(" | "));
+    return cachedSoftwareWebGL;
+  } catch {
+    cachedSoftwareWebGL = false;
+    return false;
+  }
+}
+
 export function createCanvasTex(
   w: number,
   h: number,
@@ -55,7 +124,58 @@ export function createCanvasTex(
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeat[0], repeat[1]);
-  tex.anisotropy = 4;
+  tex.anisotropy = detectSoftwareWebGL() ? 1 : 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createProceduralStudioEnvTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext("2d");
+  if (ctx) {
+    // Studio ceiling -> neutral slate horizon -> grounded dark floor
+    const base = ctx.createLinearGradient(0, 0, 0, 128);
+    base.addColorStop(0.0, "#dce8f8");
+    base.addColorStop(0.24, "#6f8096");
+    base.addColorStop(0.5, "#2b3545");
+    base.addColorStop(0.75, "#191e28");
+    base.addColorStop(1.0, "#0e1218");
+    ctx.fillStyle = base;
+    ctx.fillRect(0, 0, 256, 128);
+
+    // Warm overhead softbox strip so brass coins, copper & brushed steel stay gleaming
+    const topStrip = ctx.createRadialGradient(108, 22, 4, 108, 22, 68);
+    topStrip.addColorStop(0.0, "rgba(255, 245, 224, 0.98)");
+    topStrip.addColorStop(0.35, "rgba(255, 226, 178, 0.72)");
+    topStrip.addColorStop(1.0, "rgba(255, 210, 150, 0.0)");
+    ctx.fillStyle = topStrip;
+    ctx.fillRect(0, 0, 256, 90);
+
+    // Gold/amber right bounce lobe
+    const warmSide = ctx.createRadialGradient(202, 54, 4, 202, 54, 48);
+    warmSide.addColorStop(0.0, "rgba(255, 218, 138, 0.85)");
+    warmSide.addColorStop(0.45, "rgba(245, 178, 72, 0.35)");
+    warmSide.addColorStop(1.0, "rgba(245, 158, 11, 0.0)");
+    ctx.fillStyle = warmSide;
+    ctx.fillRect(140, 0, 116, 120);
+
+    // Cyan/sky left rim bounce lobe
+    const coolSide = ctx.createRadialGradient(42, 50, 4, 42, 50, 52);
+    coolSide.addColorStop(0.0, "rgba(165, 232, 255, 0.85)");
+    coolSide.addColorStop(0.45, "rgba(76, 201, 240, 0.35)");
+    coolSide.addColorStop(1.0, "rgba(56, 189, 248, 0.0)");
+    ctx.fillStyle = coolSide;
+    ctx.fillRect(0, 0, 110, 120);
+
+    // Subtle crisp horizon specular band for curved coins & vault gears
+    ctx.fillStyle = "rgba(255, 250, 238, 0.32)";
+    ctx.fillRect(0, 58, 256, 4);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.mapping = THREE.EquirectangularReflectionMapping;
   tex.needsUpdate = true;
   return tex;
 }
@@ -377,7 +497,7 @@ export function createCutawayClipController(
       existing.push(plane);
     }
     mat.clippingPlanes = existing;
-    mat.clipShadows = true;
+    mat.clipShadows = !detectSoftwareWebGL();
     mat.side = THREE.DoubleSide;
     mat.needsUpdate = true;
   };
@@ -815,18 +935,30 @@ export function createStudioContext(
   let activeEnvId: EnvironmentId = "retail_checkout";
   const backdropCache = new Map<EnvironmentId, THREE.CanvasTexture>();
 
+  const isSoftwareGl = detectSoftwareWebGL(canvas);
+  const renderScale = isSoftwareGl ? 0.58 : 1.0;
+
+  canvas.style.width = "100%";
+  canvas.style.height = "100%";
+
   const renderer = new THREE.WebGLRenderer({
     canvas,
-    antialias: true,
+    antialias: !isSoftwareGl,
     preserveDrawingBuffer: true,
     powerPreference: "high-performance",
   });
   renderer.setPixelRatio(1);
-  renderer.setSize(curW, curH, false);
+  renderer.setSize(
+    Math.max(1, Math.round(curW * renderScale)),
+    Math.max(1, Math.round(curH * renderScale)),
+    false
+  );
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.04;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.type = isSoftwareGl
+    ? THREE.BasicShadowMap
+    : THREE.PCFShadowMap;
   renderer.localClippingEnabled = true;
 
   const scene = new THREE.Scene();
@@ -835,16 +967,24 @@ export function createStudioContext(
   scene.background = skyHero;
   scene.fog = new THREE.Fog(0x141c2b, 9, 22);
 
-  // RoomEnvironment PMREM cached ONCE per mount
+  // Environment reflection map: lightweight procedural equirect on CPU SwiftShader,
+  // full RoomEnvironment PMREM on hardware GPUs.
   let envRT: THREE.WebGLRenderTarget | null = null;
+  let envTex: THREE.CanvasTexture | null = null;
   try {
-    const envScene = new RoomEnvironment();
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    envRT = pmrem.fromScene(envScene, 0.04);
-    scene.environment = envRT.texture;
-    scene.environmentIntensity = 0.28;
-    envScene.dispose();
-    pmrem.dispose();
+    if (isSoftwareGl) {
+      envTex = createProceduralStudioEnvTexture();
+      scene.environment = envTex;
+      scene.environmentIntensity = 0.34;
+    } else {
+      const envScene = new RoomEnvironment();
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      envRT = pmrem.fromScene(envScene, 0.04);
+      scene.environment = envRT.texture;
+      scene.environmentIntensity = 0.28;
+      envScene.dispose();
+      pmrem.dispose();
+    }
   } catch {
     scene.environment = null;
   }
@@ -855,10 +995,16 @@ export function createStudioContext(
   const keyLight = new THREE.DirectionalLight(0xffe4c4, 2.35);
   keyLight.position.set(-5, 9, 6);
   keyLight.castShadow = true;
-  keyLight.shadow.mapSize.set(1024, 1024);
-  keyLight.shadow.bias = -0.00035;
-  keyLight.shadow.normalBias = 0.02;
-  keyLight.shadow.radius = 2.0;
+  if (isSoftwareGl) {
+    keyLight.shadow.mapSize.set(512, 512);
+    keyLight.shadow.bias = -0.0008;
+    keyLight.shadow.normalBias = 0.035;
+  } else {
+    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.bias = -0.00035;
+    keyLight.shadow.normalBias = 0.02;
+    keyLight.shadow.radius = 2.0;
+  }
   Object.assign(keyLight.shadow.camera, {
     left: -4.2,
     right: 4.2,
@@ -912,7 +1058,11 @@ export function createStudioContext(
     }
     curW = safeW;
     curH = safeH;
-    renderer.setSize(safeW, safeH, false);
+    renderer.setSize(
+      Math.max(1, Math.round(safeW * renderScale)),
+      Math.max(1, Math.round(safeH * renderScale)),
+      false
+    );
     camera.aspect = safeW / safeH;
     camera.updateProjectionMatrix();
   };
@@ -926,6 +1076,7 @@ export function createStudioContext(
     }
     backdropCache.clear();
     envRT?.dispose();
+    envTex?.dispose();
     renderer.dispose();
   };
 

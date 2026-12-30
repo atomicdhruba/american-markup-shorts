@@ -87,7 +87,7 @@ jobs:
     needs: precheck
     if: ${{ needs.precheck.outputs.should_run == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
 
     steps:
       - name: Checkout repository
@@ -157,7 +157,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           TELEGRAM_EXTRA_CHAT_IDS: ${{ secrets.TELEGRAM_EXTRA_CHAT_IDS || vars.TELEGRAM_EXTRA_CHAT_IDS }}
           PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
-          REMOTION_CONCURRENCY: "2"
+          REMOTION_CONCURRENCY: "1"
         run: |
           ARGS="--longform --run-id=${{ needs.precheck.outputs.run_id }}"
           if [ "${{ needs.precheck.outputs.dry_run }}" = "true" ]; then

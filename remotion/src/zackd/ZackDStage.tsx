@@ -6,7 +6,7 @@ import {
   type ClayCharacterHandle,
   type ClayCharacterMood,
 } from "./clayCharacter";
-import { createAllEnvironments, type EnvironmentRig } from "./environments";
+import { createEnvironment, type EnvironmentRig } from "./environments";
 import { createMacroRig, type MacroRigHandle } from "./macroRigs";
 import {
   clamp,
@@ -32,8 +32,10 @@ import {
 
 interface StudioRigCache {
   studio: StudioContext;
-  clay: ClayCharacterHandle;
+  readonly clay: ClayCharacterHandle | null;
+  getClay: () => ClayCharacterHandle;
   environments: Map<EnvironmentId, EnvironmentRig>;
+  getEnvironment: (id: EnvironmentId) => EnvironmentRig;
   rigs: Map<VisualRigId, MacroRigHandle>;
   getRig: (id: VisualRigId) => MacroRigHandle;
 }
@@ -389,7 +391,7 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
     [props.scenes, directive]
   );
 
-  // Initialize Three.js WebGL context + RoomEnvironment PMREM + all 6 sets ONCE per mount
+  // Initialize Three.js WebGL context ONCE per mount; lazily build environments, rigs & clay on demand
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) {
@@ -405,14 +407,30 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
     // Hide bare cyclorama fallback floor when grounded environments are active
     studio.tabletop.visible = false;
 
-    const environments = createAllEnvironments(directive.seed + 700);
-    for (const env of environments.values()) {
-      studio.scene.add(env.group);
-    }
+    const environments = new Map<EnvironmentId, EnvironmentRig>();
+    const getEnvironment = (id: EnvironmentId): EnvironmentRig => {
+      const existing = environments.get(id);
+      if (existing) {
+        return existing;
+      }
+      const created = createEnvironment(id, directive.seed + 700);
+      created.setVisible(false);
+      studio.scene.add(created.group);
+      environments.set(id, created);
+      return created;
+    };
 
-    const clay = createClayCharacter(directive.seed + 404);
-    clay.root.visible = false;
-    studio.scene.add(clay.root);
+    let clay: ClayCharacterHandle | null = null;
+    const getClay = (): ClayCharacterHandle => {
+      if (clay) {
+        return clay;
+      }
+      const created = createClayCharacter(directive.seed + 404);
+      created.root.visible = false;
+      studio.scene.add(created.root);
+      clay = created;
+      return created;
+    };
 
     const rigs = new Map<VisualRigId, MacroRigHandle>();
     const getRig = (id: VisualRigId): MacroRigHandle => {
@@ -427,15 +445,23 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
       return created;
     };
 
-    // Pre-warm primary hero rig immediately so Frame 0 renders synchronously
+    // Pre-warm primary hero rig and initial environment only so Frame 0 renders synchronously
     getRig(directive.rig);
-    const initEnv = environments.get(directive.environmentId);
-    if (initEnv) {
-      initEnv.setVisible(true);
-    }
+    const initEnv = getEnvironment(directive.environmentId);
+    initEnv.setVisible(true);
     studio.setEnvironment(directive.environmentId);
 
-    cacheRef.current = { studio, clay, environments, rigs, getRig };
+    cacheRef.current = {
+      studio,
+      get clay() {
+        return clay;
+      },
+      getClay,
+      environments,
+      getEnvironment,
+      rigs,
+      getRig,
+    };
 
     return () => {
       cacheRef.current = null;
@@ -451,7 +477,15 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
     if (!cache) {
       return;
     }
-    const { studio, clay, environments, rigs, getRig } = cache;
+    const {
+      studio,
+      clay: loadedClay,
+      getClay,
+      environments,
+      getEnvironment,
+      rigs,
+      getRig,
+    } = cache;
     studio.resize(width, height);
 
     const { slot, localFrame, localProgress } = findActiveSlot(plan, currentFrame);
@@ -466,19 +500,15 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
       slot.cutawayStyle
     );
 
-    // Switch grounded environment set + matching high-contrast 3-point lighting preset
+    // Switch grounded environment set lazily + matching high-contrast 3-point lighting preset
+    const activeEnv = getEnvironment(slot.environmentId);
     if (studio.getEnvironmentId() !== slot.environmentId) {
       studio.setEnvironment(slot.environmentId);
     }
-    let activeEnv: EnvironmentRig | undefined;
     for (const [envId, env] of environments) {
-      const isActive = envId === slot.environmentId;
-      env.setVisible(isActive);
-      if (isActive) {
-        activeEnv = env;
-      }
+      env.setVisible(envId === slot.environmentId);
     }
-    activeEnv?.update(time, slot.beat);
+    activeEnv.update(time, slot.beat);
 
     // On solo human aftermath closer, hide all macro rigs so S6 never echoes S0's terminal
     const soloHumanAftermath = slot.beat === "aftermath";
@@ -515,17 +545,20 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
     // True human-to-prop scale standing cleanly BEHIND counter rear edge (z = -0.58)
     // clayCharacter: feet=0, waist=0.88, crown=1.715 -> root at y=-0.84 clears slab cleanly
     const showClay = soloHumanAftermath || (slot.beat === "establishing" && slot.showClayOverlay);
-    clay.root.visible = showClay;
+    const activeClay = showClay ? getClay() : loadedClay;
+    if (activeClay) {
+      activeClay.root.visible = showClay;
+    }
 
-    if (showClay) {
+    if (showClay && activeClay) {
       if (soloHumanAftermath) {
-        clay.root.position.set(0, -0.84, -0.78);
-        clay.root.rotation.set(0, 0.16, 0);
-        clay.root.scale.setScalar(1.02);
+        activeClay.root.position.set(0, -0.84, -0.78);
+        activeClay.root.rotation.set(0, 0.16, 0);
+        activeClay.root.scale.setScalar(1.02);
       } else {
-        clay.root.position.set(-0.46, -0.84, -0.92);
-        clay.root.rotation.set(0, 0.28, 0);
-        clay.root.scale.setScalar(0.92);
+        activeClay.root.position.set(-0.46, -0.84, -0.92);
+        activeClay.root.rotation.set(0, 0.28, 0);
+        activeClay.root.scale.setScalar(0.92);
         activeRig.root.position.set(0.36, 0, 0.3);
         activeRig.root.rotation.set(0, -0.2, 0);
         activeRig.root.scale.setScalar(0.86);
@@ -635,7 +668,7 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
       });
     }
 
-    if (showClay) {
+    if (showClay && activeClay) {
       const timeMs = (currentFrame / Math.max(1, effectiveFps)) * 1000;
       const mouthOpen = getCaptionMouthOpen(slot.captions, timeMs, time);
       const mood: ClayCharacterMood =
@@ -644,7 +677,7 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
           : activeShot.shotType === "hand_macro"
             ? "worried"
             : "neutral";
-      clay.update({
+      activeClay.update({
         time,
         beat: slot.beat,
         xray: soloHumanAftermath ? 0.35 : 0,
@@ -657,9 +690,10 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
     }
 
     // Subtle restrained practical accent glow near active cutaway interior (or wallet on solo closer)
-    const worldFocus = soloHumanAftermath
-      ? clay.anatomyFocusWorld
-      : activeRig.focusAnchor.getWorldPosition(new THREE.Vector3());
+    const worldFocus =
+      soloHumanAftermath && activeClay
+        ? activeClay.anatomyFocusWorld
+        : activeRig.focusAnchor.getWorldPosition(new THREE.Vector3());
     studio.glowLight.position.copy(worldFocus).add(new THREE.Vector3(0, 0.24, 0.32));
     studio.glowLight.intensity = !soloHumanAftermath && xray > 0.15 ? 0.55 * payoff : 0.18;
 
