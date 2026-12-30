@@ -222,12 +222,3 @@ jobs:
             -d chat_id="${TELEGRAM_CHAT_ID}" \
             -d text="❌ American Markup 16:9 Deep Dive FAILED. Check: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
             || echo "Telegram alert delivery failed"
-
-      - name: Upload rendered Deep Dive MP4 artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: deep-dive-${{ github.run_id }}
-          path: out/*.mp4
-          retention-days: 7
-          if-no-files-found: ignore

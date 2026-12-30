@@ -40,15 +40,6 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python -u -m pipeline.main --weekly
 
-      - name: Upload Neon backup artifact
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: neon-backup-${{ github.run_id }}
-          path: backups/
-          retention-days: 90
-          if-no-files-found: ignore
-
       - name: Alert on failure via Telegram
         if: failure() || cancelled()
         env:

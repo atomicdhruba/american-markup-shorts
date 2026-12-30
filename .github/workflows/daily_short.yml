@@ -224,12 +224,3 @@ jobs:
             -d chat_id="${TELEGRAM_CHAT_ID}" \
             -d text="❌ American Markup pipeline FAILED for $(date -u +%Y-%m-%d). Check: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
             || echo "Telegram alert delivery failed (non-critical)"
-
-      - name: Upload rendered MP4 as temporary CI artifact (7-day retention)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: short-output-${{ github.run_id }}
-          path: out/*.mp4
-          retention-days: 7
-          if-no-files-found: ignore
