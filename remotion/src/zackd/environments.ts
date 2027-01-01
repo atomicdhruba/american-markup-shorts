@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { createCanvasTex, mulberry32 } from "./studioCore";
+import { createCanvasTex, getRadialGlowTexture, mulberry32 } from "./studioCore";
 import type { CameraBeat, EnvironmentId } from "./types";
 
 export interface EnvironmentRig {
@@ -272,6 +272,56 @@ function buildInstancedCounter(
   return g;
 }
 
+// ---------- Shared zero-light practical halo & desk bounce helpers ----------
+
+function addLightHaloSprite(
+  parent: THREE.Object3D,
+  x: number,
+  y: number,
+  z: number,
+  scale: number,
+  colorHex: number,
+  opacity = 0.42
+): THREE.Sprite {
+  const mat = new THREE.SpriteMaterial({
+    map: getRadialGlowTexture(),
+    color: colorHex,
+    transparent: true,
+    opacity,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const sprite = new THREE.Sprite(mat);
+  sprite.position.set(x, y, z);
+  sprite.scale.set(scale, scale, 1);
+  parent.add(sprite);
+  return sprite;
+}
+
+function addSurfaceGlowPool(
+  parent: THREE.Object3D,
+  x: number,
+  y: number,
+  z: number,
+  radius: number,
+  colorHex: number,
+  opacity = 0.16
+): THREE.Mesh {
+  const mat = new THREE.MeshBasicMaterial({
+    map: getRadialGlowTexture(),
+    color: colorHex,
+    transparent: true,
+    opacity,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const mesh = new THREE.Mesh(new THREE.CircleGeometry(radius, 20), mat);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.set(x, y, z);
+  parent.add(mesh);
+  return mesh;
+}
+
 // ---------- Shared room landmark helper (analog wall clock, zero texture cost) ----------
 
 function buildWallClock(radius = 0.34): THREE.Group {
@@ -420,6 +470,7 @@ function buildRetailCheckout(seed: number): EnvironmentRig {
   const laneSign = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.22, 0.22), laneGlowMat);
   laneSign.position.set(-1.95, 2.52, -1.65);
   group.add(laneSign);
+  addLightHaloSprite(group, -1.95, 2.52, -1.65, 1.05, 0xffd79e, 0.34);
 
   // Overhead warm pendant track strip (visual depth cue, zero extra PointLight)
   const trackBar = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.08, 0.14), rackMat);
@@ -434,7 +485,9 @@ function buildRetailCheckout(seed: number): EnvironmentRig {
     bulb.rotation.x = Math.PI / 2;
     bulb.position.set(i * 1.45, 2.8, -0.8);
     group.add(bulb);
+    addLightHaloSprite(group, i * 1.45, 2.74, -0.8, 0.92, 0xffdfad, 0.32);
   }
+  addSurfaceGlowPool(group, 0, 0.004, 0.16, 1.25, 0xffe4b8, 0.14);
 
   return {
     id: "retail_checkout",
@@ -737,6 +790,8 @@ function buildBankVaultDesk(seed: number): EnvironmentRig {
     const shade = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.2), shadeMat);
     shade.position.set(sx * 2.15, 0.6, -0.32);
     group.add(shade);
+    addLightHaloSprite(group, sx * 2.15, 0.56, -0.32, 0.96, 0xffd27a, 0.36);
+    addSurfaceGlowPool(group, sx * 2.15, 0.004, -0.22, 0.68, 0xffd27a, 0.18);
   }
 
   return {
@@ -969,6 +1024,7 @@ function buildSubscriptionOffice(seed: number): EnvironmentRig {
   );
   lampShade.position.set(2.48, 1.32, -2.42);
   group.add(lampShade);
+  addLightHaloSprite(group, 2.48, 1.32, -2.42, 1.28, 0xffdca3, 0.38);
 
   return {
     id: "subscription_office",
@@ -1067,6 +1123,8 @@ function buildWarehouseScaleBay(seed: number): EnvironmentRig {
   );
   lampStrip.position.set(0, 3.02, -0.5);
   group.add(lampStrip);
+  addLightHaloSprite(group, 0, 2.86, -0.5, 1.85, 0xffdfa8, 0.36);
+  addSurfaceGlowPool(group, 0, 0.004, 0.08, 1.35, 0xffe4b5, 0.14);
 
   return {
     id: "warehouse_scale_bay",
@@ -1427,6 +1485,7 @@ function buildClinicPharmacyCounter(seed: number): EnvironmentRig {
   const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.16, 0.05), crossMat);
   crossH.position.set(0, 2.2, -3.6);
   group.add(crossH);
+  addLightHaloSprite(group, 0, 2.2, -3.55, 1.35, 0x2dd4bf, 0.34);
 
   // Subtle frosted partition divider panel on left side (no blur/clearcoat!)
   const frostedMat = new THREE.MeshStandardMaterial({
@@ -1616,6 +1675,7 @@ function buildPortCustomsDock(seed: number): EnvironmentRig {
   );
   bayLight.position.set(0, 2.98, -0.6);
   group.add(bayLight);
+  addLightHaloSprite(group, 0, 2.92, -0.6, 1.65, 0xffd28c, 0.32);
 
   return {
     id: "port_customs_dock",
@@ -2267,7 +2327,14 @@ function buildSuburbanStreetPlot(seed: number): EnvironmentRig {
   lampGlobes.instanceMatrix.needsUpdate = true;
   group.add(lampPosts, lampGlobes);
 
-  return {
+    // Warm atmospheric pool + contact anchor ring so lanterns glow and cast soft sidewalk bounce
+    for (let i = 0; i < 4; i++) {
+      const lz = -2.45 - i * 1.65;
+      for (const lx of [-0.96, 0.96] as const) {
+        addLightHaloSprite(group, lx, -0.45 + 1.4, lz, 0.56, 0xffe4a8, 0.36);
+      }
+    }
+    return {
     id: "suburban_street_plot",
     group,
     update: (time, beat) => {

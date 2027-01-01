@@ -164,7 +164,8 @@ function clearDynamicGroup(group: THREE.Group): void {
 
   group.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
-    if (mesh.isMesh) {
+    const line = obj as THREE.LineSegments;
+    if (mesh.isMesh || line.isLineSegments) {
       if (mesh.geometry) {
         geometries.add(mesh.geometry);
       }
@@ -1081,6 +1082,8 @@ export function buildProceduralDioramaRig(seed = 101): MacroRigHandle {
   let domeGlassMat: THREE.MeshStandardMaterial | null = null;
   let flowPips: THREE.Mesh[] = [];
   let flowPipMat: THREE.MeshStandardMaterial | null = null;
+  let wireCageMat: THREE.LineBasicMaterial | null = null;
+  let wireCageGroup: THREE.Group | null = null;
   let activeLayout: DioramaLayout = "stack_vs_board";
   let lastCutawayStyle: CutawayStyle = "cross_section";
   let hasBuilt = false;
@@ -1093,6 +1096,8 @@ export function buildProceduralDioramaRig(seed = 101): MacroRigHandle {
     backdropLedMat = null;
     domeGlassMat = null;
     flowPipMat = null;
+    wireCageMat = null;
+    wireCageGroup = null;
 
     const rawSpec =
       state.custom3dScene && state.custom3dScene.parts && state.custom3dScene.parts.length > 0
@@ -1256,10 +1261,18 @@ export function buildProceduralDioramaRig(seed = 101): MacroRigHandle {
         roughness: 0.22,
         metalness: 0.1,
       });
-      const pipGeo = new THREE.BoxGeometry(0.036, 0.006, 0.07);
-      for (const px of [-0.3, -0.255, 0.255, 0.3] as const) {
+      // Subtle pointed 3D chevron conduits along pipeline rail (gliding smoothly forward)
+      const chevronShape = new THREE.Shape();
+      chevronShape.moveTo(-0.022, -0.028);
+      chevronShape.lineTo(0.024, 0);
+      chevronShape.lineTo(-0.022, 0.028);
+      chevronShape.lineTo(-0.008, 0);
+      chevronShape.closePath();
+      const pipGeo = new THREE.ExtrudeGeometry(chevronShape, { depth: 0.008, bevelEnabled: false });
+      pipGeo.rotateX(Math.PI / 2);
+      for (const px of [-0.32, -0.22, 0.22, 0.32] as const) {
         const pip = new THREE.Mesh(pipGeo, flowPipMat);
-        pip.position.set(px, PLINTH_TOP_Y + 0.004, railZ);
+        pip.position.set(px, PLINTH_TOP_Y + 0.007, railZ);
         dynamicGroup.add(pip);
         flowPips.push(pip);
       }
@@ -1422,8 +1435,29 @@ export function buildProceduralDioramaRig(seed = 101): MacroRigHandle {
       }
     }
 
-    // Attach all scaled parts flush onto plinth / pad top
-    for (const item of builtList) {
+    // Grounded soft contact-shadow discs + Attach all scaled parts flush onto plinth / pad top
+    const aoTex = getCachedPropTexture("dio_contact_ao_ring", 64, 64, (ctx, w, h) => {
+      const g = ctx.createRadialGradient(w * 0.5, h * 0.5, 2, w * 0.5, h * 0.5, w * 0.48);
+      g.addColorStop(0.0, "rgba(4, 8, 16, 0.52)");
+      g.addColorStop(0.62, "rgba(4, 8, 16, 0.24)");
+      g.addColorStop(1.0, "rgba(4, 8, 16, 0.0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+    });
+    const aoMat = new THREE.MeshBasicMaterial({
+      map: aoTex,
+      transparent: true,
+      depthWrite: false,
+    });
+
+    for (let idx = 0; idx < builtList.length; idx++) {
+      const item = builtList[idx];
+      const effR = clamp(item.boundsRadius * item.scale * 1.14, 0.14, 0.46);
+      const aoDisk = new THREE.Mesh(new THREE.CircleGeometry(effR, 20), aoMat);
+      aoDisk.rotation.x = -Math.PI / 2;
+      aoDisk.position.set(item.slot.x, item.slot.y + 0.0014, item.slot.z);
+      dynamicGroup.add(aoDisk);
+
       item.built.root.position.set(item.slot.x, item.slot.y, item.slot.z);
       item.built.root.rotation.set(0, item.slot.rotY, 0);
       item.built.root.scale.setScalar(item.scale);
@@ -1435,6 +1469,45 @@ export function buildProceduralDioramaRig(seed = 101): MacroRigHandle {
         effRadius: item.boundsRadius * item.scale,
         role: item.role,
       });
+
+      // Technical subdivision-wireframe scan cage overlay on primary hero body during X-ray teardown sweep
+      if (idx === 0) {
+        const cage = new THREE.Group();
+        const cageMat = new THREE.LineBasicMaterial({
+          color: 0x7dd3fc,
+          transparent: true,
+          opacity: 0.0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        wireCageMat = cageMat;
+        let meshCount = 0;
+        item.built.root.updateMatrixWorld(true);
+        item.built.root.traverse((child) => {
+          if (meshCount >= 8) return;
+          const m = child as THREE.Mesh;
+          if (!m.isMesh || !m.geometry) return;
+          const posAttr = m.geometry.getAttribute("position");
+          if (!posAttr || posAttr.count < 8 || posAttr.count > 3200) return;
+          const edges = new THREE.EdgesGeometry(m.geometry, 18);
+          const lines = new THREE.LineSegments(edges, cageMat);
+          lines.matrixAutoUpdate = false;
+          lines.matrix.copy(item.built.root.matrixWorld).invert().multiply(m.matrixWorld);
+          cage.add(lines);
+          meshCount++;
+        });
+        if (meshCount > 0) {
+          cage.position.copy(item.built.root.position);
+          cage.rotation.copy(item.built.root.rotation);
+          cage.scale.copy(item.built.root.scale).multiplyScalar(1.012);
+          cage.visible = false;
+          dynamicGroup.add(cage);
+          wireCageGroup = cage;
+        } else {
+          cageMat.dispose();
+          wireCageMat = null;
+        }
+      }
     }
 
     const heroEntry =
@@ -1496,8 +1569,17 @@ export function buildProceduralDioramaRig(seed = 101): MacroRigHandle {
     if (flowPips.length > 0 && flowPipMat) {
       flowPipMat.emissiveIntensity = 0.62 + 0.34 * pulse;
       for (let i = 0; i < flowPips.length; i++) {
-        const ph = ((t * 1.4 + i * 0.22) % 1 + 1) % 1;
-        flowPips[i].scale.set(0.85 + 0.3 * Math.sin(ph * Math.PI), 1, 1);
+        const ph = ((t * 1.65 + i * 0.24) % 1 + 1) % 1;
+        flowPips[i].scale.setScalar(0.84 + 0.34 * Math.sin(ph * Math.PI));
+      }
+    }
+
+    // Pulse technical wireframe teardown cage transiently while X-ray slices open (0.04..0.78), then dissolve to solid PBR
+    if (wireCageGroup && wireCageMat) {
+      const scanWave = xray > 0.04 && xray < 0.78 ? Math.sin(clamp((xray - 0.04) / 0.74) * Math.PI) : 0;
+      wireCageGroup.visible = scanWave > 0.02;
+      if (wireCageGroup.visible) {
+        wireCageMat.opacity = clamp(scanWave * 0.84, 0, 0.86);
       }
     }
 

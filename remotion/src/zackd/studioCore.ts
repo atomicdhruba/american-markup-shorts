@@ -131,53 +131,149 @@ export function createCanvasTex(
 
 function createProceduralStudioEnvTexture(): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
-  canvas.width = 256;
-  canvas.height = 128;
+  canvas.width = 512;
+  canvas.height = 256;
   const ctx = canvas.getContext("2d");
   if (ctx) {
-    // Bright crisp Zack D studio sky -> readable slate horizon -> grounded bounce floor
-    const base = ctx.createLinearGradient(0, 0, 0, 128);
-    base.addColorStop(0.0, "#eef5fc");
-    base.addColorStop(0.28, "#9fb4cc");
-    base.addColorStop(0.54, "#52657d");
-    base.addColorStop(0.78, "#334155");
-    base.addColorStop(1.0, "#222b38");
+    // High-contrast HDRI-style architectural sky dome + crisp studio softbox horizon for PMREM specular glints
+    const base = ctx.createLinearGradient(0, 0, 0, 256);
+    base.addColorStop(0.0, "#f8fbff");
+    base.addColorStop(0.24, "#bdd6f2");
+    base.addColorStop(0.47, "#647a96");
+    base.addColorStop(0.50, "#e6edf7"); // Crisp specular skyline horizon break
+    base.addColorStop(0.54, "#3b4c63");
+    base.addColorStop(0.82, "#1f2937");
+    base.addColorStop(1.0, "#111827");
     ctx.fillStyle = base;
-    ctx.fillRect(0, 0, 256, 128);
+    ctx.fillRect(0, 0, 512, 256);
 
-    // Warm overhead softbox strip so brass coins, copper & brushed steel stay gleaming
-    const topStrip = ctx.createRadialGradient(108, 22, 4, 108, 22, 68);
-    topStrip.addColorStop(0.0, "rgba(255, 245, 224, 0.98)");
-    topStrip.addColorStop(0.35, "rgba(255, 226, 178, 0.72)");
-    topStrip.addColorStop(1.0, "rgba(255, 210, 150, 0.0)");
-    ctx.fillStyle = topStrip;
-    ctx.fillRect(0, 0, 256, 90);
+    // Crisp overhead architectural skylight softbox strip (creates sharp rectangular reflections on glass/metal)
+    ctx.fillStyle = "rgba(255, 252, 244, 0.96)";
+    ctx.fillRect(110, 20, 290, 28);
+    ctx.fillStyle = "rgba(255, 244, 214, 0.55)";
+    ctx.fillRect(88, 14, 336, 44);
 
-    // Gold/amber right bounce lobe
-    const warmSide = ctx.createRadialGradient(202, 54, 4, 202, 54, 48);
-    warmSide.addColorStop(0.0, "rgba(255, 218, 138, 0.85)");
-    warmSide.addColorStop(0.45, "rgba(245, 178, 72, 0.35)");
+    // Warm key softbox panel (right-front specular reflection on brass, gold coins & lacquered trim)
+    const warmSide = ctx.createRadialGradient(388, 96, 8, 388, 96, 92);
+    warmSide.addColorStop(0.0, "rgba(255, 236, 178, 0.98)");
+    warmSide.addColorStop(0.38, "rgba(251, 191, 92, 0.62)");
     warmSide.addColorStop(1.0, "rgba(245, 158, 11, 0.0)");
     ctx.fillStyle = warmSide;
-    ctx.fillRect(140, 0, 116, 120);
+    ctx.fillRect(280, 0, 232, 190);
+    ctx.fillStyle = "rgba(255, 245, 218, 0.86)";
+    ctx.fillRect(362, 68, 52, 46);
 
-    // Cyan/sky left rim bounce lobe
-    const coolSide = ctx.createRadialGradient(42, 50, 4, 42, 50, 52);
-    coolSide.addColorStop(0.0, "rgba(165, 232, 255, 0.85)");
-    coolSide.addColorStop(0.45, "rgba(76, 201, 240, 0.35)");
+    // Cool sky/cyan left rim softbox panel (edge separation on steel & dark housings)
+    const coolSide = ctx.createRadialGradient(92, 92, 8, 92, 92, 96);
+    coolSide.addColorStop(0.0, "rgba(186, 240, 255, 0.96)");
+    coolSide.addColorStop(0.42, "rgba(76, 201, 240, 0.56)");
     coolSide.addColorStop(1.0, "rgba(56, 189, 248, 0.0)");
     ctx.fillStyle = coolSide;
-    ctx.fillRect(0, 0, 110, 120);
+    ctx.fillRect(0, 0, 210, 190);
+    ctx.fillStyle = "rgba(224, 246, 255, 0.82)";
+    ctx.fillRect(72, 66, 44, 42);
 
-    // Subtle crisp horizon specular band for curved coins & vault gears
-    ctx.fillStyle = "rgba(255, 250, 238, 0.32)";
-    ctx.fillRect(0, 58, 256, 4);
+    // Bright horizon rim specular band
+    ctx.fillStyle = "rgba(255, 250, 240, 0.58)";
+    ctx.fillRect(0, 123, 512, 6);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.mapping = THREE.EquirectangularReflectionMapping;
   tex.needsUpdate = true;
   return tex;
+}
+
+let cachedGlowTexture: THREE.CanvasTexture | null = null;
+
+/**
+ * Shared 64x64 additive radial falloff sprite texture for practical room lamp/LED halos (zero per-frame cost).
+ */
+export function getRadialGlowTexture(): THREE.CanvasTexture {
+  if (cachedGlowTexture) {
+    return cachedGlowTexture;
+  }
+  cachedGlowTexture = createCanvasTex(64, 64, (ctx, w, h) => {
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const g = ctx.createRadialGradient(cx, cy, 1, cx, cy, w * 0.48);
+    g.addColorStop(0.0, "rgba(255, 255, 255, 1.0)");
+    g.addColorStop(0.24, "rgba(255, 255, 255, 0.62)");
+    g.addColorStop(0.58, "rgba(255, 255, 255, 0.16)");
+    g.addColorStop(1.0, "rgba(255, 255, 255, 0.0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+  });
+  cachedGlowTexture.wrapS = THREE.ClampToEdgeWrapping;
+  cachedGlowTexture.wrapT = THREE.ClampToEdgeWrapping;
+  return cachedGlowTexture;
+}
+
+export interface StudioAtmosphereHandle {
+  readonly points: THREE.Points;
+  readonly update: (time: number, accentHex: string) => void;
+}
+
+/**
+ * Lightweight floating light-cone dust motes for living camera parallax across depth planes.
+ */
+export function createStudioAtmosphere(seed = 909): StudioAtmosphereHandle {
+  const count = 22;
+  const rng = mulberry32(seed);
+  const basePos = new Float32Array(count * 3);
+  const positions = new Float32Array(count * 3);
+  const phases = new Float32Array(count);
+
+  for (let i = 0; i < count; i++) {
+    const x = (rng() - 0.5) * 4.8;
+    const y = 0.28 + rng() * 2.15;
+    const z = -3.1 + rng() * 3.8;
+    basePos[i * 3] = x;
+    basePos[i * 3 + 1] = y;
+    basePos[i * 3 + 2] = z;
+    positions[i * 3] = x;
+    positions[i * 3 + 1] = y;
+    positions[i * 3 + 2] = z;
+    phases[i] = rng() * Math.PI * 2;
+  }
+
+  const geo = new THREE.BufferGeometry();
+  const posAttr = new THREE.BufferAttribute(positions, 3);
+  geo.setAttribute("position", posAttr);
+
+  const mat = new THREE.PointsMaterial({
+    color: 0xe2f2ff,
+    map: getRadialGlowTexture(),
+    size: 0.068,
+    sizeAttenuation: true,
+    transparent: true,
+    opacity: 0.36,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+
+  const points = new THREE.Points(geo, mat);
+  points.name = "studioAtmosphereMotes";
+  points.frustumCulled = false;
+
+  const baseWhite = new THREE.Color(0xf8fafc);
+  const tmpTint = new THREE.Color();
+
+  const update = (time: number, accentHex: string) => {
+    for (let i = 0; i < count; i++) {
+      const ph = phases[i];
+      positions[i * 3] = basePos[i * 3] + Math.sin(time * 0.42 + ph) * 0.14;
+      positions[i * 3 + 1] = basePos[i * 3 + 1] + Math.cos(time * 0.55 + ph * 1.3) * 0.1;
+      positions[i * 3 + 2] = basePos[i * 3 + 2] + Math.sin(time * 0.33 + ph * 0.7) * 0.09;
+    }
+    posAttr.needsUpdate = true;
+    if (/^#[0-9A-Fa-f]{6}$/.test(accentHex)) {
+      tmpTint.set(accentHex).lerp(baseWhite, 0.72);
+      mat.color.copy(tmpTint);
+    }
+  };
+
+  return { points, update };
 }
 
 export interface EnvironmentLightingPreset {
@@ -1192,7 +1288,8 @@ export function applyEnvironmentContext(
   ctx.hemiLight.intensity = preset.hemiIntensity;
 
   ctx.renderer.toneMappingExposure = preset.exposure;
-  ctx.scene.environmentIntensity = preset.envIntensity;
+  // Lift specular reflection clarity so coins, chrome dividers, glass & screens reflect studio softboxes cleanly
+  ctx.scene.environmentIntensity = Math.min(0.95, Math.max(0.72, preset.envIntensity + 0.22));
 
   return preset;
 }
@@ -1271,26 +1368,29 @@ export function createStudioContext(
   scene.background = skyHero;
   scene.fog = new THREE.Fog(0x2b384d, 11, 28);
 
-  // Environment reflection map: lightweight procedural equirect on CPU SwiftShader,
-  // full RoomEnvironment PMREM on hardware GPUs.
+  // Environment reflection map: one-time PMREM prefilter from crisp studio dome + softboxes
+  // so metallic, glass & glossy surfaces catch sharp sky/softbox highlights on both Swangle and GPU!
   let envRT: THREE.WebGLRenderTarget | null = null;
   let envTex: THREE.CanvasTexture | null = null;
   try {
+    const pmrem = new THREE.PMREMGenerator(renderer);
     if (isSoftwareGl) {
       envTex = createProceduralStudioEnvTexture();
-      scene.environment = envTex;
-      scene.environmentIntensity = 0.58;
+      envRT = pmrem.fromEquirectangular(envTex);
+      scene.environment = envRT.texture;
+      scene.environmentIntensity = 0.82;
     } else {
       const envScene = new RoomEnvironment();
-      const pmrem = new THREE.PMREMGenerator(renderer);
       envRT = pmrem.fromScene(envScene, 0.04);
       scene.environment = envRT.texture;
-      scene.environmentIntensity = 0.54;
+      scene.environmentIntensity = 0.78;
       envScene.dispose();
-      pmrem.dispose();
     }
+    pmrem.dispose();
   } catch {
-    scene.environment = null;
+    envTex = envTex ?? createProceduralStudioEnvTexture();
+    scene.environment = envTex;
+    scene.environmentIntensity = 0.72;
   }
 
   const camera = new THREE.PerspectiveCamera(34, curW / Math.max(1, curH), 0.05, 160);

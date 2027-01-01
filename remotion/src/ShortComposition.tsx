@@ -501,6 +501,8 @@ export const ShortComposition: React.FC<ShortProps> = (props) => {
         const bridgeFrom = Math.max(0, scene.startFrame - 5);
         const cutFrame = scene.startFrame - bridgeFrom;
         const transitionKind = scene.transitionIn ?? resolveTransitionKind(idx);
+        const hasLeadingSweep =
+          scene.sfx === "whoosh" || scene.sfx === "xray_scan" || scene.sfx === "riser_snap";
         return (
           <Sequence
             key={`bridge-${idx}`}
@@ -513,6 +515,11 @@ export const ShortComposition: React.FC<ShortProps> = (props) => {
               accentColor={progressTheme.accentPrimary}
               cutFrame={cutFrame}
             />
+            {!hasLeadingSweep ? (
+              <Sequence from={Math.max(0, cutFrame - 3)} durationInFrames={11}>
+                <Audio src={staticFile("sfx/whoosh.wav")} volume={0.18} />
+              </Sequence>
+            ) : null}
           </Sequence>
         );
       })}

@@ -8027,6 +8027,14 @@ def test_six_scene_offline_props_guarantee_xray_and_pov_and_topic_popups() -> No
                 assert "\u2014" not in (wp.subtext or "") and "\u2013" not in (wp.subtext or "")
 
 
+def test_supported_sfx_includes_cinema_foley_cues() -> None:
+    from pipeline.tts_kokoro import resolve_sfx_file
+
+    for cue in ("whoosh", "pen_scratch", "slam_thud", "bell_ding", "dramatic_sting", "sparkle_chime"):
+        assert resolve_sfx_file(cue) == f"sfx/{cue}.wav"
+    assert resolve_sfx_file("nonexistent_sfx") == "sfx/whoosh.wav"
+
+
 
 
 

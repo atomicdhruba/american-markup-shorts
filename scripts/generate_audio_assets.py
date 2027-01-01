@@ -206,15 +206,24 @@ def make_whoosh(out_path: Path) -> None:
     mid_fc = 190.0 + 820.0 * (np.sin(np.pi * u) ** 1.3)
     mid_air = _swept_noise(n, rng, mid_fc, q_oct=0.78, n_bands=8, min_hz=150.0, max_hz=1600.0) * env * 0.58
 
-    # Silk upper-air edge rolled off cleanly above 5.8 kHz
-    air_fc = 920.0 + 2450.0 * (np.sin(np.pi * u) ** 1.7)
-    silk = _fft_lowpass(
-        _swept_noise(n, rng, air_fc, q_oct=0.68, n_bands=8, min_hz=680.0, max_hz=4800.0),
-        5800.0,
-        roll_oct=0.55,
-    ) * (env ** 1.5) * 0.24
+    # Silk upper-air edge + crisp luminous beam shimmer glinting near wipe peak
+    air_fc = 920.0 + 2750.0 * (np.sin(np.pi * u) ** 1.65)
+    silk = (
+        _fft_lowpass(
+            _swept_noise(n, rng, air_fc, q_oct=0.68, n_bands=8, min_hz=680.0, max_hz=5200.0),
+            6200.0,
+            roll_oct=0.55,
+        )
+        * (env ** 1.45)
+        * 0.28
+    )
+    glint_env = np.exp(-((u - 0.48) / 0.16) ** 2)
+    beam_glint = (
+        0.55 * np.sin(2.0 * np.pi * np.cumsum(1480.0 + 920.0 * np.sin(np.pi * u)) / SR)
+        + 0.45 * np.sin(2.0 * np.pi * np.cumsum(2220.0 + 1380.0 * np.sin(np.pi * u)) / SR)
+    ) * glint_env * 0.045
 
-    mono = _soft_saturate(sub_air + sub_body + mid_air + silk, drive=1.35)
+    mono = _soft_saturate(sub_air + sub_body + mid_air + silk + beam_glint, drive=1.35)
     # Keep sub mono-centered; sweep mid/upper L -> R across whip-pan
     low = _fft_lowpass(mono, 210.0)
     hi = mono - low
@@ -811,6 +820,41 @@ def make_dramatic_sting(out_path: Path) -> None:
     _write_wav(out_path, _normalize_dbfs(stereo, target_dbfs=-1.5))
 
 
+def make_sparkle_chime(out_path: Path) -> None:
+    """Silky optical-reveal glass shimmer chord (for lighting/X-ray/technique unlock beats)."""
+    dur = 0.42
+    n = int(SR * dur)
+    t = np.linspace(0.0, dur, n, endpoint=False)
+    rng = np.random.default_rng(1297)
+
+    # Crystalline stacked fourths/fifths (E6, B6, E7, F#7) staggered gently across 38ms
+    partials = (
+        (0.000, 1318.51, 8.5, 0.34),
+        (0.014, 1975.53, 10.5, 0.28),
+        (0.026, 2637.02, 13.0, 0.22),
+        (0.038, 2959.96, 15.5, 0.14),
+    )
+    left = np.zeros(n, dtype=np.float64)
+    right = np.zeros(n, dtype=np.float64)
+    for delay_s, freq, dec, amp in partials:
+        pt = np.maximum(0.0, t - delay_s)
+        pg = (t >= delay_s).astype(np.float64)
+        att = 1.0 - np.exp(-320.0 * pt)
+        env = att * np.exp(-dec * pt) * pg
+        left += np.sin(2.0 * np.pi * freq * 0.999 * pt) * env * amp
+        right += np.sin(2.0 * np.pi * freq * 1.001 * pt) * env * amp
+
+    air = (
+        _fft_bandpass(rng.normal(0.0, 1.0, n), 4200.0, 9600.0)
+        * (1.0 - np.exp(-140.0 * t))
+        * np.exp(-9.0 * t)
+        * 0.08
+    )
+    left = _soft_saturate(left + air, drive=1.12)
+    right = _soft_saturate(right + air * 0.92, drive=1.12)
+    _write_wav(out_path, _normalize_dbfs(np.stack([left, right], axis=1), target_dbfs=-2.0))
+
+
 # ---------------------------------------------------------------------------
 # Background music beds (CC0 Freesound download with procedural offline fallback)
 # ---------------------------------------------------------------------------
@@ -978,6 +1022,7 @@ SFX_BUILDERS = {
     "slam_thud.wav": make_slam_thud,
     "bell_ding.wav": make_bell_ding,
     "dramatic_sting.wav": make_dramatic_sting,
+    "sparkle_chime.wav": make_sparkle_chime,
 }
 
 MUSIC_BUILDERS = {

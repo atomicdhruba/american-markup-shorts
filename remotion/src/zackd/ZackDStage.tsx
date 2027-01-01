@@ -15,11 +15,13 @@ import { createMacroRig, type MacroRigHandle } from "./macroRigs";
 import { createStoryCast, type StoryCastHandle } from "./storyCast";
 import {
   clamp,
+  createStudioAtmosphere,
   createStudioContext,
   easeIO,
   easeOut,
   lerp,
   sstep,
+  type StudioAtmosphereHandle,
   type StudioContext,
 } from "./studioCore";
 import {
@@ -43,6 +45,7 @@ import type { MacroRigUpdateState } from "./macroRigs";
 
 interface StudioRigCache {
   studio: StudioContext;
+  atmosphere: StudioAtmosphereHandle;
   readonly clay: ClayCharacterHandle | null;
   getClay: () => ClayCharacterHandle;
   storyCast: StoryCastHandle;
@@ -730,6 +733,9 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
     const worldPopups = createInWorldPopupGroup();
     studio.scene.add(worldPopups.root);
 
+    const atmosphere = createStudioAtmosphere(directive.seed + 909);
+    studio.scene.add(atmosphere.points);
+
     // Pre-warm primary hero rig and initial environment only so Frame 0 renders synchronously
     getRig(directive.rig);
     const initEnv = getEnvironment(directive.environmentId);
@@ -740,6 +746,7 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
 
     cacheRef.current = {
       studio,
+      atmosphere,
       get clay() {
         return clay;
       },
@@ -769,6 +776,7 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
     }
     const {
       studio,
+      atmosphere,
       clay: loadedClay,
       getClay,
       storyCast,
@@ -974,7 +982,18 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
     studio.setTransitionBoost(peakTransitionK * 0.18, peakTransitionK * 0.55);
 
     let { dist, el, fov, targetY } = pose;
-    const { az, roll, targetX, targetZ } = pose;
+    const { az, targetX, targetZ } = pose;
+    let { roll } = pose;
+
+    // Subtle damped spring suspension settle on incoming cut arrival (organic camera & rig weight)
+    if (sceneIdx > 0 && localFrame < 18) {
+      const springAmp = Math.exp(-0.24 * localFrame) * Math.sin(0.64 * localFrame);
+      roll += springAmp * 0.011;
+      el = clamp(el + springAmp * 0.008, 0.04, 0.62);
+      if (!isPovShot) {
+        activeRig.root.position.y += Math.max(0, springAmp * 0.018);
+      }
+    }
 
     // Lower portrait camera target slightly so foreground bases (z > 0) stay strictly above captions (Y >= 1350)
     // and full hero fills Y: 530..1280 cleanly below American Markup HUD cards (Y <= 495)
@@ -1131,6 +1150,7 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
     studio.glowLight.position.copy(worldFocus).add(new THREE.Vector3(0, 0.24, 0.32));
     studio.glowLight.intensity = xray > 0.15 ? 0.55 * payoff : isPovShot ? 0.35 : 0.24;
 
+    atmosphere.update(time, directive.accentColor);
     studio.keyLight.target.position.set(targetX, Math.max(0, targetY * 0.4), targetZ);
 
     studio.renderFrame({

@@ -501,6 +501,22 @@ export const CinemaTransitionBridge: React.FC<{
             opacity: washOpacity,
           }}
         />
+
+        {/* Signature razor-sharp glowing white-core split-wipe laser seam */}
+        <div
+          style={{
+            position: "absolute",
+            top: "-6%",
+            bottom: "-6%",
+            left: `${bandX}%`,
+            width: 4,
+            transform: `translateX(-50%) skewX(${(skewDeg * 0.35).toFixed(2)}deg)`,
+            background:
+              "linear-gradient(180deg, rgba(255,255,255,0.2) 0%, #FFFFFF 22%, #FFFFFF 78%, rgba(255,255,255,0.2) 100%)",
+            boxShadow: `0 0 22px 6px rgba(255, 255, 255, 0.85), 0 0 56px 14px ${hexToRgba(accentColor, 0.65)}`,
+            opacity: Math.min(0.92, envelope * 0.95 * intensity),
+          }}
+        />
       </div>
     );
   }
@@ -549,6 +565,22 @@ export const CinemaTransitionBridge: React.FC<{
             transform: "translateY(-50%)",
             background: `linear-gradient(180deg, transparent 0%, ${hexToRgba(accentColor, 0.32)} 24%, rgba(255,248,224,0.86) 50%, ${hexToRgba(accentColor, 0.30)} 76%, transparent 100%)`,
             opacity: washOpacity,
+          }}
+        />
+
+        {/* Crisp horizontal luminous split-wipe seam */}
+        <div
+          style={{
+            position: "absolute",
+            left: "-4%",
+            right: "-4%",
+            top: `${bandY}%`,
+            height: 4,
+            transform: "translateY(-50%)",
+            background:
+              "linear-gradient(90deg, rgba(255,255,255,0.2) 0%, #FFFFFF 22%, #FFFFFF 78%, rgba(255,255,255,0.2) 100%)",
+            boxShadow: `0 0 22px 6px rgba(255, 255, 255, 0.85), 0 0 54px 12px ${hexToRgba(accentColor, 0.62)}`,
+            opacity: Math.min(0.9, envelope * 0.92 * intensity),
           }}
         />
       </div>

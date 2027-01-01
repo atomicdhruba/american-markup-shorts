@@ -267,6 +267,9 @@ export function getBeatSfxFrames(
   // Story-shot & POV action foley cues (all files confirmed in assets/sfx/)
   if (scene.storyShotMode === "climax_reveal_push" && scene.durationInFrames > 20) {
     pushCue(2, "sfx/dramatic_sting.wav", 0.3, 1);
+    pushCue(Math.max(10, Math.floor(scene.durationInFrames * 0.42)), "sfx/sparkle_chime.wav", 0.16, 6);
+  } else if (scene.storyShotMode === "xray_mechanism_cutaway" && scene.durationInFrames > 22) {
+    pushCue(Math.max(10, Math.floor(scene.durationInFrames * 0.38)), "sfx/sparkle_chime.wav", 0.16, 6);
   } else if (
     scene.storyShotMode === "over_shoulder_counter" &&
     scene.counterpartyRole === "clerk" &&

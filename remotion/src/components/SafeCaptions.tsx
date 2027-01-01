@@ -204,6 +204,7 @@ export const SafeCaptions: React.FC<Props> = ({
           const isNumeric = /[$%\d]/.test(wordText);
           const isKeyword = idx === activeChunk.highlightIdx;
           const isSpoken = timeMs >= token.fromMs && timeMs <= token.toMs + 60;
+          const isUpcoming = timeMs < token.fromMs;
           const popFrame = Math.max(0, frame - Math.floor((token.fromMs / 1000) * fps));
           const wordScale = isSpoken
             ? 1 +
@@ -213,11 +214,14 @@ export const SafeCaptions: React.FC<Props> = ({
                   fps,
                   config: { damping: 13, stiffness: 340 },
                 })
-            : 1;
+            : floating && isUpcoming
+              ? 0.96
+              : 1;
 
           // Pure color + scale pop in floating/Zack D mode (no opaque yellow rectangle box shifting word widths)
           const usePill = !floating && isSpoken;
           const isHighlighted = isSpoken || isNumeric || isKeyword;
+          const wordOpacity = floating && isUpcoming ? 0.78 : 1;
 
           return (
             <span
@@ -248,6 +252,7 @@ export const SafeCaptions: React.FC<Props> = ({
                       ? "0 8px 26px rgba(0, 0, 0, 0.98), 0 0 22px rgba(255, 225, 77, 0.45)"
                       : "0 8px 24px rgba(0, 0, 0, 0.98)",
                 scale: String(wordScale),
+                opacity: wordOpacity,
                 display: "inline-block",
               }}
             >

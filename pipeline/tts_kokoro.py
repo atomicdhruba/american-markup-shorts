@@ -62,6 +62,7 @@ EXTRA_FOLEY_SFX_NAMES: tuple[str, ...] = (
     "slam_thud",
     "bell_ding",
     "dramatic_sting",
+    "sparkle_chime",
 )
 SUPPORTED_SFX_NAMES: frozenset[str] = frozenset(CORE_SFX_NAMES + EXTRA_FOLEY_SFX_NAMES)
 

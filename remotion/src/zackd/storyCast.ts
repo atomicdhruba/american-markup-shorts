@@ -234,23 +234,23 @@ function buildCounterpartyRig(seed: number): CounterpartyRig {
     metalness: 0.0,
   });
   const apronBib = new THREE.Mesh(
-    createRoundedBoxGeometry(0.245, 0.42, 0.018, 0.012, 0.003),
+    createRoundedBoxGeometry(0.245, 0.42, 0.020, 0.012, 0.003),
     apronMat
   );
-  apronBib.position.set(0, 0.185, 0.128);
+  apronBib.position.set(0, 0.185, 0.143);
   apronGroup.add(apronBib);
   const apronPocket = new THREE.Mesh(
     createRoundedBoxGeometry(0.18, 0.095, 0.012, 0.006, 0.002),
     new THREE.MeshStandardMaterial({ color: 0x2c3b50, roughness: 0.88 })
   );
-  apronPocket.position.set(0, 0.088, 0.139);
+  apronPocket.position.set(0, 0.088, 0.155);
   apronGroup.add(apronPocket);
   for (const sx of [-1, 1] as const) {
     const strap = new THREE.Mesh(
       createRoundedBoxGeometry(0.018, 0.12, 0.014, 0.004, 0.001),
       apronMat
     );
-    strap.position.set(sx * 0.082, 0.435, 0.104);
+    strap.position.set(sx * 0.082, 0.435, 0.118);
     strap.rotation.x = -0.34;
     apronGroup.add(strap);
   }
