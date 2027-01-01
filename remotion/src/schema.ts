@@ -250,6 +250,94 @@ export const CharacterPropSchema = z.enum([
 
 export type CharacterProp = z.infer<typeof CharacterPropSchema>;
 
+export const StoryShotModeSchema = z.enum([
+  "full_world_action",
+  "pov_hands_closeup",
+  "over_shoulder_counter",
+  "xray_mechanism_cutaway",
+  "overhead_map_sweep",
+  "climax_reveal_push",
+]);
+
+export type StoryShotMode = z.infer<typeof StoryShotModeSchema>;
+
+export const ActorPoseSchema = z.enum([
+  "stand_idle",
+  "walk_in",
+  "slam_prop",
+  "hand_over_prop",
+  "count_cash_hands",
+  "write_notebook",
+  "tap_keypad",
+  "scratch_chin_think",
+  "point_at_board",
+  "celebrate",
+  "shock_recoil",
+  "slump_exhausted",
+]);
+
+export type ActorPose = z.infer<typeof ActorPoseSchema>;
+
+export const CounterpartyRoleSchema = z.enum([
+  "none",
+  "clerk",
+  "banker",
+  "executive",
+  "doctor",
+  "official",
+  "friend",
+]);
+
+export type CounterpartyRole = z.infer<typeof CounterpartyRoleSchema>;
+
+export const PovActionKindSchema = z.enum([
+  "none",
+  "insert_card",
+  "write_ledger",
+  "count_cash",
+  "circle_calendar",
+  "hold_invoice",
+  "tap_phone",
+]);
+
+export type PovActionKind = z.infer<typeof PovActionKindSchema>;
+
+export const WorldPopupToneSchema = z.enum([
+  "neutral",
+  "cash",
+  "alert",
+  "info",
+]);
+
+export type WorldPopupTone = z.infer<typeof WorldPopupToneSchema>;
+
+export const WorldPopupKindSchema = z.enum([
+  "pill",
+  "check",
+  "cross",
+  "arrow_up",
+  "arrow_down",
+]);
+
+export type WorldPopupKind = z.infer<typeof WorldPopupKindSchema>;
+
+export const WorldPopupSchema = z.object({
+  text: z
+    .string()
+    .max(18)
+    .refine((s) => !/[\u2013\u2014]/.test(s), "No em/en-dashes in world popup text"),
+  subtext: z
+    .string()
+    .max(24)
+    .refine((s) => !/[\u2013\u2014]/.test(s), "No em/en-dashes in world popup subtext")
+    .nullable()
+    .optional(),
+  tone: WorldPopupToneSchema.nullable().optional(),
+  kind: WorldPopupKindSchema.nullable().optional(),
+});
+
+export type WorldPopupSpec = z.infer<typeof WorldPopupSchema>;
+
 export const PropItemSchema = z.object({
   label: z
     .string()
@@ -365,6 +453,11 @@ export const RenderedSceneSchema = z.object({
     .nullable()
     .optional(),
   transitionIn: TransitionKindSchema.nullable().optional(),
+  storyShotMode: StoryShotModeSchema.nullable().optional(),
+  actorPose: ActorPoseSchema.nullable().optional(),
+  counterpartyRole: CounterpartyRoleSchema.nullable().optional(),
+  povAction: PovActionKindSchema.nullable().optional(),
+  worldPopups: z.array(WorldPopupSchema).max(3).nullable().optional(),
   shotBeats: z.array(ShotBeatSchema).optional(),
   captions: z.array(CaptionWordSchema),
   data: z.record(z.string(), z.unknown()),

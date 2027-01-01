@@ -8,7 +8,9 @@ import {
   mulberry32,
   sstep,
 } from "./studioCore";
+import { getCachedPropTexture } from "./propCanvas";
 import type {
+  ActorPose,
   CameraBeat,
   CharacterMood,
   CharacterProp,
@@ -44,6 +46,7 @@ export interface ClayCharacterState extends ClayPropTextOptions {
   readonly mood?: ClayCharacterMood;
   readonly outfitHex?: string | null;
   readonly characterProp?: CharacterProp;
+  readonly actorPose?: ActorPose;
 }
 
 export interface ClayCharacterHandle {
@@ -184,18 +187,19 @@ function createSkinTextures(seed = 404): {
 } {
   const map = createCanvasTex(512, 512, (ctx, w, h) => {
     const rng = mulberry32(seed);
-    ctx.fillStyle = "#e3b292";
+    // Warm subsurface-friendly peach-bisque skin albedo (Pixar / Zack D readability)
+    ctx.fillStyle = "#ecb996";
     ctx.fillRect(0, 0, w, h);
 
-    // Soft subcutaneous color mottling (warm peach & subtle cool undertone)
-    for (let i = 0; i < 280; i++) {
-      const r = 18 + rng() * 52;
+    // Soft warm-peach & gentle cool-rose subcutaneous mottling
+    for (let i = 0; i < 320; i++) {
+      const r = 18 + rng() * 54;
       ctx.fillStyle =
-        rng() < 0.56
-          ? "rgba(214, 144, 114, 0.045)"
-          : rng() < 0.85
-            ? "rgba(248, 214, 190, 0.045)"
-            : "rgba(186, 134, 128, 0.03)";
+        rng() < 0.50
+          ? "rgba(226, 136, 108, 0.055)"
+          : rng() < 0.82
+            ? "rgba(255, 224, 198, 0.052)"
+            : "rgba(196, 128, 126, 0.036)";
       ctx.beginPath();
       ctx.arc(rng() * w, rng() * h, r, 0, Math.PI * 2);
       ctx.fill();
@@ -204,7 +208,7 @@ function createSkinTextures(seed = 404): {
     // Ultra-fine matte skin micro-grain (no clay thumbprints)
     for (let i = 0; i < 3600; i++) {
       ctx.fillStyle =
-        rng() < 0.5 ? "rgba(165, 108, 84, 0.035)" : "rgba(255, 232, 216, 0.03)";
+        rng() < 0.5 ? "rgba(165, 102, 78, 0.032)" : "rgba(255, 236, 220, 0.032)";
       ctx.fillRect(rng() * w, rng() * h, 1.4, 1.4);
     }
   });
@@ -410,24 +414,39 @@ function createIrisTexture(): THREE.CanvasTexture {
     const cx = w * 0.5;
     const cy = h * 0.5;
     const rOuter = w * 0.48;
-    const grad = ctx.createRadialGradient(cx, cy, rOuter * 0.14, cx, cy, rOuter);
-    grad.addColorStop(0.0, "#122938");
-    grad.addColorStop(0.32, "#2f6b8a");
-    grad.addColorStop(0.72, "#235068");
-    grad.addColorStop(0.92, "#122634");
-    grad.addColorStop(1.0, "#0b1822");
+    const grad = ctx.createRadialGradient(cx, cy, rOuter * 0.12, cx, cy, rOuter);
+    grad.addColorStop(0.0, "#0b1a26");
+    grad.addColorStop(0.28, "#3e8db5");
+    grad.addColorStop(0.58, "#29698b");
+    grad.addColorStop(0.84, "#16384d");
+    grad.addColorStop(0.95, "#0a1c28");
+    grad.addColorStop(1.0, "#061018");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
+    // Subtle crisp inner amber-cyan ring for alive Pixar gaze
+    ctx.strokeStyle = "rgba(148, 218, 245, 0.42)";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, rOuter * 0.52, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Crisp dark outer limbal ring
+    ctx.strokeStyle = "rgba(6, 16, 24, 0.85)";
+    ctx.lineWidth = 9;
+    ctx.beginPath();
+    ctx.arc(cx, cy, rOuter * 0.92, 0, Math.PI * 2);
+    ctx.stroke();
+
     // Subtle radial iris fibers
     const rng = mulberry32(911);
-    for (let i = 0; i < 120; i++) {
-      const a = (i / 120) * Math.PI * 2 + (rng() - 0.5) * 0.03;
+    for (let i = 0; i < 140; i++) {
+      const a = (i / 140) * Math.PI * 2 + (rng() - 0.5) * 0.03;
       ctx.strokeStyle =
-        rng() < 0.5 ? "rgba(116, 186, 214, 0.28)" : "rgba(18, 44, 62, 0.34)";
+        rng() < 0.52 ? "rgba(150, 218, 245, 0.34)" : "rgba(16, 44, 62, 0.38)";
       ctx.lineWidth = 1.4;
       ctx.beginPath();
-      ctx.moveTo(cx + Math.cos(a) * rOuter * 0.26, cy + Math.sin(a) * rOuter * 0.26);
+      ctx.moveTo(cx + Math.cos(a) * rOuter * 0.24, cy + Math.sin(a) * rOuter * 0.24);
       ctx.lineTo(cx + Math.cos(a) * rOuter * 0.88, cy + Math.sin(a) * rOuter * 0.88);
       ctx.stroke();
     }
@@ -2112,8 +2131,8 @@ export function createClayCharacter(
     map: hairTex.map,
     bumpMap: hairTex.bumpMap,
     bumpScale: 0.012,
-    roughness: 0.64,
-    metalness: 0.0,
+    roughness: 0.54,
+    metalness: 0.04,
   });
 
   const setAppearance = (appearance: ClayCharacterAppearance): void => {
@@ -2184,36 +2203,49 @@ export function createClayCharacter(
     roughness: 0.52,
   });
 
-  // MeshPhysicalMaterial clearcoat strictly on eyes ONLY
-  const eyeScleraMat = new THREE.MeshPhysicalMaterial({
-    color: 0xf4f7fa,
-    roughness: 0.12,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.06,
+  // Fast crisp MeshStandardMaterial eyes (NO MeshPhysicalMaterial for CPU SwiftShader speed)
+  const eyeScleraMat = new THREE.MeshStandardMaterial({
+    color: 0xf8fbff,
+    emissive: new THREE.Color(0x283848),
+    emissiveIntensity: 0.16,
+    roughness: 0.10,
+    metalness: 0.05,
   });
-  const irisMat = new THREE.MeshPhysicalMaterial({
+  const irisMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: createIrisTexture(),
-    roughness: 0.14,
-    clearcoat: 1.0,
-    clearcoatRoughness: 0.05,
+    emissive: new THREE.Color(0x1f4e6d),
+    emissiveIntensity: 0.16,
+    roughness: 0.12,
+    metalness: 0.06,
   });
-  const pupilMat = new THREE.MeshBasicMaterial({ color: 0x0a0d12 });
-  const catchlightMat = new THREE.MeshBasicMaterial({ color: 0xf4f7fb });
+  const pupilMat = new THREE.MeshBasicMaterial({ color: 0x060a10 });
+  const catchlightMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
 
   // -------------------------------------------------------------------------
   // Continuous Grounded Legs & Clean Sneakers (feet strictly flush on y = 0)
+  // Articulated hip pivots keep feet flush at y = 0 in standing poses and enable walk_in stride!
   // -------------------------------------------------------------------------
   const legDefs: readonly { sx: -1 | 1; footZ: number; toeYaw: number }[] = [
     { sx: -1, footZ: -0.022, toeYaw: -0.09 },
     { sx: 1, footZ: 0.024, toeYaw: 0.11 },
   ];
+  const legPivots: THREE.Group[] = [];
 
   for (const { sx, footZ, toeYaw } of legDefs) {
     const hipX = sx * 0.096;
     const kneeX = sx * 0.098;
     const ankleX = sx * 0.102;
     const kneeZ = footZ * 0.65 + 0.012;
+
+    const legPivot = new THREE.Group();
+    legPivot.position.set(hipX, 0.855, 0);
+    root.add(legPivot);
+    legPivots.push(legPivot);
+
+    const legHolder = new THREE.Group();
+    legHolder.position.set(-hipX, -0.855, 0);
+    legPivot.add(legHolder);
 
     // Matching spherical hip joint cap bridging seamlessly into pelvis
     const hipCap = new THREE.Mesh(
@@ -2223,7 +2255,7 @@ export function createClayCharacter(
     hipCap.position.set(hipX, 0.855, 0);
     hipCap.scale.set(0.96, 1.0, 1.06);
     hipCap.castShadow = true;
-    root.add(hipCap);
+    legHolder.add(hipCap);
 
     // Tapered thigh tube
     const thighGeo = buildTaperedTube(
@@ -2240,7 +2272,7 @@ export function createClayCharacter(
     const thigh = new THREE.Mesh(thighGeo, pantsMat);
     thigh.castShadow = true;
     thigh.receiveShadow = true;
-    root.add(thigh);
+    legHolder.add(thigh);
 
     // Spherical knee cap smoothly linking thigh to shin
     const kneeCap = new THREE.Mesh(
@@ -2249,7 +2281,7 @@ export function createClayCharacter(
     );
     kneeCap.position.set(kneeX, 0.468, kneeZ);
     kneeCap.castShadow = true;
-    root.add(kneeCap);
+    legHolder.add(kneeCap);
 
     // Tapered shin tube with subtle calf contour
     const shinGeo = buildTaperedTube(
@@ -2266,7 +2298,7 @@ export function createClayCharacter(
     const shin = new THREE.Mesh(shinGeo, pantsMat);
     shin.castShadow = true;
     shin.receiveShadow = true;
-    root.add(shin);
+    legHolder.add(shin);
 
     // Clean tailored trouser ankle cuff
     const pantCuff = new THREE.Mesh(
@@ -2276,13 +2308,13 @@ export function createClayCharacter(
     pantCuff.rotation.x = Math.PI / 2;
     pantCuff.position.set(ankleX, 0.104, footZ);
     pantCuff.castShadow = true;
-    root.add(pantCuff);
+    legHolder.add(pantCuff);
 
     // Clean sneaker silhouette seated flush on y = 0
     const shoeGroup = new THREE.Group();
     shoeGroup.position.set(ankleX, 0, footZ);
     shoeGroup.rotation.y = toeYaw;
-    root.add(shoeGroup);
+    legHolder.add(shoeGroup);
 
     const soleGeo = createRoundedBoxGeometry(0.100, 0.028, 0.246, 0.044, 0.005);
     const sole = new THREE.Mesh(soleGeo, soleMat);
@@ -2346,6 +2378,7 @@ export function createClayCharacter(
   // Upper Body Pivot (waist y = 0.88 matches counter-height scale law!)
   // -------------------------------------------------------------------------
   const upperBody = new THREE.Group();
+  upperBody.name = "upperBody";
   upperBody.position.set(0, 0.88, 0);
   root.add(upperBody);
 
@@ -2403,6 +2436,81 @@ export function createClayCharacter(
   teePeek.rotation.x = Math.PI / 2 + 0.18;
   teePeek.position.set(0, 0.494, 0.008);
   upperBody.add(teePeek);
+
+  // Tailored crisp shirt collar flaps + clean jacket placket seam + left-chest pocket & "MARKUP" emblem strip
+  const shirtCollarGroup = new THREE.Group();
+  shirtCollarGroup.name = "shirtCollarGroup";
+  upperBody.add(shirtCollarGroup);
+  for (const sx of [-1, 1] as const) {
+    const flap = new THREE.Mesh(
+      createRoundedBoxGeometry(0.048, 0.036, 0.009, 0.003, 0.0015),
+      teeMat
+    );
+    flap.position.set(sx * 0.056, 0.466, 0.062);
+    flap.rotation.set(-0.28, sx * -0.46, sx * 0.42);
+    flap.castShadow = true;
+    shirtCollarGroup.add(flap);
+
+    const lapelRib = new THREE.Mesh(
+      createRoundedBoxGeometry(0.022, 0.115, 0.008, 0.003, 0.001),
+      ribMat
+    );
+    lapelRib.position.set(sx * 0.036, 0.398, 0.118);
+    lapelRib.rotation.set(-0.18, sx * -0.18, sx * 0.24);
+    shirtCollarGroup.add(lapelRib);
+  }
+
+  // Subtle protagonist pocket & "MARKUP" woven stencil badge (hidden automatically on counterparties)
+  const protagonistEmblem = new THREE.Group();
+  protagonistEmblem.name = "protagonistEmblem";
+  upperBody.add(protagonistEmblem);
+
+  const pocketMesh = new THREE.Mesh(
+    createRoundedBoxGeometry(0.072, 0.068, 0.009, 0.004, 0.0015),
+    ribMat
+  );
+  pocketMesh.position.set(-0.088, 0.312, 0.130);
+  pocketMesh.rotation.set(-0.06, -0.22, 0);
+  pocketMesh.castShadow = true;
+  protagonistEmblem.add(pocketMesh);
+
+  const pocketTrim = new THREE.Mesh(
+    createRoundedBoxGeometry(0.074, 0.011, 0.011, 0.002, 0.001),
+    buckleMat
+  );
+  pocketTrim.position.set(-0.088, 0.344, 0.133);
+  pocketTrim.rotation.set(-0.06, -0.22, 0);
+  protagonistEmblem.add(pocketTrim);
+
+  const emblemTex = getCachedPropTexture(
+    "clay_markup_emblem_v1",
+    256,
+    64,
+    (ctx, w, h) => {
+      ctx.fillStyle = "#101725";
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = "#ffe14d";
+      ctx.lineWidth = 4;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+      ctx.fillStyle = "#ffe14d";
+      ctx.font = "900 30px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("MARKUP", w * 0.5, h * 0.52, w - 28);
+    }
+  );
+  const emblemStrip = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.068, 0.018),
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      map: emblemTex,
+      roughness: 0.48,
+      metalness: 0.08,
+    })
+  );
+  emblemStrip.position.set(-0.089, 0.356, 0.135);
+  emblemStrip.rotation.set(-0.06, -0.22, 0);
+  protagonistEmblem.add(emblemStrip);
 
   // -------------------------------------------------------------------------
   // Tapered Arms with Flush Clavicle Shoulders & Unified Sculpted Hands
@@ -2570,6 +2678,7 @@ export function createClayCharacter(
   // Continuous Sculpted Head, Recessed Glossy Eyes, Hair Cap & Wave
   // -------------------------------------------------------------------------
   const headPivot = new THREE.Group();
+  headPivot.name = "headPivot";
   headPivot.position.set(0, 0.564, 0.008);
   upperBody.add(headPivot);
 
@@ -2732,17 +2841,17 @@ export function createClayCharacter(
     gaze.add(pupil);
 
     const catchMajor = new THREE.Mesh(
-      new THREE.SphereGeometry(0.0036, 8, 6),
+      new THREE.SphereGeometry(0.0044, 8, 6),
       catchlightMat
     );
-    catchMajor.position.set(-0.0044, 0.0052, 0.0218);
+    catchMajor.position.set(-0.0046, 0.0056, 0.0218);
     gaze.add(catchMajor);
 
     const catchMinor = new THREE.Mesh(
-      new THREE.SphereGeometry(0.0018, 8, 6),
+      new THREE.SphereGeometry(0.0022, 8, 6),
       catchlightMat
     );
-    catchMinor.position.set(0.0040, -0.0038, 0.0214);
+    catchMinor.position.set(0.0042, -0.0038, 0.0214);
     gaze.add(catchMinor);
 
     // Articulated upper & lower curved eyelids wrapping smoothly around cornea
@@ -2811,7 +2920,7 @@ export function createClayCharacter(
   }
   hairGroup.add(hairWave);
 
-  // Subtle tapered sideburns hugging front of ears
+  // Subtle tapered sideburns & sculpted front-temple hair locks hugging front of ears
   for (const sx of [-1, 1] as const) {
     const sideburn = new THREE.Mesh(
       buildTaperedTube(
@@ -2828,6 +2937,22 @@ export function createClayCharacter(
       hairMat
     );
     hairGroup.add(sideburn);
+
+    const templeLock = new THREE.Mesh(
+      buildTaperedTube(
+        [
+          new THREE.Vector3(sx * 0.072, 0.186, 0.076),
+          new THREE.Vector3(sx * 0.092, 0.156, 0.056),
+          new THREE.Vector3(sx * 0.097, 0.124, 0.028),
+        ],
+        0.015,
+        0.008,
+        8,
+        10
+      ).geometry,
+      hairMat
+    );
+    hairGroup.add(templeLock);
   }
 
   // Track wallet focus anchor for stage rim/glow light tracking (NO heart/ribcage organ!)
@@ -2843,6 +2968,7 @@ export function createClayCharacter(
     mood,
     outfitHex: stateOutfitHex,
     characterProp,
+    actorPose,
     propTitle,
     propMetric,
     propItems,
@@ -2858,15 +2984,18 @@ export function createClayCharacter(
       ? characterProp
       : "legacy";
 
+    // Never leave right-hand props held up near mouth/nose during scratch_chin_think
+    const hideRightHandProp = actorPose === "scratch_chin_think";
     const walletVisible =
       activeProp === "legacy" ? showWallet !== false : activeProp === "wallet";
     const receiptVisible =
-      activeProp === "legacy" ? true : activeProp === "receipt";
-    const cardVisible = activeProp === "card";
-    const phoneVisible = activeProp === "phone_bill";
-    const passVisible = activeProp === "boarding_pass";
+      !hideRightHandProp &&
+      (activeProp === "legacy" ? true : activeProp === "receipt");
+    const cardVisible = !hideRightHandProp && activeProp === "card";
+    const phoneVisible = !hideRightHandProp && activeProp === "phone_bill";
+    const passVisible = !hideRightHandProp && activeProp === "boarding_pass";
     const bagVisible = activeProp === "bag";
-    const dossierVisible = activeProp === "dossier";
+    const dossierVisible = !hideRightHandProp && activeProp === "dossier";
 
     wallet.group.visible = walletVisible;
     receiptProp.visible = receiptVisible;
@@ -2905,19 +3034,30 @@ export function createClayCharacter(
     }
 
     const effectiveMood: ClayCharacterMood =
-      mood ??
-      (beat === "aftermath"
+      actorPose === "shock_recoil"
         ? "shock"
-        : beat === "xray" || beat === "result"
-          ? "worried"
-          : "neutral");
+        : actorPose === "scratch_chin_think"
+          ? "skeptical"
+          : actorPose === "slump_exhausted"
+            ? "worried"
+            : mood ??
+              (beat === "aftermath"
+                ? "shock"
+                : beat === "xray" || beat === "result"
+                  ? "worried"
+                  : "neutral");
 
-    // Subtle chest breathing & grounded weight shift (feet locked at y = 0)
+    // Subtle chest breathing & grounded weight shift (feet locked at y = 0 except walk_in)
     const breathPhase = time * 2.15;
     const breath = Math.sin(breathPhase);
     const weightSway = Math.sin(time * 0.85) * 0.010;
-    upperBody.position.set(weightSway, 0.88 + breath * 0.004, 0);
+    const walkPhase = time * 5.2;
+    const walkStride = actorPose === "walk_in" ? Math.sin(walkPhase) : 0;
+    const walkBounce = actorPose === "walk_in" ? Math.abs(Math.sin(walkPhase)) * 0.018 : 0;
+    upperBody.position.set(weightSway, 0.88 + breath * 0.004 + walkBounce, 0);
     torsoMesh.scale.set(1 + breath * 0.006, 1 + breath * 0.004, 1 + breath * 0.012);
+    legPivots[0].rotation.x = actorPose === "walk_in" ? walkStride * 0.30 : 0;
+    legPivots[1].rotation.x = actorPose === "walk_in" ? -walkStride * 0.30 : 0;
 
     // Targeted holographic wallet drain cue (NO milky cyan body wash!)
     const drainIntensity = walletVisible ? clamp(Math.max(xk, beat === "xray" ? 0.35 : 0)) : 0;
@@ -2945,27 +3085,33 @@ export function createClayCharacter(
         ? Math.sin(((blinkCycle - 2.98) / 0.18) * Math.PI)
         : 0;
 
-    // Subtle living gaze tracking between hero prop (+X) and hand-held prop
-    const targetGazeX =
+    // Gentle living gaze tracking centered on camera/prop (clamped so eyes never drift high-left)
+    const targetGazeX = clamp(
       effectiveMood === "shock"
-        ? 0.08 + Math.sin(time * 2.2) * 0.04
+        ? 0.02 + Math.sin(time * 2.2) * 0.03
         : effectiveMood === "smug"
-          ? -0.04 + Math.sin(time * 0.9) * 0.03
+          ? -0.02 + Math.sin(time * 0.9) * 0.02
           : effectiveMood === "skeptical"
-            ? 0.18 + Math.sin(time * 1.2) * 0.03
+            ? 0.06 + Math.sin(time * 1.2) * 0.02
             : beat === "aftermath"
-              ? -0.06
-              : 0.12 + Math.sin(time * 1.1) * 0.06;
-    const targetGazeY =
+              ? -0.02
+              : 0.04 + Math.sin(time * 1.1) * 0.03,
+      -0.04,
+      0.08
+    );
+    const targetGazeY = clamp(
       effectiveMood === "shock"
-        ? -0.04
+        ? 0.0
         : effectiveMood === "worried"
-          ? -0.10 + Math.sin(time * 1.4) * 0.03
+          ? -0.015 + Math.sin(time * 1.4) * 0.005
           : effectiveMood === "smug"
-            ? 0.04
+            ? 0.01
             : effectiveMood === "skeptical"
-              ? -0.06
-              : -0.02 + Math.sin(time * 0.9) * 0.02;
+              ? -0.01
+              : Math.sin(time * 0.9) * 0.01,
+      -0.02,
+      0.02
+    );
 
     for (const { sx, gaze, upperLid, lowerLid } of eyeBalls) {
       gaze.rotation.set(-targetGazeY, targetGazeX, 0);
@@ -2988,9 +3134,15 @@ export function createClayCharacter(
       lowerLid.rotation.x = lerp(baseLower, 0.24, blink * 0.5);
     }
 
-    // Expressive sculpted brows (including asymmetrical smug & skeptical!)
+    // Expressive sculpted brows (including celebrate lift, asymmetrical smug & skeptical!)
     for (const { sx, group } of brows) {
-      if (effectiveMood === "shock") {
+      if (actorPose === "celebrate") {
+        group.position.y = 0.128 + Math.sin(time * 5.0) * 0.002;
+        group.rotation.z = sx * 0.09;
+      } else if (actorPose === "slump_exhausted") {
+        group.position.y = 0.114;
+        group.rotation.z = sx * 0.20;
+      } else if (effectiveMood === "shock") {
         group.position.y = 0.130 + Math.sin(time * 3.5) * 0.002;
         group.rotation.z = sx * 0.12;
       } else if (effectiveMood === "worried") {
@@ -3008,17 +3160,19 @@ export function createClayCharacter(
       }
     }
 
-    // Lip-sync mouthOpen blended cleanly with mood expression
+    // Lip-sync mouthOpen blended cleanly with mood & actorPose expression
     const moodOpen =
-      effectiveMood === "shock"
-        ? 0.62
-        : effectiveMood === "worried"
-          ? 0.14
-          : effectiveMood === "smug"
-            ? 0.08
-            : effectiveMood === "skeptical"
-              ? 0.06
-              : 0.04;
+      actorPose === "celebrate"
+        ? 0.42
+        : actorPose === "shock_recoil" || effectiveMood === "shock"
+          ? 0.68
+          : effectiveMood === "worried"
+            ? 0.14
+            : effectiveMood === "smug"
+              ? 0.08
+              : effectiveMood === "skeptical"
+                ? 0.06
+                : 0.04;
     const mo = clamp(Math.max(mouthOpen, moodOpen));
     mouthCavity.scale.y = lerp(0.14, 0.95, mo);
     upperLip.position.y = lerp(0.005, 0.017, mo);
@@ -3049,11 +3203,199 @@ export function createClayCharacter(
     teeth.visible = mo > 0.24;
     tongue.visible = mo > 0.34;
 
-    // Grounded, expressive upper-body & arm poses tuned to active prop and mood
+    // Grounded, expressive upper-body & arm poses driven by actorPose (12 acting states)
+    // falling back seamlessly to beat/prop defaults when actorPose is omitted.
     const rightHeroProp =
       cardVisible || phoneVisible || passVisible || dossierVisible;
+    const pf = clamp(payoff);
 
-    if (bagVisible) {
+    if (actorPose) {
+      switch (actorPose) {
+        case "stand_idle": {
+          upperBody.rotation.set(
+            0.02 + breath * 0.012,
+            0.08 + Math.sin(time * 0.9) * 0.035,
+            -weightSway
+          );
+          headPivot.rotation.set(
+            0.02 + Math.sin(time * 1.45) * 0.035,
+            0.12 + Math.sin(time * 0.8) * 0.06,
+            -0.02
+          );
+          leftShoulder.rotation.set(-0.22 + breath * 0.02, 0.10, -0.14);
+          leftForePivot.rotation.set(-0.56 + Math.sin(time * 1.1) * 0.03, 0.08, 0.06);
+          leftWristPivot.rotation.set(0.04, 0.08, -0.04);
+
+          rightShoulder.rotation.set(-0.30 - breath * 0.02, -0.10, 0.14);
+          rightForePivot.rotation.set(rightHeroProp ? -0.96 : -0.62, -0.08, -0.06);
+          rightWristPivot.rotation.set(0.04, -0.10, 0.04);
+          break;
+        }
+        case "walk_in": {
+          const swing = Math.sin(time * 5.2);
+          upperBody.rotation.set(0.07 + Math.abs(swing) * 0.02, -swing * 0.08, -weightSway * 1.4);
+          headPivot.rotation.set(-0.04, 0.08 + swing * 0.04, 0.0);
+          leftShoulder.rotation.set(-0.18 - swing * 0.34, 0.08, -0.12);
+          leftForePivot.rotation.set(-0.52 - Math.max(0, swing) * 0.18, 0.06, 0.04);
+          leftWristPivot.rotation.set(0.04, 0.04, -0.02);
+
+          rightShoulder.rotation.set(-0.18 + swing * 0.34, -0.08, 0.12);
+          rightForePivot.rotation.set(-0.58 - Math.max(0, -swing) * 0.18, -0.06, -0.04);
+          rightWristPivot.rotation.set(0.04, -0.04, 0.02);
+          break;
+        }
+        case "slam_prop": {
+          const slamEase = sstep(0.0, 0.65, pf);
+          const impact = Math.sin(clamp((pf - 0.55) / 0.35) * Math.PI) * 0.06;
+          const raise = lerp(-1.12, -0.26, slamEase) + impact;
+          upperBody.rotation.set(lerp(-0.08, 0.14, slamEase), 0.04, -weightSway * 0.6);
+          headPivot.rotation.set(lerp(-0.08, 0.12, slamEase), 0.08, -0.02);
+
+          leftShoulder.rotation.set(raise, 0.18, -0.16);
+          leftForePivot.rotation.set(lerp(-0.68, -1.04, slamEase), 0.14, 0.06);
+          leftWristPivot.rotation.set(lerp(-0.14, 0.18, slamEase), 0.10, -0.04);
+
+          rightShoulder.rotation.set(raise - 0.04, -0.18, 0.16);
+          rightForePivot.rotation.set(lerp(-0.68, -1.02, slamEase), -0.14, -0.06);
+          rightWristPivot.rotation.set(lerp(-0.14, 0.18, slamEase), -0.10, 0.04);
+          break;
+        }
+        case "hand_over_prop": {
+          const reach = 0.06 * Math.sin(time * 2.0);
+          upperBody.rotation.set(0.06, -0.12, -weightSway * 0.8);
+          headPivot.rotation.set(0.02, 0.16, -0.03);
+
+          leftShoulder.rotation.set(-0.26 + breath * 0.02, 0.10, -0.14);
+          leftForePivot.rotation.set(-0.68, 0.08, 0.06);
+          leftWristPivot.rotation.set(0.06, 0.10, -0.04);
+
+          // Extended presentation reach (~-1.2 rad forward toward counterparty/camera)
+          rightShoulder.rotation.set(-1.18 + reach, -0.16, 0.08);
+          rightForePivot.rotation.set(-0.34, -0.06, -0.04);
+          rightWristPivot.rotation.set(-0.06, -0.04, 0.04);
+          break;
+        }
+        case "count_cash_hands": {
+          const flick = Math.sin(time * 6.4);
+          upperBody.rotation.set(0.07 + breath * 0.01, 0.04, -weightSway * 0.6);
+          headPivot.rotation.set(0.18, 0.06, 0.02);
+
+          // Left hand holds open cash/wallet stack steady forward
+          leftShoulder.rotation.set(-0.56, 0.30, -0.12);
+          leftForePivot.rotation.set(-1.08, 0.24, 0.14);
+          leftWristPivot.rotation.set(0.12, 0.34, -0.14);
+
+          // Right hand counts rhythmically right above left palm
+          rightShoulder.rotation.set(-0.64 + flick * 0.04, -0.28, 0.12);
+          rightForePivot.rotation.set(-1.18 + flick * 0.12, -0.26, -0.12);
+          rightWristPivot.rotation.set(0.18 + flick * 0.22, -0.20, 0.08);
+          break;
+        }
+        case "write_notebook": {
+          const scribbleX = Math.sin(time * 7.2);
+          const scribbleY = Math.cos(time * 5.0);
+          upperBody.rotation.set(0.14 + breath * 0.01, 0.04, -weightSway * 0.5);
+          headPivot.rotation.set(0.24, 0.06, -0.03);
+
+          // Left palm rests bracing notebook on counter
+          leftShoulder.rotation.set(-0.68, 0.18, -0.18);
+          leftForePivot.rotation.set(-0.66, 0.12, 0.08);
+          leftWristPivot.rotation.set(0.24, 0.10, -0.06);
+
+          // Right wrist scribbles smoothly back and forth
+          rightShoulder.rotation.set(-0.76, -0.24 + scribbleX * 0.04, 0.14);
+          rightForePivot.rotation.set(-0.74 + scribbleY * 0.06, -0.16, -0.06);
+          rightWristPivot.rotation.set(0.16 + scribbleY * 0.14, scribbleX * 0.18, 0.06);
+          break;
+        }
+        case "tap_keypad": {
+          const tap = Math.pow(Math.max(0, Math.sin(time * 6.0)), 3);
+          upperBody.rotation.set(0.05 + breath * 0.01, 0.06, -weightSway * 0.6);
+          headPivot.rotation.set(0.10, 0.10, -0.02);
+
+          leftShoulder.rotation.set(-0.28 + breath * 0.015, 0.10, -0.14);
+          leftForePivot.rotation.set(-0.68, 0.08, 0.06);
+          leftWristPivot.rotation.set(0.06, 0.08, -0.04);
+
+          rightShoulder.rotation.set(-0.98 + tap * 0.05, -0.10, 0.08);
+          rightForePivot.rotation.set(-0.48 - tap * 0.08, -0.04, -0.04);
+          rightWristPivot.rotation.set(0.12 + tap * 0.24, -0.04, 0.02);
+          break;
+        }
+        case "scratch_chin_think": {
+          const rub = Math.sin(time * 3.8) * 0.05;
+          upperBody.rotation.set(-0.01 + breath * 0.01, 0.08, -weightSway * 0.8);
+          // Classic Zack D Films "Where is $1?" tilted skeptical head pose
+          headPivot.rotation.set(-0.06, 0.18, 0.12);
+
+          leftShoulder.rotation.set(-0.42, 0.24, -0.12);
+          leftForePivot.rotation.set(-1.12, 0.26, 0.16);
+          leftWristPivot.rotation.set(0.10, 0.22, -0.08);
+
+          // Right hand lifts neatly outward/down along side of jawline (zero mouth/lip intersection)
+          rightShoulder.rotation.set(-1.12, -0.44, 0.06);
+          rightForePivot.rotation.set(-1.92 + rub, -0.32, 0.10);
+          rightWristPivot.rotation.set(-0.14 + rub * 1.0, -0.10, 0.14);
+          break;
+        }
+        case "point_at_board": {
+          const pointBob = Math.sin(time * 3.0) * 0.04;
+          upperBody.rotation.set(-0.02 + breath * 0.01, -0.16, -weightSway * 0.7);
+          headPivot.rotation.set(-0.04, 0.24 + Math.sin(time * 1.5) * 0.05, -0.04);
+
+          leftShoulder.rotation.set(-0.28, 0.10, -0.16);
+          leftForePivot.rotation.set(-0.62, 0.08, 0.06);
+          leftWristPivot.rotation.set(0.06, 0.08, -0.04);
+
+          // Diagonal upward presentation point toward hero mechanism / board
+          rightShoulder.rotation.set(-1.58 + pointBob, -0.34, 0.42);
+          rightForePivot.rotation.set(-0.32, -0.08, -0.04);
+          rightWristPivot.rotation.set(-0.14, 0.0, 0.06);
+          break;
+        }
+        case "celebrate": {
+          const pump = Math.sin(time * 6.5) * 0.14;
+          upperBody.rotation.set(-0.04 + breath * 0.015, Math.sin(time * 2.4) * 0.08, -weightSway);
+          headPivot.rotation.set(-0.08, Math.sin(time * 2.2) * 0.08, 0.04);
+
+          leftShoulder.rotation.set(-1.68 + pump, 0.18, -0.46);
+          leftForePivot.rotation.set(-0.88 - pump * 0.5, 0.08, 0.10);
+          leftWristPivot.rotation.set(0.06, 0.12, -0.10);
+
+          rightShoulder.rotation.set(-1.72 - pump, -0.18, 0.46);
+          rightForePivot.rotation.set(-0.84 + pump * 0.5, -0.08, -0.10);
+          rightWristPivot.rotation.set(0.06, -0.12, 0.10);
+          break;
+        }
+        case "shock_recoil": {
+          const recoil = Math.sin(time * 4.5) * 0.03;
+          upperBody.rotation.set(-0.10 + recoil, 0.04, -weightSway * 1.6);
+          headPivot.rotation.set(-0.08, 0.08 + Math.sin(time * 3.0) * 0.05, -0.04);
+
+          leftShoulder.rotation.set(-0.98 + recoil, 0.24, -0.46);
+          leftForePivot.rotation.set(-1.12, 0.20, 0.18);
+          leftWristPivot.rotation.set(0.16, 0.22, -0.16);
+
+          rightShoulder.rotation.set(-1.02 - recoil, -0.24, 0.46);
+          rightForePivot.rotation.set(-1.16, -0.20, -0.18);
+          rightWristPivot.rotation.set(0.16, -0.22, 0.16);
+          break;
+        }
+        case "slump_exhausted": {
+          upperBody.rotation.set(0.12 + breath * 0.014, 0.02, -weightSway * 0.5);
+          headPivot.rotation.set(0.28 + breath * 0.02, 0.04, -0.06);
+
+          leftShoulder.rotation.set(-0.08, 0.18, -0.06);
+          leftForePivot.rotation.set(-0.26, 0.06, 0.04);
+          leftWristPivot.rotation.set(0.18, 0.06, -0.04);
+
+          rightShoulder.rotation.set(-0.10, -0.18, 0.06);
+          rightForePivot.rotation.set(-0.30, -0.06, -0.04);
+          rightWristPivot.rotation.set(0.18, -0.06, 0.04);
+          break;
+        }
+      }
+    } else if (bagVisible) {
       upperBody.rotation.set(
         0.02 + breath * 0.012,
         0.08 + Math.sin(time * 0.9) * 0.03,

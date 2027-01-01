@@ -199,6 +199,48 @@ CharacterProp = Literal[
     "bag",
     "dossier",
 ]
+StoryShotMode = Literal[
+    "full_world_action",
+    "pov_hands_closeup",
+    "over_shoulder_counter",
+    "xray_mechanism_cutaway",
+    "overhead_map_sweep",
+    "climax_reveal_push",
+]
+ActorPose = Literal[
+    "stand_idle",
+    "walk_in",
+    "slam_prop",
+    "hand_over_prop",
+    "count_cash_hands",
+    "write_notebook",
+    "tap_keypad",
+    "scratch_chin_think",
+    "point_at_board",
+    "celebrate",
+    "shock_recoil",
+    "slump_exhausted",
+]
+CounterpartyRole = Literal[
+    "none",
+    "clerk",
+    "banker",
+    "executive",
+    "doctor",
+    "official",
+    "friend",
+]
+PovActionKind = Literal[
+    "none",
+    "insert_card",
+    "write_ledger",
+    "count_cash",
+    "circle_calendar",
+    "hold_invoice",
+    "tap_phone",
+]
+WorldPopupTone = Literal["neutral", "cash", "alert", "info"]
+WorldPopupKind = Literal["pill", "check", "cross", "arrow_up", "arrow_down"]
 CutawayStyle = Literal["cross_section", "exploded", "xray_shell"]
 ShotType = Literal[
     "establishing_wide",
@@ -397,6 +439,60 @@ _ZACKD_VALID_CHARACTER_PROPS: frozenset[str] = frozenset(
         "dossier",
     }
 )
+_STORY_SHOT_MODES: tuple[StoryShotMode, ...] = (
+    "full_world_action",
+    "pov_hands_closeup",
+    "over_shoulder_counter",
+    "xray_mechanism_cutaway",
+    "overhead_map_sweep",
+    "climax_reveal_push",
+)
+_ACTOR_POSES: tuple[ActorPose, ...] = (
+    "stand_idle",
+    "walk_in",
+    "slam_prop",
+    "hand_over_prop",
+    "count_cash_hands",
+    "write_notebook",
+    "tap_keypad",
+    "scratch_chin_think",
+    "point_at_board",
+    "celebrate",
+    "shock_recoil",
+    "slump_exhausted",
+)
+_COUNTERPARTY_ROLES: tuple[CounterpartyRole, ...] = (
+    "none",
+    "clerk",
+    "banker",
+    "executive",
+    "doctor",
+    "official",
+    "friend",
+)
+_POV_ACTION_KINDS: tuple[PovActionKind, ...] = (
+    "none",
+    "insert_card",
+    "write_ledger",
+    "count_cash",
+    "circle_calendar",
+    "hold_invoice",
+    "tap_phone",
+)
+_WORLD_POPUP_TONES: tuple[WorldPopupTone, ...] = ("neutral", "cash", "alert", "info")
+_WORLD_POPUP_KINDS: tuple[WorldPopupKind, ...] = (
+    "pill",
+    "check",
+    "cross",
+    "arrow_up",
+    "arrow_down",
+)
+_VALID_STORY_SHOT_MODES: frozenset[str] = frozenset(_STORY_SHOT_MODES)
+_VALID_ACTOR_POSES: frozenset[str] = frozenset(_ACTOR_POSES)
+_VALID_COUNTERPARTY_ROLES: frozenset[str] = frozenset(_COUNTERPARTY_ROLES)
+_VALID_POV_ACTION_KINDS: frozenset[str] = frozenset(_POV_ACTION_KINDS)
+_VALID_WORLD_POPUP_TONES: frozenset[str] = frozenset(_WORLD_POPUP_TONES)
+_VALID_WORLD_POPUP_KINDS: frozenset[str] = frozenset(_WORLD_POPUP_KINDS)
 _ZACKD_VALID_CUTAWAYS: frozenset[str] = frozenset(
     {"cross_section", "exploded", "xray_shell"}
 )
@@ -1246,6 +1342,44 @@ class Custom3DSceneProps(BaseModel):
         return clean or None
 
 
+class WorldPopupSpec(BaseModel):
+    """In-world floating editorial popup mirroring Remotion WorldPopupSchema."""
+
+    text: str = Field(..., max_length=18)
+    subtext: str | None = Field(default=None, max_length=24)
+    tone: WorldPopupTone | None = None
+    kind: WorldPopupKind | None = None
+
+    @field_validator("text", mode="before")
+    @classmethod
+    def clamp_popup_text(cls, v: object) -> str:
+        return _clean_no_dashes(v, 18)
+
+    @field_validator("subtext", mode="before")
+    @classmethod
+    def clamp_popup_subtext(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = _clean_no_dashes(v, 24)
+        return clean or None
+
+    @field_validator("tone", mode="before")
+    @classmethod
+    def clamp_popup_tone(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = str(v).strip().lower()
+        return clean if clean in _VALID_WORLD_POPUP_TONES else None
+
+    @field_validator("kind", mode="before")
+    @classmethod
+    def clamp_popup_kind(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = str(v).strip().lower()
+        return clean if clean in _VALID_WORLD_POPUP_KINDS else None
+
+
 class _SceneBase(BaseModel):
     """Common optional Zack D 3D & X-ray metadata shared across all scene templates."""
 
@@ -1267,6 +1401,11 @@ class _SceneBase(BaseModel):
     character_prop: CharacterProp | None = None
     character_outfit_hex: str | None = None
     transition_in: TransitionKind | None = None
+    story_shot_mode: StoryShotMode | None = None
+    actor_pose: ActorPose | None = None
+    counterparty_role: CounterpartyRole | None = None
+    pov_action: PovActionKind | None = None
+    world_popups: list[WorldPopupSpec] | None = Field(default=None, max_length=3)
 
     @field_validator("callout_metric", mode="before")
     @classmethod
@@ -1390,6 +1529,47 @@ class _SceneBase(BaseModel):
             return None
         clean = str(v).strip().lower()
         return clean if clean in _ZACKD_VALID_TRANSITION_KINDS else None
+
+    @field_validator("story_shot_mode", mode="before")
+    @classmethod
+    def clamp_scene_story_shot_mode(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = str(v).strip().lower()
+        return clean if clean in _VALID_STORY_SHOT_MODES else None
+
+    @field_validator("actor_pose", mode="before")
+    @classmethod
+    def clamp_scene_actor_pose(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = str(v).strip().lower()
+        return clean if clean in _VALID_ACTOR_POSES else None
+
+    @field_validator("counterparty_role", mode="before")
+    @classmethod
+    def clamp_scene_counterparty_role(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = str(v).strip().lower()
+        return clean if clean in _VALID_COUNTERPARTY_ROLES else None
+
+    @field_validator("pov_action", mode="before")
+    @classmethod
+    def clamp_scene_pov_action(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = str(v).strip().lower()
+        return clean if clean in _VALID_POV_ACTION_KINDS else None
+
+    @field_validator("world_popups", mode="before")
+    @classmethod
+    def clamp_scene_world_popups(cls, v: object) -> object:
+        if v is None:
+            return None
+        if isinstance(v, list):
+            return v[:3]
+        return None
 
 
 class TopicCandidate(BaseModel):
@@ -1843,6 +2023,11 @@ class RenderedSceneProps(BaseModel):
     characterProp: CharacterProp | None = None
     characterOutfitHex: str | None = None
     transitionIn: TransitionKind | None = None
+    storyShotMode: StoryShotMode | None = None
+    actorPose: ActorPose | None = None
+    counterpartyRole: CounterpartyRole | None = None
+    povAction: PovActionKind | None = None
+    worldPopups: list[WorldPopupSpec] | None = Field(default=None, max_length=3)
     cameraBeat: str | None = None
     shotBeats: list[ShotBeatProps] = Field(default_factory=list)
     calloutMetric: str = ""

@@ -7,7 +7,12 @@ import {
   type ClayCharacterMood,
 } from "./clayCharacter";
 import { createEnvironment, type EnvironmentRig } from "./environments";
+import {
+  createInWorldPopupGroup,
+  type InWorldPopupHandle,
+} from "./inWorldPopups";
 import { createMacroRig, type MacroRigHandle } from "./macroRigs";
+import { createStoryCast, type StoryCastHandle } from "./storyCast";
 import {
   clamp,
   createStudioContext,
@@ -28,6 +33,7 @@ import {
   type SceneStageSlot,
   type ShotBeat,
   type ShotType,
+  type StoryShotMode,
   type TransitionKind,
   type VisualRigId,
   type ZackDCaptionWord,
@@ -39,6 +45,8 @@ interface StudioRigCache {
   studio: StudioContext;
   readonly clay: ClayCharacterHandle | null;
   getClay: () => ClayCharacterHandle;
+  storyCast: StoryCastHandle;
+  worldPopups: InWorldPopupHandle;
   environments: Map<EnvironmentId, EnvironmentRig>;
   getEnvironment: (id: EnvironmentId) => EnvironmentRig;
   rigs: Map<VisualRigId, MacroRigHandle>;
@@ -281,6 +289,8 @@ function computeCameraPose(
   heroHeight: number,
   isPortrait: boolean,
   showClay: boolean,
+  hasCounterparty: boolean,
+  isPovShot: boolean,
   shotType: ShotType,
   subProgress: number,
   fullK: number,
@@ -288,116 +298,176 @@ function computeCameraPose(
 ): CameraPose {
   const ek = easeIO(subProgress);
   const framing: CameraFraming = slot.cameraFraming;
+  const storyMode: StoryShotMode = slot.storyShotMode;
   const sideSign = slot.angleVariant % 2 === 0 ? -1 : 1;
   const isDiorama = slot.rig === "custom_diorama";
 
+  // Subtle explicit cameraFraming offsets honored cleanly atop storyShotMode choreography
+  let azOffset = 0;
+  let elOffset = 0;
+  let distScale = 1;
+  if (framing === "low_hero") {
+    elOffset = -0.04;
+    azOffset = -0.08 * sideSign;
+  } else if (framing === "side_profile") {
+    azOffset = 0.14 * sideSign;
+  } else if (framing === "top_cutaway") {
+    elOffset = 0.08;
+  } else if (framing === "macro_tight") {
+    distScale = 0.94;
+  } else if (framing === "aftermath_pullback") {
+    distScale = 1.07;
+  } else if (framing === "over_shoulder") {
+    azOffset = -0.1;
+  }
+
   let dist = fit.baseDist;
-  let az = 0.28;
-  let el = 0.24;
+  let az = 0.24;
+  let el = 0.2;
   let fov = fit.baseFov;
   let roll = 0;
   let targetX = fit.targetX;
-  let targetY = isPortrait ? heroHeight + fit.targetYOffset : heroHeight * 0.96;
+  let targetY = isPortrait ? heroHeight + fit.targetYOffset : heroHeight * 0.92;
   let targetZ = 0;
 
-  if (showClay) {
-    // Sculpted human behind counter (x=-0.56, z=-0.92) paired with foreground-right hero rig (x=+0.42, z=+0.28)
-    // Shift targetX slightly positive so BOTH fit inside asymmetric Shorts safe band X: 64..912 with open desk air between them
-    targetX = slot.beat === "aftermath" ? 0.16 : 0.12;
-    targetY = isPortrait ? (slot.beat === "aftermath" ? 0.24 : 0.28) : 0.42;
-    targetZ = -0.22;
-    fov = 35;
-    if (framing === "over_shoulder") {
-      az = lerp(-0.28, -0.14, ek);
-      el = lerp(0.16, 0.14, ek);
-      dist = lerp(5.75, 5.45, ek);
-      targetX = 0.08;
-      targetZ = -0.24;
-      roll = 0.008;
-    } else if (framing === "macro_tight") {
-      az = lerp(0.2, 0.08, ek);
-      el = lerp(0.15, 0.13, ek);
-      dist = lerp(5.55, 5.28, ek);
-      fov = 34;
-      roll = -0.004;
-    } else if (framing === "low_hero") {
-      az = lerp(-0.18, -0.06, ek);
-      el = lerp(0.08, 0.11, ek);
-      dist = lerp(5.72, 5.42, ek);
-      roll = -0.008;
-    } else if (framing === "top_cutaway") {
-      az = lerp(0.22, -0.06, ek);
-      el = lerp(0.26, 0.32, ek);
-      dist = lerp(5.85, 5.55, ek);
-      roll = 0.006;
-    } else if (framing === "side_profile") {
-      az = lerp(0.46 * sideSign, 0.28 * sideSign, ek);
-      el = lerp(0.14, 0.16, ek);
-      dist = lerp(5.88, 5.55, ek);
-      roll = -0.008 * sideSign;
-    } else if (framing === "aftermath_pullback" || slot.beat === "aftermath") {
-      az = lerp(0.1, -0.02, ek);
-      el = lerp(0.13, 0.16, ek);
-      dist = lerp(5.85, 6.18, ek);
-      fov = lerp(34.5, 35.5, ek);
-      targetX = 0.18;
-      roll = 0.005;
-    } else {
-      az = lerp(0.18, 0.08, fullK);
-      el = lerp(0.15, 0.14, fullK);
-      dist = lerp(5.78, 5.45, fullK);
-      roll = 0.006;
-    }
+  // 1) Crisp first-person POV hands look-down shot (camera IS protagonist's eyes!)
+  if (isPovShot) {
+    az = lerp(0.08 * sideSign, -0.04 * sideSign, ek) + azOffset * 0.35;
+    el = clamp(lerp(0.42, 0.48, ek) + elOffset * 0.5, 0.38, 0.54);
+    dist = clamp(lerp(3.55, 3.25, ek) * distScale, 3.05, 3.85);
+    fov = 38;
+    targetX = 0.0;
+    targetY = isPortrait ? 0.08 : 0.14;
+    targetZ = 0.2;
+    roll = -0.005 * sideSign;
     return { dist, az, el, fov, roll, targetX, targetY, targetZ };
   }
 
-  // Modulate all 7 CameraFraming presets cleanly over RIG_PORTRAIT_FITS
+  // 2) Full-world story action showcasing standing protagonist + counter hero prop (+ optional counterparty)
+  if (storyMode === "full_world_action" && showClay) {
+    az = lerp(0.22, 0.08, fullK) + azOffset;
+    el = clamp(lerp(0.16, 0.14, fullK) + elOffset, 0.08, 0.34);
+    dist = (hasCounterparty ? lerp(6.35, 5.95, fullK) : lerp(5.25, 4.92, fullK)) * distScale;
+    fov = 36;
+    targetX = hasCounterparty ? 0.12 : 0.02;
+    targetY = isPortrait ? 0.24 : 0.36;
+    targetZ = hasCounterparty ? -0.34 : -0.22;
+    roll = 0.006;
+    return { dist, az, el, fov, roll, targetX, targetY, targetZ };
+  }
+
+  // 3) Cinematic over-shoulder shot looking past protagonist toward counterparty + hero prop
+  if (storyMode === "over_shoulder_counter" && showClay) {
+    az = lerp(-0.24, -0.14, ek) + azOffset * 0.5;
+    el = clamp(lerp(0.18, 0.16, ek) + elOffset, 0.08, 0.34);
+    dist = (hasCounterparty ? lerp(5.95, 5.55, ek) : lerp(5.85, 5.45, ek)) * distScale;
+    fov = 35;
+    targetX = hasCounterparty ? lerp(-0.02, 0.04, ek) : lerp(0.04, 0.08, ek);
+    targetY = isPortrait ? 0.28 : 0.38;
+    targetZ = hasCounterparty ? -0.4 : -0.26;
+    roll = 0.008;
+    return { dist, az, el, fov, roll, targetX, targetY, targetZ };
+  }
+
+  // 4) Dramatic climax punch-in push onto reaction pose + counterparty / hero climax prop
+  if (storyMode === "climax_reveal_push" && showClay) {
+    az = lerp(0.14, -0.04, ek) + azOffset * 0.5;
+    el = clamp(lerp(0.08, 0.12, ek) + elOffset * 0.5, 0.06, 0.24);
+    dist = (hasCounterparty ? lerp(5.95, 5.35, ek) : lerp(4.85, 4.25, ek)) * distScale;
+    fov = lerp(35.5, 34, ek);
+    targetX = hasCounterparty ? 0.12 : 0.02;
+    targetY = isPortrait ? 0.34 : 0.44;
+    targetZ = hasCounterparty ? -0.44 : -0.24;
+    roll = -0.008;
+    return { dist, az, el, fov, roll, targetX, targetY, targetZ };
+  }
+
+  // 5) Sweeping bird's-eye overhead map dolly across layout/flow pipeline & props
+  if (storyMode === "overhead_map_sweep") {
+    az = lerp(0.42 * sideSign, -0.34 * sideSign, ek) + Math.sin(time * 0.45) * 0.02;
+    el = clamp(lerp(0.58, 0.63, ek), 0.54, 0.66);
+    dist = fit.baseDist * (isDiorama ? lerp(1.06, 0.98, ek) : lerp(1.04, 0.94, ek)) * distScale;
+    fov = fit.baseFov + 1.5;
+    targetX = 0.0;
+    targetY = isPortrait ? 0.2 : 0.28;
+    targetZ = -0.04;
+    roll = 0.005 * sideSign;
+    return { dist, az, el, fov, roll, targetX, targetY, targetZ };
+  }
+
+  // 6) Tight surgical X-ray mechanism cutaway push-in
+  if (storyMode === "xray_mechanism_cutaway") {
+    az = lerp(0.32, 0.08, ek) + azOffset * 0.6;
+    el = clamp(lerp(0.24, 0.19, ek) + elOffset, 0.08, 0.46);
+    dist = fit.baseDist * (isDiorama ? lerp(1.04, 0.98, ek) : lerp(0.92, 0.83, ek)) * distScale;
+    fov = isDiorama ? clamp(fit.baseFov + 0.5, 34, 38) : clamp(fit.baseFov - 1.2, 28, 39);
+    targetX = fit.targetX;
+    targetY = isPortrait ? heroHeight + fit.targetYOffset : heroHeight * 0.92;
+    targetZ = 0.02;
+    roll = -0.006;
+    return { dist, az, el, fov, roll, targetX, targetY, targetZ };
+  }
+
+  // Fallback for any other combination with visible protagonist
+  if (showClay) {
+    targetX = hasCounterparty ? 0.09 : 0.06;
+    targetY = isPortrait ? 0.24 : 0.36;
+    targetZ = hasCounterparty ? -0.34 : -0.22;
+    fov = 35.5;
+    az = lerp(0.2, 0.08, fullK) + azOffset;
+    el = clamp(lerp(0.15, 0.14, fullK) + elOffset, 0.08, 0.34);
+    dist = (hasCounterparty ? lerp(5.95, 5.55, fullK) : lerp(5.25, 4.92, fullK)) * distScale;
+    roll = 0.006;
+    return { dist, az, el, fov, roll, targetX, targetY, targetZ };
+  }
+
+  // Modulate all 7 CameraFraming presets cleanly over RIG_PORTRAIT_FITS (no clay)
   switch (framing) {
     case "establishing_wide":
-      az = lerp(0.38, 0.2, ek) + Math.sin(time * 0.55) * 0.012;
-      el = lerp(0.24, 0.21, ek);
-      dist = fit.baseDist * lerp(1.1, 1.0, ek);
+      az = lerp(0.36, 0.18, ek) + Math.sin(time * 0.55) * 0.012;
+      el = lerp(0.22, 0.19, ek);
+      dist = fit.baseDist * lerp(1.06, 0.96, ek);
       fov = fit.baseFov + 1;
       targetY = heroHeight + fit.targetYOffset - 0.02;
       roll = 0.008;
       break;
     case "macro_tight":
-      az = lerp(0.28, 0.1, ek);
-      el = lerp(0.22, 0.18, ek);
-      dist = fit.baseDist * (isDiorama ? lerp(1.0, 0.94, ek) : lerp(0.96, 0.89, ek));
+      az = lerp(0.26, 0.08, ek);
+      el = lerp(0.21, 0.17, ek);
+      dist = fit.baseDist * (isDiorama ? lerp(0.96, 0.9, ek) : lerp(0.92, 0.85, ek));
       fov = fit.baseFov - (isDiorama ? 0.6 : 1.2);
-      targetY = heroHeight + fit.targetYOffset * (isDiorama ? 1.0 : 0.72);
+      targetY = heroHeight + fit.targetYOffset * (isDiorama ? 1.0 : 0.78);
       roll = -0.006;
       break;
     case "low_hero":
-      az = lerp(-0.32 * sideSign, -0.14 * sideSign, ek);
+      az = lerp(-0.3 * sideSign, -0.12 * sideSign, ek);
       el = lerp(0.08, 0.12, ek);
-      dist = fit.baseDist * lerp(1.04, 0.96, ek);
+      dist = fit.baseDist * lerp(1.0, 0.92, ek);
       fov = fit.baseFov + 1.2;
-      targetY = heroHeight + fit.targetYOffset - 0.04;
+      targetY = heroHeight + fit.targetYOffset - 0.03;
       roll = -0.01 * sideSign;
       break;
     case "top_cutaway":
       az = lerp(0.24, -0.22, ek);
       el = lerp(0.46, 0.52, ek);
-      dist = fit.baseDist * lerp(1.06, 0.98, ek);
+      dist = fit.baseDist * lerp(1.02, 0.94, ek);
       fov = fit.baseFov;
-      targetY = heroHeight + fit.targetYOffset * (isDiorama ? 1.0 : 0.85);
+      targetY = heroHeight + fit.targetYOffset * (isDiorama ? 1.0 : 0.88);
       roll = 0.006;
       break;
     case "over_shoulder":
-      az = lerp(-0.54, -0.32, ek);
-      el = lerp(0.2, 0.16, ek);
-      dist = fit.baseDist * lerp(1.06, 0.96, ek);
+      az = lerp(-0.5, -0.3, ek);
+      el = lerp(0.18, 0.15, ek);
+      dist = fit.baseDist * lerp(1.02, 0.93, ek);
       fov = fit.baseFov + 0.5;
-      targetX = fit.targetX - 0.06;
+      targetX = fit.targetX - 0.05;
       targetY = heroHeight + fit.targetYOffset - 0.02;
       roll = 0.008;
       break;
     case "side_profile":
-      az = lerp(0.84 * sideSign, 0.58 * sideSign, ek);
-      el = lerp(0.18, 0.22, ek);
-      dist = fit.baseDist * lerp(1.08, 0.98, ek);
+      az = lerp(0.78 * sideSign, 0.52 * sideSign, ek);
+      el = lerp(0.17, 0.21, ek);
+      dist = fit.baseDist * lerp(1.04, 0.95, ek);
       fov = fit.baseFov;
       targetY = heroHeight + fit.targetYOffset * (isDiorama ? 1.0 : 0.9);
       roll = -0.008 * sideSign;
@@ -405,16 +475,16 @@ function computeCameraPose(
     case "aftermath_pullback":
       az = lerp(0.18, -0.08, ek);
       el = lerp(0.14, 0.2, ek);
-      dist = fit.baseDist * lerp(0.98, 1.14, ek);
-      fov = fit.baseFov + lerp(-0.8, 1.4, ek);
-      targetY = heroHeight + fit.targetYOffset - 0.03;
+      dist = fit.baseDist * lerp(0.96, 1.1, ek);
+      fov = fit.baseFov + lerp(-0.8, 1.2, ek);
+      targetY = heroHeight + fit.targetYOffset - 0.02;
       roll = 0.006;
       break;
   }
 
-  // Subtle shot-beat micro-choreography within each scene (bounded for safe HUD/caption margins)
+  // Subtle shot-beat micro-choreography within each scene
   if (shotType === "hand_macro" || shotType === "mechanism_cu") {
-    dist *= 0.96;
+    dist *= 0.95;
     el = clamp(el - 0.02, 0.07, 0.55);
     fov -= 0.4;
   } else if (shotType === "cutaway_orbit") {
@@ -427,8 +497,8 @@ function computeCameraPose(
     dist *= lerp(1.0, 1.08, ek);
   }
 
-  // Clamp framing bounds so hero strictly stays within Y: 530..1280 and X: 64..912
-  dist = clamp(dist, fit.baseDist * 0.86, fit.baseDist * 1.2);
+  // Clamp framing bounds cleanly inside open cinema window Y: 280..1340 and X: 60..920
+  dist = clamp(dist, fit.baseDist * 0.82, fit.baseDist * 1.18);
   el = clamp(el, 0.07, 0.56);
   fov = clamp(fov, 29, 40);
 
@@ -495,26 +565,26 @@ function applyTransitionMotion(
   }
 }
 
-// Portrait 9:16 framing keeping ENTIRE hero inside Y: 530..1280 and X: 64..912
-// Lower targetY shifts the rendered hero UP above the #FFE14D caption strip (Y >= 1350)
+// Portrait 9:16 framing tuned for open cinema window Y: 280..1340 and X: 60..920
+// (sleek top HUD y<=255, captions bottom~365px -> ~60% taller vertical canvas!)
 const RIG_PORTRAIT_FITS: Record<VisualRigId, RigPortraitFit> = {
-  card_terminal: { baseDist: 4.55, targetYOffset: -0.14, targetX: 0.04, baseFov: 33 },
-  receipt_printer: { baseDist: 4.95, targetYOffset: -0.06, targetX: 0.05, baseFov: 34 },
-  shrink_package: { baseDist: 4.85, targetYOffset: -0.1, targetX: 0.08, baseFov: 34 },
-  subscription_vault: { baseDist: 5.75, targetYOffset: -0.06, targetX: -0.14, baseFov: 34 },
-  money_flow_scale: { baseDist: 5.18, targetYOffset: -0.02, targetX: 0.05, baseFov: 34 },
-  ai_chip_server: { baseDist: 6.55, targetYOffset: -0.06, targetX: 0.14, baseFov: 34 },
-  stock_ticker_tower: { baseDist: 5.35, targetYOffset: -0.06, targetX: 0.04, baseFov: 34 },
-  airline_cabin_seat: { baseDist: 5.45, targetYOffset: -0.05, targetX: 0.04, baseFov: 34 },
-  medical_billing_desk: { baseDist: 5.2, targetYOffset: -0.08, targetX: 0.04, baseFov: 34 },
-  drive_thru_kiosk: { baseDist: 5.35, targetYOffset: -0.06, targetX: 0.04, baseFov: 34 },
-  shipping_container: { baseDist: 5.65, targetYOffset: -0.08, targetX: 0.06, baseFov: 34 },
-  filing_ledger_press: { baseDist: 5.25, targetYOffset: -0.07, targetX: 0.04, baseFov: 34 },
-  tax_match_vault: { baseDist: 5.35, targetYOffset: -0.07, targetX: 0.04, baseFov: 34 },
-  housing_deed_model: { baseDist: 5.4, targetYOffset: -0.07, targetX: 0.04, baseFov: 34 },
-  utility_grid_meter: { baseDist: 5.25, targetYOffset: -0.06, targetX: 0.04, baseFov: 34 },
-  vehicle_dealer_lift: { baseDist: 5.45, targetYOffset: -0.08, targetX: 0.05, baseFov: 34 },
-  custom_diorama: { baseDist: 6.3, targetYOffset: -0.68, targetX: 0.04, baseFov: 34 },
+  card_terminal: { baseDist: 4.15, targetYOffset: -0.18, targetX: 0.04, baseFov: 34 },
+  receipt_printer: { baseDist: 4.5, targetYOffset: -0.12, targetX: 0.05, baseFov: 34 },
+  shrink_package: { baseDist: 4.45, targetYOffset: -0.16, targetX: 0.06, baseFov: 34 },
+  subscription_vault: { baseDist: 5.25, targetYOffset: -0.12, targetX: -0.12, baseFov: 35 },
+  money_flow_scale: { baseDist: 4.75, targetYOffset: -0.08, targetX: 0.05, baseFov: 34 },
+  ai_chip_server: { baseDist: 5.95, targetYOffset: -0.12, targetX: 0.12, baseFov: 35 },
+  stock_ticker_tower: { baseDist: 4.85, targetYOffset: -0.12, targetX: 0.04, baseFov: 34 },
+  airline_cabin_seat: { baseDist: 4.95, targetYOffset: -0.1, targetX: 0.04, baseFov: 34 },
+  medical_billing_desk: { baseDist: 4.75, targetYOffset: -0.14, targetX: 0.04, baseFov: 34 },
+  drive_thru_kiosk: { baseDist: 4.9, targetYOffset: -0.12, targetX: 0.04, baseFov: 34 },
+  shipping_container: { baseDist: 5.15, targetYOffset: -0.14, targetX: 0.06, baseFov: 34 },
+  filing_ledger_press: { baseDist: 4.8, targetYOffset: -0.12, targetX: 0.04, baseFov: 34 },
+  tax_match_vault: { baseDist: 4.9, targetYOffset: -0.12, targetX: 0.04, baseFov: 34 },
+  housing_deed_model: { baseDist: 4.95, targetYOffset: -0.12, targetX: 0.04, baseFov: 34 },
+  utility_grid_meter: { baseDist: 4.8, targetYOffset: -0.12, targetX: 0.04, baseFov: 34 },
+  vehicle_dealer_lift: { baseDist: 5.0, targetYOffset: -0.14, targetX: 0.05, baseFov: 34 },
+  custom_diorama: { baseDist: 6.25, targetYOffset: -0.68, targetX: 0.03, baseFov: 35 },
 };
 
 export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
@@ -654,6 +724,12 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
       return created;
     };
 
+    const storyCast = createStoryCast(directive.seed + 505);
+    studio.scene.add(storyCast.root);
+
+    const worldPopups = createInWorldPopupGroup();
+    studio.scene.add(worldPopups.root);
+
     // Pre-warm primary hero rig and initial environment only so Frame 0 renders synchronously
     getRig(directive.rig);
     const initEnv = getEnvironment(directive.environmentId);
@@ -668,6 +744,8 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
         return clay;
       },
       getClay,
+      storyCast,
+      worldPopups,
       environments,
       getEnvironment,
       rigs,
@@ -693,6 +771,8 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
       studio,
       clay: loadedClay,
       getClay,
+      storyCast,
+      worldPopups,
       environments,
       getEnvironment,
       rigs,
@@ -713,6 +793,15 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
       slot.cutawayStyle
     );
 
+    const isPovShot =
+      slot.storyShotMode === "pov_hands_closeup" && slot.povAction !== "none";
+    const activeCounterpartyRole =
+      slot.storyShotMode === "xray_mechanism_cutaway" ||
+      slot.storyShotMode === "overhead_map_sweep"
+        ? "none"
+        : slot.counterpartyRole;
+    const hasCounterparty = activeCounterpartyRole !== "none";
+
     // Switch grounded environment set lazily + matching lightingMood preset (zero per-frame re-creation)
     const activeEnv = getEnvironment(slot.environmentId);
     if (
@@ -726,19 +815,27 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
     }
     activeEnv.update(time, slot.beat);
 
-    // Keep the closer hero rig visible on EVERY beat (paired foreground-right with clay when showCharacter=true)
+    // Hide tabletop hero rig during POV hands closeup so articulated hands own the clean counter unobstructed
     for (const [id, handle] of rigs) {
-      handle.root.visible = id === slot.rig;
+      handle.root.visible = !isPovShot && id === slot.rig;
     }
 
-    // Determine cutaway / reveal intensity strictly from beat
+    // Determine cutaway / reveal intensity strictly from beat & storyShotMode
     let xray = 0;
     let payoff = 0;
-    if (slot.beat === "establishing") {
+    if (slot.storyShotMode === "xray_mechanism_cutaway") {
+      xray = sstep(0, 12, localFrame);
+      payoff = sstep(0.22, 0.52, localProgress);
+    } else if (slot.storyShotMode === "climax_reveal_push") {
+      xray = 0.25 * sstep(0.05, 0.35, localProgress);
+      payoff = sstep(0.08, 0.65, localProgress);
+    } else if (isPovShot) {
+      xray = 0;
+      payoff = sstep(0.12, 0.72, localProgress);
+    } else if (slot.beat === "establishing") {
       xray = activeShot.shotType === "hand_macro" ? sstep(0.55, 1.0, activeShot.subProgress) * 0.14 : 0;
       payoff = activeShot.shotType === "hand_macro" ? 0.16 : 0;
     } else if (slot.beat === "xray") {
-      // Smooth surgical cutaway opening across first 12 frames (~0.4s @ 30fps)
       xray = sstep(0, 12, localFrame);
       payoff = sstep(0.28, 0.54, localProgress);
     } else if (slot.beat === "result") {
@@ -752,14 +849,17 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
       xray = openCutaway ? 0.92 : 0.3 + 0.65 * sstep(0.06, 0.34, localProgress);
       payoff = 0.55 + 0.45 * easeOut(clamp(localProgress * 1.3));
     } else {
-      // Grounded closer showcasing a topic-unique hero rig (alongside clay character if enabled)
       xray = 0;
       payoff = 0.35;
     }
 
-    // True human-to-prop scale standing cleanly BEHIND counter rear edge (z = -0.58)
-    // clayCharacter: feet=0, waist=0.88, crown=1.715 -> root at y=-0.84 clears slab cleanly
-    const showClay = slot.showCharacter;
+    // Protagonist body hidden ONLY on POV hands closeup so camera IS their first-person view
+    const showClay =
+      !isPovShot &&
+      (slot.showCharacter ||
+        slot.storyShotMode === "full_world_action" ||
+        slot.storyShotMode === "over_shoulder_counter" ||
+        slot.storyShotMode === "climax_reveal_push");
     const activeClay = showClay ? getClay() : loadedClay;
     if (activeClay) {
       activeClay.root.visible = showClay;
@@ -767,14 +867,19 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
 
     if (showClay && activeClay) {
       const isDiorama = activeRig.id === "custom_diorama";
-      if (slot.beat === "aftermath") {
+      if (hasCounterparty) {
+        // Protagonist left (-0.56, -0.92) + counterparty right (0.74, -0.96) + compact hero prop centered front on counter
         activeClay.root.position.set(-0.56, -0.84, -0.92);
-        activeClay.root.rotation.set(0, 0.28, 0);
+        activeClay.root.rotation.set(
+          0,
+          slot.storyShotMode === "over_shoulder_counter" ? 0.42 : 0.32,
+          0
+        );
         activeClay.root.scale.setScalar(0.9);
-        activeRig.root.position.set(isDiorama ? 0.44 : 0.42, 0, isDiorama ? 0.26 : 0.28);
-        activeRig.root.rotation.set(0, -0.2, 0);
-        activeRig.root.scale.setScalar(isDiorama ? 0.72 : 0.76);
-      } else if (slot.cameraFraming === "over_shoulder") {
+        activeRig.root.position.set(0.08, 0, isDiorama ? 0.28 : 0.26);
+        activeRig.root.rotation.set(0, -0.06, 0);
+        activeRig.root.scale.setScalar(isDiorama ? 0.62 : 0.68);
+      } else if (slot.cameraFraming === "over_shoulder" || slot.storyShotMode === "over_shoulder_counter") {
         activeClay.root.position.set(-0.58, -0.84, -0.94);
         activeClay.root.rotation.set(0, 0.36, 0);
         activeClay.root.scale.setScalar(0.9);
@@ -806,6 +911,8 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
       activeRig.heroHeight,
       isPortrait,
       showClay,
+      hasCounterparty,
+      isPovShot,
       activeShot.shotType,
       activeShot.subProgress,
       fullK,
@@ -820,6 +927,8 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
               activeRig.heroHeight,
               isPortrait,
               showClay,
+              hasCounterparty,
+              isPovShot,
               activeShot.prevShotType,
               1,
               fullK,
@@ -920,9 +1029,10 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
     }
     activeRig.update(rigState);
 
+    const timeMs = (currentFrame / Math.max(1, effectiveFps)) * 1000;
+    const mouthOpen = getCaptionMouthOpen(slot.captions, timeMs, time);
+
     if (showClay && activeClay) {
-      const timeMs = (currentFrame / Math.max(1, effectiveFps)) * 1000;
-      const mouthOpen = getCaptionMouthOpen(slot.captions, timeMs, time);
       const mood: ClayCharacterMood = slot.characterMood;
       activeClay.update({
         time,
@@ -934,6 +1044,7 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
         showWallet: slot.beat === "aftermath" && slot.characterProp === "wallet",
         mood,
         characterProp: slot.characterProp,
+        actorPose: slot.actorPose,
         outfitHex: slot.characterOutfitHex,
         propTitle: slot.propTitle,
         propMetric: slot.propMetric,
@@ -941,10 +1052,84 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
       });
     }
 
-    // Subtle restrained practical accent glow near active cutaway interior
-    const worldFocus = activeRig.focusAnchor.getWorldPosition(new THREE.Vector3());
+    // Update lazy counterparty actor & articulated first-person POV hands
+    storyCast.update({
+      time,
+      localProgress,
+      beat: slot.beat,
+      actorPose: slot.actorPose,
+      counterpartyRole: activeCounterpartyRole,
+      povAction: isPovShot ? slot.povAction : "none",
+      mouthOpen,
+      payoff,
+      characterMood: slot.characterMood,
+      characterProp: slot.characterProp,
+      characterOutfitHex: slot.characterOutfitHex,
+      accentColor: directive.accentColor,
+      cameraQuat: studio.camera.quaternion,
+      propTitle: slot.propTitle,
+      propMetric: slot.propMetric,
+      propItems: slot.propItems,
+    });
+
+    const worldFocus = isPovShot
+      ? new THREE.Vector3(0.0, 0.14, 0.34)
+      : activeRig.focusAnchor.getWorldPosition(new THREE.Vector3());
+
+    // Update diegetic world-space callout popups anchored cleanly inside open cinema window
+    if (slot.worldPopups.length > 0) {
+      worldPopups.root.visible = true;
+      const isMiddleMechanical =
+        slot.storyShotMode === "xray_mechanism_cutaway" ||
+        slot.storyShotMode === "overhead_map_sweep";
+      const popupAnchor = isPovShot
+        ? new THREE.Vector3(0.0, 0.05, -0.14)
+        : showClay
+          ? new THREE.Vector3(
+              hasCounterparty ? 0.08 : 0.18,
+              hasCounterparty ? 0.72 : 0.62,
+              hasCounterparty ? -0.32 : -0.22
+            )
+          : isMiddleMechanical && slot.rig === "custom_diorama"
+            ? new THREE.Vector3(0.0, 0.92, 0.0)
+            : new THREE.Vector3(
+                worldFocus.x,
+                Math.min(0.92, Math.max(0.32, activeRig.heroHeight * 0.72)),
+                worldFocus.z - 0.12
+              );
+      // Guard portrait top margin so highest popup card (+LAYOUT_OFFSETS Y & quad half-height) stays below HUD
+      if (isPortrait) {
+        studio.camera.updateMatrixWorld(true);
+        const count = Math.min(3, slot.worldPopups.length);
+        const maxOffsetY = count === 1 ? 0.36 : count === 2 ? 0.48 : 0.56;
+        const minAnchorY = isPovShot ? 0.02 : 0.18;
+        const probe = new THREE.Vector3();
+        for (let step = 0; step < 12; step++) {
+          probe.set(popupAnchor.x, popupAnchor.y + maxOffsetY + 0.11, popupAnchor.z);
+          probe.project(studio.camera);
+          const topPx = (-probe.y * 0.5 + 0.5) * height;
+          if (topPx >= 300 || popupAnchor.y <= minAnchorY) {
+            break;
+          }
+          popupAnchor.y = Math.max(minAnchorY, popupAnchor.y - 0.04);
+        }
+      }
+      worldPopups.update({
+        time,
+        localProgress,
+        payoff,
+        accentColor: directive.accentColor,
+        cameraQuat: studio.camera.quaternion,
+        anchorPos: popupAnchor,
+        popups: slot.worldPopups,
+      });
+    } else {
+      worldPopups.root.visible = false;
+    }
+
+    // Subtle restrained practical accent glow near active cutaway interior or POV hands
     studio.glowLight.position.copy(worldFocus).add(new THREE.Vector3(0, 0.24, 0.32));
-    studio.glowLight.intensity = xray > 0.15 ? 0.55 * payoff : 0.2;
+    studio.glowLight.intensity = xray > 0.15 ? 0.55 * payoff : isPovShot ? 0.35 : 0.24;
 
     studio.keyLight.target.position.set(targetX, Math.max(0, targetY * 0.4), targetZ);
 
@@ -960,7 +1145,7 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
         width: "100%",
         height: "100%",
         overflow: "hidden",
-        backgroundColor: "#0d1320",
+        backgroundColor: "#243044",
       }}
     >
       <div
@@ -987,7 +1172,7 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
         <AbsoluteFill
           style={{
             background:
-              "radial-gradient(ellipse at 50% 48%, transparent 58%, rgba(6, 10, 18, 0.38) 100%)",
+              "radial-gradient(ellipse at 50% 48%, transparent 62%, rgba(12, 18, 30, 0.22) 100%)",
             pointerEvents: "none",
           }}
         />

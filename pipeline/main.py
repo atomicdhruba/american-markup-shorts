@@ -18,21 +18,30 @@ from .discovery import fetch_candidate_topics, is_similar_to_recent
 from .longform import build_youtube_chapters_block, create_verified_longform_blueprint
 from .media_fetcher import populate_scene_broll
 from .models import (
+    ActorPose,
     CameraFraming,
     CharacterMood,
     CharacterProp,
+    CounterpartyRole,
     Custom3DSceneProps,
     CutawayStyle,
     EnvironmentId,
     LightingMood,
+    PovActionKind,
     PropItemProps,
     RemotionProps,
     ShortBlueprint,
     ShotBeatProps,
+    StoryShotMode,
     TransitionKind,
     VisualMode,
     VisualRigId,
+    WorldPopupSpec,
     _HEX_COLOR_RE,
+    _VALID_ACTOR_POSES,
+    _VALID_COUNTERPARTY_ROLES,
+    _VALID_POV_ACTION_KINDS,
+    _VALID_STORY_SHOT_MODES,
     _ZACKD_ALL_ENVIRONMENTS,
     _ZACKD_ALL_RIGS,
     _ZACKD_EVERGREEN_SPECS,
@@ -63,6 +72,7 @@ from .script_generator import (
     _ZACKD_MIDDLE_FRAMINGS,
     _ZACKD_RIG_CHAR_PROPS,
     _ZACKD_TRANSITION_CYCLE,
+    _assign_story_blocking,
     _clip_ui_text,
     _select_choreographed_rig,
     _select_distinct_environment,
@@ -414,6 +424,8 @@ def _apply_zackd_props(
     prev_layout: str | None = None
     prev_surface: str | None = None
     prev_backdrop: str | None = None
+    prev_story_shot_mode: StoryShotMode | None = None
+    prev_actor_pose: ActorPose | None = None
     used_counts: dict[str, int] = {}
     last_used_idx: dict[str, int] = {}
     used_hero_parts: set[str] = set()
@@ -454,6 +466,10 @@ def _apply_zackd_props(
         data_char_mood = str(d.get("character_mood") or "").strip().lower()
         data_char_prop = str(d.get("character_prop") or "").strip().lower()
         data_outfit = str(d.get("character_outfit_hex") or "").strip()
+        data_story_mode = str(d.get("story_shot_mode") or "").strip().lower()
+        data_actor_pose = str(d.get("actor_pose") or "").strip().lower()
+        data_counterparty = str(d.get("counterparty_role") or "").strip().lower()
+        data_pov_action = str(d.get("pov_action") or "").strip().lower()
 
         explicit_rig: VisualRigId | None = (
             sc.visualRig
@@ -510,6 +526,27 @@ def _apply_zackd_props(
             if (sc.characterOutfitHex and _HEX_COLOR_RE.match(sc.characterOutfitHex))
             else (data_outfit if _HEX_COLOR_RE.match(data_outfit) else None)
         )
+        explicit_story_mode: str | None = (
+            sc.storyShotMode
+            if sc.storyShotMode in _VALID_STORY_SHOT_MODES
+            else (data_story_mode if data_story_mode in _VALID_STORY_SHOT_MODES else None)
+        )
+        explicit_actor_pose: str | None = (
+            sc.actorPose
+            if sc.actorPose in _VALID_ACTOR_POSES
+            else (data_actor_pose if data_actor_pose in _VALID_ACTOR_POSES else None)
+        )
+        explicit_counterparty: str | None = (
+            sc.counterpartyRole
+            if sc.counterpartyRole in _VALID_COUNTERPARTY_ROLES
+            else (data_counterparty if data_counterparty in _VALID_COUNTERPARTY_ROLES else None)
+        )
+        explicit_pov_action: str | None = (
+            sc.povAction
+            if sc.povAction in _VALID_POV_ACTION_KINDS
+            else (data_pov_action if data_pov_action in _VALID_POV_ACTION_KINDS else None)
+        )
+        explicit_popups = sc.worldPopups or d.get("world_popups") or d.get("worldPopups")
 
         explicit_custom_3d = sc.custom3dScene or d.get("custom_3d_scene") or d.get("custom3dScene")
         wants_custom = (
@@ -699,14 +736,55 @@ def _apply_zackd_props(
             prev_surface = built_3d["surfaceFinish"]
             prev_backdrop = built_3d["backdropStyle"]
 
-        if isinstance(sc.showCharacter, bool):
-            sc_show_char = sc.showCharacter
-        elif isinstance(d.get("show_character"), bool):
-            sc_show_char = d["show_character"]
-        else:
-            sc_show_char = is_closer or (is_opener and sc_mode == "clay_cartoon")
+        explicit_show_char: bool | None = (
+            sc.showCharacter
+            if isinstance(sc.showCharacter, bool)
+            else (d["show_character"] if isinstance(d.get("show_character"), bool) else None)
+        )
+        blocking_data = dict(d)
+        if sc_prop_title and not blocking_data.get("prop_title"):
+            blocking_data["prop_title"] = sc_prop_title
+        if sc_prop_metric and not blocking_data.get("prop_metric"):
+            blocking_data["prop_metric"] = sc_prop_metric
+        if sc_prop_sublabel and not blocking_data.get("prop_sublabel"):
+            blocking_data["prop_sublabel"] = sc_prop_sublabel
+        if sc_prop_items and not blocking_data.get("prop_items"):
+            blocking_data["prop_items"] = [it.model_dump() for it in sc_prop_items]
+        if sc.calloutMetric and not blocking_data.get("callout_metric"):
+            blocking_data["callout_metric"] = sc.calloutMetric
+        blocking = _assign_story_blocking(
+            scene_index=idx,
+            total_scenes=total,
+            scene_type=sc.scene_type,
+            narration=str(d.get("narration") or ""),
+            data=blocking_data,
+            title=effective_title,
+            topic_slug=topic_slug,
+            sub_niche=sub_niche,
+            sfx=sc.sfx,
+            prev_story_shot_mode=prev_story_shot_mode,
+            prev_actor_pose=prev_actor_pose,
+            explicit_story_shot_mode=explicit_story_mode,
+            explicit_actor_pose=explicit_actor_pose,
+            explicit_counterparty_role=explicit_counterparty,
+            explicit_pov_action=explicit_pov_action,
+            explicit_show_character=explicit_show_char,
+            explicit_world_popups=explicit_popups,
+        )
+        sc_story_mode: StoryShotMode = blocking["story_shot_mode"]  # type: ignore[assignment]
+        sc_actor_pose: ActorPose = blocking["actor_pose"]  # type: ignore[assignment]
+        sc_counterparty: CounterpartyRole = blocking["counterparty_role"]  # type: ignore[assignment]
+        sc_pov_action: PovActionKind = blocking["pov_action"]  # type: ignore[assignment]
+        sc_show_char: bool = blocking["show_character"]
+        sc_world_popups: list[WorldPopupSpec] | None = (
+            [WorldPopupSpec.model_validate(wp) for wp in blocking["world_popups"][:3]]
+            if blocking["world_popups"]
+            else None
+        )
         sc_char_mood: CharacterMood = explicit_char_mood or (
-            "shock" if is_closer else ("worried" if beat == "xray" else "neutral")
+            "shock"
+            if (is_closer or sc_actor_pose == "shock_recoil")
+            else ("skeptical" if sc_actor_pose == "scratch_chin_think" else ("worried" if beat == "xray" else "neutral"))
         )
         sc_char_prop: CharacterProp = explicit_char_prop or _ZACKD_RIG_CHAR_PROPS.get(sc_rig, "receipt")  # type: ignore[assignment]
         sc_char_outfit = explicit_outfit or outfit_hex
@@ -744,6 +822,11 @@ def _apply_zackd_props(
                     "characterProp": sc_char_prop,
                     "characterOutfitHex": sc_char_outfit,
                     "transitionIn": sc_transition,
+                    "storyShotMode": sc_story_mode,
+                    "actorPose": sc_actor_pose,
+                    "counterpartyRole": sc_counterparty,
+                    "povAction": sc_pov_action,
+                    "worldPopups": sc_world_popups,
                     "cameraBeat": resolved_beat,
                     "shotBeats": sc_shot_beats,
                     "calloutMetric": sc.calloutMetric or (raw_metric[:28] if raw_metric else (sc_prop_metric or "")),
@@ -756,6 +839,8 @@ def _apply_zackd_props(
         prev_mood = sc_mood
         prev_cutaway = sc_cutaway
         prev_trans = sc_transition
+        prev_story_shot_mode = sc_story_mode
+        prev_actor_pose = sc_actor_pose
 
     return props.model_copy(
         update={
@@ -788,21 +873,23 @@ def _log_scene_choreography(props: RemotionProps) -> None:
         print(
             f"[main] Scene {idx}: rig={sc.visualRig}{custom_info}, env={sc.environmentId}, "
             f"mood={sc.lightingMood}, framing={sc.cameraFraming}, "
+            f"shot={sc.storyShotMode}, pose={sc.actorPose}, cp={sc.counterpartyRole}, "
+            f"pov={sc.povAction}, popups={len(sc.worldPopups or [])}, "
             f"cutaway={sc.cutawayStyle}, variant={sc.propVariant or 'default'}, "
             f"title={sc.propTitle or ''!r}"
         )
 
 
 def _demo_blueprint() -> ShortBlueprint:
-    """Deterministic offline blueprint for --demo-render showcasing custom_diorama + unique per-scene parts."""
+    """Deterministic offline blueprint for --demo-render showcasing Zack D character story + custom_diorama."""
     return ShortBlueprint(
         hook_style="costly_mistake",
         sub_niche="fintech_and_cards",
         accent_color="#22C55E",
-        title="The Hidden 2% Tax Inside Your Cash Purchase",
+        title="The $100 Cash Trap Hidden at US Checkout",
         description=(
-            "Paying cash at checkout does not dodge credit card rewards costs; merchants bake them "
-            "into every shelf tag. #shorts #fintech #cashback #economics"
+            "You hand over a hundred dollar bill thinking you dodged credit card fees, yet the "
+            "register hides a three percent markup funding someone else's rewards."
         ),
         tags=["credit card", "cash back", "american markup", "retail pricing", "economics", "shorts"],
         pinned_comment="Fair pricing model or hidden tax on cash buyers?",
@@ -818,12 +905,12 @@ def _demo_blueprint() -> ShortBlueprint:
             {
                 "scene_type": "hook_split",
                 "hook_variant": "split_stack",
-                "kicker": "CHECKOUT MARKUP",
-                "headline": "CARD FEES TAX CASH",
-                "left_label": "You Think",
-                "left_value": "$0 Fee",
-                "right_label": "Real Cost",
-                "right_value": "+3% Markup",
+                "kicker": "THE $100 TRAP",
+                "headline": "THE $100 CASH TRAP",
+                "left_label": "Cash Paid",
+                "left_value": "$100",
+                "right_label": "Hidden Toll",
+                "right_value": "+$3 FEE",
                 "callout_metric": "+3% TOLL",
                 "visual_rig": "custom_diorama",
                 "custom_3d_scene": {
@@ -835,14 +922,23 @@ def _demo_blueprint() -> ShortBlueprint:
                     "propGroupTag": "cash_swipe_toll",
                     "parts": [
                         {"part": "smartphone_slate", "role": "hero", "finish": "smoked_glass", "motion": "float_inspect", "label": "TAP TERMINAL", "value": "+3% TOLL"},
-                        {"part": "led_price_billboard", "role": "board", "finish": "anodized_dark", "motion": "needle_surge", "label": "CASH BUYER", "value": "$0 Fee"},
-                        {"part": "coin_mint_stack", "role": "accent", "finish": "gold_alloy", "motion": "stamp_impact", "label": "MARKUP", "value": "+3%"},
+                        {"part": "led_price_billboard", "role": "board", "finish": "anodized_dark", "motion": "needle_surge", "label": "CASH BILL", "value": "$100"},
+                        {"part": "coin_mint_stack", "role": "accent", "finish": "gold_alloy", "motion": "stamp_impact", "label": "MARKUP", "value": "+$3 FEE"},
                     ],
                 },
                 "environment_id": "retail_checkout",
                 "cutaway_style": "cross_section",
                 "lighting_mood": "warm_retail",
                 "camera_framing": "establishing_wide",
+                "story_shot_mode": "full_world_action",
+                "actor_pose": "hand_over_prop",
+                "counterparty_role": "clerk",
+                "pov_action": "none",
+                "world_popups": [
+                    {"text": "$100 BILL", "subtext": "PAID CASH", "tone": "neutral", "kind": "pill"},
+                    {"text": "+$3 FEE", "subtext": "STILL INSIDE", "tone": "alert", "kind": "arrow_up"},
+                    {"text": "0% BACK", "subtext": "NO REWARDS", "tone": "alert", "kind": "cross"},
+                ],
                 "show_character": True,
                 "character_mood": "neutral",
                 "character_prop": "card",
@@ -852,11 +948,11 @@ def _demo_blueprint() -> ShortBlueprint:
                 "prop_sublabel": "CHECKOUT MARKUP",
                 "prop_variant": "opening_bill",
                 "prop_items": [
-                    {"label": "Cash Buyer", "value": "$0 Fee", "highlight": False},
-                    {"label": "Card Markup", "value": "+3%", "highlight": True},
+                    {"label": "Cash Buyer", "value": "$100", "highlight": False},
+                    {"label": "Hidden Toll", "value": "+$3 FEE", "highlight": True},
                 ],
                 "broll_query": "hand paying dollar cash",
-                "narration": "What happens when you pay cash at checkout?",
+                "narration": "You hand the cashier a hundred dollar bill, skipping fees.",
                 "sfx": "hook_hit",
             },
             {
@@ -864,7 +960,7 @@ def _demo_blueprint() -> ShortBlueprint:
                 "receipt_title": "YOUR $100 CHECKOUT BILL",
                 "items": [
                     {"label": "Goods & Store Margin", "amount": "$97.00", "highlight": False, "tag": ""},
-                    {"label": "Baked-In Swipe Fee", "amount": "$3.00", "highlight": True, "tag": "HIDDEN MARKUP"},
+                    {"label": "Baked In Swipe Fee", "amount": "$3.00", "highlight": True, "tag": "HIDDEN MARKUP"},
                 ],
                 "total_label": "Shelf Total",
                 "total_value": "$100.00",
@@ -887,15 +983,26 @@ def _demo_blueprint() -> ShortBlueprint:
                 "environment_id": "subscription_office",
                 "cutaway_style": "exploded",
                 "lighting_mood": "daylight_terminal",
-                "camera_framing": "macro_tight",
-                "show_character": False,
+                "camera_framing": "over_shoulder",
+                "story_shot_mode": "over_shoulder_counter",
+                "actor_pose": "scratch_chin_think",
+                "counterparty_role": "clerk",
+                "pov_action": "none",
+                "world_popups": [
+                    {"text": "$100.00", "subtext": "EXACT SAME TOTAL", "tone": "neutral", "kind": "pill"},
+                    {"text": "$3.00 FEE", "subtext": "BAKED INTO TAG", "tone": "alert", "kind": "arrow_up"},
+                    {"text": "0% OFF", "subtext": "NO CASH DISCOUNT", "tone": "alert", "kind": "cross"},
+                ],
+                "show_character": True,
+                "character_mood": "skeptical",
+                "character_prop": "receipt",
                 "transition_in": "whip_left",
                 "prop_title": "YOUR $100 BILL",
                 "prop_metric": "$3.00 FEE",
                 "prop_sublabel": "3% BUILT IN",
                 "prop_variant": "xray_cutaway",
                 "broll_query": "paper receipt close up",
-                "narration": "Inside the terminal, every swipe pulls three dollars from a hundred dollar sale,",
+                "narration": "Until the register prints one hundred dollars flat, zero cash discount anywhere,",
                 "sfx": "xray_scan",
             },
             {
@@ -925,7 +1032,16 @@ def _demo_blueprint() -> ShortBlueprint:
                 "environment_id": "warehouse_scale_bay",
                 "cutaway_style": "xray_shell",
                 "lighting_mood": "amber_industrial",
-                "camera_framing": "side_profile",
+                "camera_framing": "macro_tight",
+                "story_shot_mode": "xray_mechanism_cutaway",
+                "actor_pose": "point_at_board",
+                "counterparty_role": "none",
+                "pov_action": "none",
+                "world_popups": [
+                    {"text": "$3.00 FEE", "subtext": "HIDDEN CUT", "tone": "alert", "kind": "pill"},
+                    {"text": "$2.10 BANK", "subtext": "70% SHARE", "tone": "cash", "kind": "arrow_up"},
+                    {"text": "$0.90 NET", "subtext": "30% SHARE", "tone": "info", "kind": "pill"},
+                ],
                 "show_character": False,
                 "transition_in": "crane_tilt",
                 "prop_title": "WHO KEEPS $3",
@@ -933,7 +1049,7 @@ def _demo_blueprint() -> ShortBlueprint:
                 "prop_sublabel": "BANK VS NETWORK",
                 "prop_variant": "fee_split",
                 "broll_query": "hand tapping credit card",
-                "narration": "sending two dollars ten to the bank and ninety cents to networks.",
+                "narration": "because inside the payment network, three dollars was locked in before you walked in.",
                 "sfx": "coin_clink",
             },
             {
@@ -963,6 +1079,15 @@ def _demo_blueprint() -> ShortBlueprint:
                 "cutaway_style": "cross_section",
                 "lighting_mood": "noir_vault",
                 "camera_framing": "low_hero",
+                "story_shot_mode": "pov_hands_closeup",
+                "actor_pose": "write_notebook",
+                "counterparty_role": "none",
+                "pov_action": "write_ledger",
+                "world_popups": [
+                    {"text": "70% POOL", "subtext": "$2.10 TO BANK", "tone": "cash", "kind": "check"},
+                    {"text": "30% NET", "subtext": "$0.90 CLEARING", "tone": "info", "kind": "pill"},
+                    {"text": "2% BACK", "subtext": "CARD PERK FUND", "tone": "cash", "kind": "arrow_up"},
+                ],
                 "show_character": False,
                 "transition_in": "whip_right",
                 "prop_title": "REWARDS POOL",
@@ -970,7 +1095,7 @@ def _demo_blueprint() -> ShortBlueprint:
                 "prop_sublabel": "FUNDS 2% BACK",
                 "prop_variant": "proof_ledger",
                 "broll_query": "credit card chip close up",
-                "narration": "That seventy percent slice pays for two percent cash back perks.",
+                "narration": "You check the split: seventy percent hits the bank and thirty percent clears networks.",
                 "sfx": "vault_latch",
             },
             {
@@ -1000,6 +1125,15 @@ def _demo_blueprint() -> ShortBlueprint:
                 "cutaway_style": "exploded",
                 "lighting_mood": "clinical_white",
                 "camera_framing": "top_cutaway",
+                "story_shot_mode": "overhead_map_sweep",
+                "actor_pose": "point_at_board",
+                "counterparty_role": "none",
+                "pov_action": "none",
+                "world_popups": [
+                    {"text": "100% PAY", "subtext": "EVERY SHELF TAG", "tone": "alert", "kind": "arrow_up"},
+                    {"text": "0% OFF", "subtext": "CASH GETS NONE", "tone": "alert", "kind": "cross"},
+                    {"text": "+3% BUILT", "subtext": "PRICE FLOOR", "tone": "neutral", "kind": "pill"},
+                ],
                 "show_character": False,
                 "transition_in": "iris_reveal",
                 "prop_title": "EVERY SHOPPER",
@@ -1007,7 +1141,7 @@ def _demo_blueprint() -> ShortBlueprint:
                 "prop_sublabel": "NO CASH DISCOUNT",
                 "prop_variant": "audit_detail",
                 "broll_query": "us dollar bills table",
-                "narration": "So stores raise shelf tags for one hundred percent of shoppers.",
+                "narration": "Stores bake that fee into one hundred percent of shelf tags across every aisle,",
                 "sfx": "stamp",
             },
             {
@@ -1036,22 +1170,33 @@ def _demo_blueprint() -> ShortBlueprint:
                 "environment_id": "trading_floor_wall",
                 "cutaway_style": "xray_shell",
                 "lighting_mood": "market_neon",
-                "camera_framing": "over_shoulder",
-                "show_character": False,
+                "camera_framing": "side_profile",
+                "story_shot_mode": "over_shoulder_counter",
+                "actor_pose": "shock_recoil",
+                "counterparty_role": "friend",
+                "pov_action": "none",
+                "world_popups": [
+                    {"text": "+2% BACK", "subtext": "CARD BUYER WINS", "tone": "cash", "kind": "check"},
+                    {"text": "0% BACK", "subtext": "YOU PAID CASH", "tone": "alert", "kind": "cross"},
+                    {"text": "SUBSIDY", "subtext": "BAKED IN TAG", "tone": "info", "kind": "pill"},
+                ],
+                "show_character": True,
+                "character_mood": "shock",
+                "character_prop": "wallet",
                 "transition_in": "light_leak_warm",
                 "prop_title": "SWIPE ROUTING",
                 "prop_metric": "ZERO REBATE",
                 "prop_sublabel": "CASH FUNDS POINTS",
                 "prop_variant": "routing_cutaway",
                 "broll_query": "wallet counting cash",
-                "narration": "Networks clear every tap fast while cash pays the markup with zero points back.",
+                "narration": "then the buyer behind you taps a rewards card and pockets two percent back,",
                 "sfx": "card_tap",
             },
             {
                 "scene_type": "loop_closer",
                 "takeaway_label": "CHECK THE RECEIPT",
-                "payoff_headline": "Your Cash Covers Someone Else's Points",
-                "loop_prompt": "FOLLOW THE DOLLAR ->",
+                "payoff_headline": "Your Cash Bought Someone Else's Flight",
+                "loop_prompt": "FOLLOW THE MATH ->",
                 "callout_metric": "CHECK TAG",
                 "visual_mode": "clay_cartoon",
                 "visual_rig": "custom_diorama",
@@ -1072,6 +1217,15 @@ def _demo_blueprint() -> ShortBlueprint:
                 "cutaway_style": "cross_section",
                 "lighting_mood": "warm_retail",
                 "camera_framing": "aftermath_pullback",
+                "story_shot_mode": "climax_reveal_push",
+                "actor_pose": "point_at_board",
+                "counterparty_role": "clerk",
+                "pov_action": "none",
+                "world_popups": [
+                    {"text": "$100 CASH", "subtext": "NO REWARDS", "tone": "alert", "kind": "cross"},
+                    {"text": "2% FLIGHT", "subtext": "THEIR POINTS", "tone": "cash", "kind": "check"},
+                    {"text": "CHECK TAG", "subtext": "ASK DISCOUNT", "tone": "info", "kind": "pill"},
+                ],
                 "show_character": True,
                 "character_mood": "shock",
                 "character_prop": "receipt",
@@ -1081,7 +1235,7 @@ def _demo_blueprint() -> ShortBlueprint:
                 "prop_sublabel": "CASH COVERS POINTS",
                 "prop_variant": "loop_aftermath",
                 "broll_query": "credit card payment terminal dark",
-                "narration": "Your paper dollars quietly fund someone else's rewards, which explains",
+                "narration": "so your cash just bought their free flight, which explains why",
                 "sfx": "whoosh",
             },
         ],

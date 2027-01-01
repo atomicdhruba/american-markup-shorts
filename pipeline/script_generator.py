@@ -23,6 +23,7 @@ from .models import (
     LongFormBlueprint,
     ShortBlueprint,
     TopicCandidate,
+    WorldPopupSpec,
     _DIORAMA_LAYOUTS,
     _HEX_COLOR_RE,
     _STUDIO_BACKDROP_STYLES,
@@ -31,13 +32,19 @@ from .models import (
     _STUDIO_PART_MOTIONS,
     _STUDIO_PART_ROLES,
     _STUDIO_SURFACE_FINISHES,
+    _VALID_ACTOR_POSES,
+    _VALID_COUNTERPARTY_ROLES,
     _VALID_DIORAMA_LAYOUTS,
+    _VALID_POV_ACTION_KINDS,
+    _VALID_STORY_SHOT_MODES,
     _VALID_STUDIO_BACKDROPS,
     _VALID_STUDIO_PART_FINISHES,
     _VALID_STUDIO_PART_KINDS,
     _VALID_STUDIO_PART_MOTIONS,
     _VALID_STUDIO_PART_ROLES,
     _VALID_STUDIO_SURFACES,
+    _VALID_WORLD_POPUP_KINDS,
+    _VALID_WORLD_POPUP_TONES,
     _ZACKD_ALL_ENVIRONMENTS,
     _ZACKD_ALL_RIGS,
     _ZACKD_ANALYTICAL_FALLBACK_RIGS,
@@ -157,6 +164,11 @@ SCENE FIELD ENUM & STRICT LENGTH CONTRACT (every scene sets `scene_type`, `narra
 - `camera_framing`: "establishing_wide"|"macro_tight"|"low_hero"|"top_cutaway"|"over_shoulder"|"side_profile"|"aftermath_pullback" (NEVER repeat the same `(visual_rig, camera_framing)` pair back-to-back!)
 - `transition_in`: "dolly_through"|"whip_left"|"crane_tilt"|"whip_right"|"iris_reveal"|"light_leak_warm" (use kinetic transitions; NEVER spam "hard_match" across multiple scenes!)
 - `show_character`: bool, `character_mood`: "neutral"|"worried"|"shock"|"smug"|"skeptical", `character_prop`: "none"|"wallet"|"receipt"|"card"|"phone_bill"|"boarding_pass"|"bag"|"dossier", `character_outfit_hex`: "#RRGGBB"
+- `story_shot_mode`: "full_world_action"|"pov_hands_closeup"|"over_shoulder_counter"|"xray_mechanism_cutaway"|"overhead_map_sweep"|"climax_reveal_push" (NEVER repeat `pov_hands_closeup` back-to-back; set `show_character`=true on `full_world_action`, `over_shoulder_counter`, `climax_reveal_push` and `show_character`=false ONLY on `pov_hands_closeup`!)
+- `actor_pose`: "stand_idle"|"walk_in"|"slam_prop"|"hand_over_prop"|"count_cash_hands"|"write_notebook"|"tap_keypad"|"scratch_chin_think"|"point_at_board"|"celebrate"|"shock_recoil"|"slump_exhausted"
+- `counterparty_role`: "none"|"clerk"|"banker"|"executive"|"doctor"|"official"|"friend" (topic-authentic counterparty on `over_shoulder_counter` and `climax_reveal_push`)
+- `pov_action`: "none"|"insert_card"|"write_ledger"|"count_cash"|"circle_calendar"|"hold_invoice"|"tap_phone" (populate non-"none" on `pov_hands_closeup` shots)
+- `world_popups`: 2..3 crisp dash-free floating callouts of `{text<=18, subtext<=24, tone: "neutral"|"cash"|"alert"|"info", kind: "pill"|"check"|"cross"|"arrow_up"|"arrow_down"}` carrying THIS scene's real numbers (e.g. "$100", "+$3 FEE", "0% BACK")
 - `prop_title`<=24, `prop_metric`<=16, `prop_sublabel`<=28, `prop_variant`<=24, `prop_items`: up to 4 `{label<=24, value<=16, highlight}` rows carrying THIS scene's exact real topic numbers (NEVER generic placeholder text or em/en-dashes!)
 - `callout_metric`<=24 short badge like "$800/HR" or "72% MARGIN" with NO em-dashes or en-dashes, `broll_query`<=60, and ONLY its matching payload):
 - `hook_split` (`hook_variant`="price_shock"|"receipt_zoom"|"split_stack"|"spotlight_stat", `kicker`<=28, `headline`<=42 crisp 2-5 punchy words NOT repeated in narration, `left_label`/`right_label`<=22, `left_value`/`right_value`<=16 MUST show concrete numeric/price contrast like "$100" vs "$138", NEVER abstract words; `sfx`="hook_hit"; `broll_query` MUST be a tangible physical object/retail scene like "cardboard delivery box" or "retail checkout scanner", NEVER "phone", "app", "screen", or "analytics")
@@ -388,6 +400,13 @@ class PropItemDTO(BaseModel):
     highlight: bool = False
 
 
+class WorldPopupDTO(BaseModel):
+    text: str
+    subtext: Optional[str] = None
+    tone: Optional[str] = None
+    kind: Optional[str] = None
+
+
 class Custom3DPartDTO(BaseModel):
     part: str
     role: Optional[str] = None
@@ -458,6 +477,11 @@ class GeminiSceneDTO(BaseModel):
     character_prop: Optional[str] = None
     character_outfit_hex: Optional[str] = None
     transition_in: Optional[str] = None
+    story_shot_mode: Optional[str] = None
+    actor_pose: Optional[str] = None
+    counterparty_role: Optional[str] = None
+    pov_action: Optional[str] = None
+    world_popups: Optional[list[WorldPopupDTO]] = None
     broll_query: Optional[str] = None
     hook_split: Optional[HookSplitPayload] = None
     stat_counter: Optional[StatCounterPayload] = None
@@ -1648,6 +1672,532 @@ def _pick_scene_framing(
     return "macro_tight"
 
 
+_STORY_MIDDLE_CYCLE: tuple[str, ...] = (
+    "pov_hands_closeup",
+    "overhead_map_sweep",
+    "over_shoulder_counter",
+    "xray_mechanism_cutaway",
+    "full_world_action",
+)
+
+
+def _sanitize_world_popups(raw_popups: Any) -> list[dict[str, Any]] | None:
+    """Clean and clamp up to 3 floating in-world callout popups (zero em/en-dashes)."""
+    if not isinstance(raw_popups, list):
+        return None
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item in raw_popups:
+        if isinstance(item, BaseModel):
+            raw = item.model_dump()
+        elif isinstance(item, dict):
+            raw = item
+        else:
+            continue
+        text = _clip_ui_text(_strip_dashes(raw.get("text") or ""), 18)
+        if not text:
+            continue
+        key = text.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        raw_sub = raw.get("subtext")
+        subtext = _clip_ui_text(_strip_dashes(raw_sub), 24) if raw_sub else None
+        raw_tone = str(raw.get("tone") or "neutral").strip().lower()
+        tone = raw_tone if raw_tone in _VALID_WORLD_POPUP_TONES else "neutral"
+        raw_kind = str(raw.get("kind") or "pill").strip().lower()
+        kind = raw_kind if raw_kind in _VALID_WORLD_POPUP_KINDS else "pill"
+        spec = WorldPopupSpec(text=text, subtext=subtext or None, tone=tone, kind=kind)
+        out.append(spec.model_dump())
+        if len(out) >= 3:
+            break
+    return out or None
+
+
+def _classify_popup_style(text: str, subtext: str = "", *, highlight: bool = False) -> tuple[str, str]:
+    """Pick semantic tone & icon kind for a floating world popup from its label/value."""
+    blob = f" {text} {subtext} ".upper()
+    if any(tok in blob for tok in ("NO ", "ZERO", "0%", "0 ", "NONE", "LOSS", "PENALTY", "TRAP", "MISS")):
+        return "alert", "cross"
+    if any(tok in blob for tok in ("FEE", "TAX", "TOLL", "MARKUP", "COST", "SURCHARGE", "BILL", "HIKE", "EXTRA", "CUT")):
+        return "alert", "arrow_up"
+    if any(tok in blob for tok in ("BACK", "REBATE", "REWARD", "BONUS", "SAVE", "PROFIT", "POOL", "MATCH", "CREDIT", "FREE", "WIN")):
+        return "cash", "check" if ("BACK" in blob or "FREE" in blob or "MATCH" in blob) else "arrow_up"
+    if "%" in blob or "STEP" in blob or "VS" in blob or "NET" in blob or "SHARE" in blob:
+        return "info", "pill"
+    if highlight:
+        return "cash" if "+" not in text else "alert", "arrow_up" if "+" in text else "pill"
+    return "neutral", "pill"
+
+
+def _synthesize_world_popups(
+    sc_data: dict[str, Any],
+    *,
+    scene_type: str,
+    narration: str = "",
+) -> list[dict[str, Any]]:
+    """Derive 2-3 concise dash-free numeric world popups directly from a scene's real numbers."""
+    d = sc_data or {}
+    candidates: list[tuple[str, str, bool]] = []
+
+    st = (scene_type or "").strip().lower()
+    if st == "hook_split":
+        if d.get("left_value"):
+            candidates.append((str(d.get("left_value")), str(d.get("left_label") or ""), False))
+        if d.get("right_value"):
+            candidates.append((str(d.get("right_value")), str(d.get("right_label") or ""), True))
+        if d.get("callout_metric"):
+            candidates.append((str(d.get("callout_metric")), str(d.get("kicker") or ""), True))
+    elif st == "receipt_breakdown":
+        for it in (d.get("items") or [])[:3]:
+            if isinstance(it, dict) and it.get("amount"):
+                candidates.append((str(it.get("amount")), str(it.get("label") or ""), bool(it.get("highlight"))))
+        if d.get("total_value"):
+            candidates.append((str(d.get("total_value")), str(d.get("total_label") or "TOTAL"), False))
+        if d.get("stamp_text"):
+            candidates.append((str(d.get("stamp_text")), "CHECK RECEIPT", True))
+    elif st == "dollar_split":
+        for seg in (d.get("segments") or [])[:3]:
+            if isinstance(seg, dict):
+                val = seg.get("display_amount") or (
+                    f"{_coerce_float(seg.get('share_pct'), 0):.0f}%" if seg.get("share_pct") is not None else ""
+                )
+                if val:
+                    candidates.append((str(val), str(seg.get("label") or ""), bool(seg.get("highlight"))))
+        if d.get("total_bill"):
+            candidates.append((str(d.get("total_bill")), "TOTAL SPLIT", False))
+    elif st == "bar_chart":
+        for bar in (d.get("bars") or [])[:3]:
+            if isinstance(bar, dict) and bar.get("display_value"):
+                candidates.append((str(bar.get("display_value")), str(bar.get("label") or ""), bool(bar.get("highlight"))))
+        if d.get("callout_metric"):
+            candidates.append((str(d.get("callout_metric")), "KEY RESULT", True))
+    elif st == "line_chart":
+        pts = [p for p in (d.get("points") or []) if isinstance(p, dict)]
+        if d.get("trend_badge"):
+            candidates.append((str(d.get("trend_badge")), "TREND", True))
+        if len(pts) >= 2:
+            candidates.append((str(pts[0].get("display_value") or ""), str(pts[0].get("label") or ""), False))
+            candidates.append((str(pts[-1].get("display_value") or ""), str(pts[-1].get("label") or ""), True))
+    elif st == "stat_counter":
+        prefix = str(d.get("number_prefix") or "")
+        suffix = str(d.get("number_suffix") or "")
+        dec = max(0, min(2, int(round(_coerce_float(d.get("decimals"), 0.0)))))
+        num = _coerce_float(d.get("target_number"), 0.0)
+        formatted = f"{prefix}{num:,.{dec}f}{suffix}" if dec > 0 else f"{prefix}{num:,.0f}{suffix}"
+        candidates.append((formatted, str(d.get("eyebrow") or "METRIC"), True))
+        if d.get("callout_metric"):
+            candidates.append((str(d.get("callout_metric")), "IMPACT", False))
+    elif st == "dot_grid":
+        if d.get("stat_headline"):
+            candidates.append((str(d.get("stat_headline")), str(d.get("stat_label") or "SHARE"), True))
+        if d.get("callout_metric"):
+            candidates.append((str(d.get("callout_metric")), "EVERY BUYER", True))
+    elif st == "comparison_table":
+        for row in (d.get("rows") or [])[:2]:
+            if isinstance(row, dict):
+                w = str(row.get("winner") or "tie").lower()
+                val = row.get("right_value") if w == "right" else row.get("left_value")
+                if val:
+                    candidates.append((str(val), str(row.get("feature") or ""), w != "tie"))
+    elif st == "document_zoom":
+        if d.get("stamp_text"):
+            candidates.append((str(d.get("stamp_text")), str(d.get("source_header") or "FILING"), True))
+        if d.get("doc_date"):
+            candidates.append((str(d.get("doc_date")), "DOC DATE", False))
+    elif st == "timeline_stack":
+        evs = [e for e in (d.get("events") or []) if isinstance(e, dict)]
+        if evs:
+            candidates.append((str(evs[0].get("year") or ""), str(evs[0].get("event") or ""), False))
+            candidates.append((str(evs[-1].get("year") or ""), str(evs[-1].get("event") or ""), True))
+    elif st == "flow_diagram":
+        if d.get("callout_metric") or d.get("calloutMetric"):
+            candidates.append(
+                (
+                    str(d.get("callout_metric") or d.get("calloutMetric")),
+                    str(d.get("diagram_title") or d.get("prop_title") or d.get("propTitle") or ""),
+                    True,
+                )
+            )
+        steps = [s for s in (d.get("steps") or []) if isinstance(s, dict)]
+        step_order = (steps[0], steps[-1], steps[1]) if (len(steps) >= 3 and candidates) else tuple(steps[:3])
+        for s in step_order:
+            title_txt = str(s.get("title") or "").strip()
+            detail_txt = str(s.get("detail") or "").strip()
+            if title_txt:
+                candidates.append((title_txt, detail_txt, False))
+    elif st == "callout_card":
+        if d.get("callout_metric") or d.get("calloutMetric"):
+            candidates.append(
+                (
+                    str(d.get("callout_metric") or d.get("calloutMetric")),
+                    str(d.get("badge") or ""),
+                    True,
+                )
+            )
+        if d.get("badge"):
+            candidates.append((str(d.get("badge")), str(d.get("highlight_phrase") or ""), False))
+        if d.get("highlight_phrase"):
+            candidates.append((str(d.get("highlight_phrase")), str(d.get("headline") or ""), True))
+    elif st == "quote_highlight":
+        if d.get("callout_metric") or d.get("calloutMetric"):
+            candidates.append(
+                (
+                    str(d.get("callout_metric") or d.get("calloutMetric")),
+                    str(d.get("attribution") or "SOURCE"),
+                    True,
+                )
+            )
+        if d.get("attribution"):
+            candidates.append((str(d.get("attribution")), "CITED DATA", False))
+    elif st == "loop_closer":
+        metric = str(d.get("callout_metric") or d.get("calloutMetric") or d.get("prop_metric") or d.get("propMetric") or "").strip()
+        takeaway = str(d.get("takeaway_label") or d.get("prop_title") or d.get("propTitle") or "").strip()
+        loop_cue = re.sub(r"\s*->\s*$", "", str(d.get("loop_prompt") or "")).strip()
+        sublabel = str(d.get("prop_sublabel") or d.get("propSublabel") or "").strip()
+        if metric:
+            candidates.append((metric, "THE PAYOFF", True))
+        if takeaway:
+            candidates.append((takeaway, loop_cue if len(loop_cue) <= 24 else sublabel, False))
+
+    if d.get("prop_metric") or d.get("propMetric"):
+        candidates.append((str(d.get("prop_metric") or d.get("propMetric")), str(d.get("prop_title") or d.get("propTitle") or ""), True))
+    raw_items = d.get("prop_items") or d.get("propItems") or []
+    if isinstance(raw_items, list):
+        for it in raw_items[:3]:
+            if isinstance(it, dict) and it.get("value"):
+                candidates.append((str(it.get("value")), str(it.get("label") or ""), bool(it.get("highlight"))))
+    if d.get("callout_metric") or d.get("calloutMetric"):
+        candidates.append((str(d.get("callout_metric") or d.get("calloutMetric")), str(d.get("prop_sublabel") or d.get("propSublabel") or ""), True))
+    if st != "loop_closer" and (d.get("prop_sublabel") or d.get("propSublabel")):
+        candidates.append((str(d.get("prop_sublabel") or d.get("propSublabel")), "", False))
+
+    for m in _METRIC_TOKEN_RE.findall(narration or ""):
+        tok = m.strip()
+        if tok and any(ch.isdigit() for ch in tok):
+            candidates.append((tok, "CHECK MATH", False))
+
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for raw_text, raw_sub, hl in candidates:
+        text = _clip_ui_text(_strip_dashes(raw_text), 18)
+        if not text:
+            continue
+        key = text.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        subtext = _clip_ui_text(_strip_dashes(raw_sub), 24) if raw_sub else None
+        tone, kind = _classify_popup_style(text, subtext or "", highlight=hl)
+        out.append(WorldPopupSpec(text=text, subtext=subtext or None, tone=tone, kind=kind).model_dump())
+        if len(out) >= 3:
+            break
+
+    if len(out) < 2:
+        fallback_by_type: dict[str, tuple[str, str]] = {
+            "hook_split": ("KEY GAP", "COMPARE BOTH"),
+            "receipt_breakdown": ("LINE ITEM", "CHECK RECEIPT"),
+            "dollar_split": ("DOLLAR CUT", "SEE THE SPLIT"),
+            "bar_chart": ("TOP BAR", "COMPARE TOTALS"),
+            "line_chart": ("TREND LINE", "TRACK SHIFT"),
+            "stat_counter": ("KEY STAT", "VERIFY NUMBER"),
+            "dot_grid": ("FULL SHARE", "CHECK COUNT"),
+            "comparison_table": ("GAP CHECK", "SIDE BY SIDE"),
+            "document_zoom": ("FILING NOTE", "FINE PRINT"),
+            "timeline_stack": ("MILESTONE", "DATE TRACE"),
+            "flow_diagram": ("KEY STEP", "TRACE THE FLOW"),
+            "callout_card": ("TWIST NOTE", "CHECK DETAIL"),
+            "quote_highlight": ("CITED FACT", "READ SOURCE"),
+            "loop_closer": ("TAKEAWAY", "FOLLOW THE MATH"),
+        }
+        fb_default_text, fb_default_sub = fallback_by_type.get(st, ("KEY PROOF", "TRACE THE MATH"))
+        raw_fallback = (
+            d.get("prop_title")
+            or d.get("propTitle")
+            or d.get("diagram_title")
+            or d.get("takeaway_label")
+            or d.get("headline")
+            or d.get("badge")
+            or d.get("attribution")
+            or fb_default_text
+        )
+        fallback_lbl = _clip_ui_text(_strip_dashes(raw_fallback), 18) or fb_default_text
+        if fallback_lbl.lower() not in seen:
+            out.append(WorldPopupSpec(text=fallback_lbl, subtext=fb_default_sub, tone="info", kind="pill").model_dump())
+    return out[:3]
+
+
+def _resolve_counterparty_role(
+    *,
+    title: str = "",
+    topic_slug: str = "",
+    sub_niche: str = "consumer_economics",
+    narration: str = "",
+    explicit_role: str | None = None,
+) -> str:
+    """Resolve a topic-authentic supporting actor role for counter confrontations & climaxes."""
+    if explicit_role and explicit_role in _VALID_COUNTERPARTY_ROLES and explicit_role != "none":
+        return explicit_role
+    nar_blob = f" {narration or ''} ".lower()
+    topic_blob = f" {title or ''} {(topic_slug or '').replace('-', ' ')} ".lower()
+    for blob in (nar_blob, topic_blob):
+        if any(_has_keyword(blob, kw) for kw in ("friend", "buddy", "neighbor", "roommate", "coworker", "behind you", "other buyer", "next shopper")):
+            return "friend"
+        if any(_has_keyword(blob, kw) for kw in ("doctor", "clinic", "hospital", "pharmacy", "pharmacist", "pharma", "ozempic", "insulin", "prescription", "medical", "er bill", "copay", "deductible")):
+            return "doctor"
+        if any(_has_keyword(blob, kw) for kw in ("irs", "tax", "treasury", "ftc", "sec", "doj", "audit", "official", "regulator", "court", "judge", "tsa", "customs", "lawyer", "attorney")):
+            return "official"
+        if any(_has_keyword(blob, kw) for kw in ("cashier", "clerk", "register", "checkout", "barista", "store", "grocery", "supermarket", "costco", "target", "walmart", "starbucks", "mcdonald", "drive-thru", "kiosk", "gate", "dealer", "ticket")):
+            return "clerk"
+        if any(_has_keyword(blob, kw) for kw in ("bank", "banker", "issuing bank", "visa", "mastercard", "amex", "chase", "credit card", "loan", "mortgage", "401k", "roth", "ira", "bond", "hedge fund", "wall street", "insurance")):
+            return "banker"
+        if any(_has_keyword(blob, kw) for kw in ("ceo", "executive", "boardroom", "nvidia", "openai", "apple", "microsoft", "google", "meta", "netflix", "amazon", "airline", "boeing", "tesla", "corporation", "corporate", "data center")):
+            return "executive"
+    niche = (sub_niche or "").strip().lower()
+    if niche in {"fintech_and_cards"}:
+        return "banker"
+    if niche in {"us_business_money", "ai_business_models", "big_tech_money", "ai_architecture", "internet_infrastructure", "chip_hardware"}:
+        return "executive"
+    return "clerk"
+
+
+def _resolve_pov_action(
+    *,
+    scene_type: str,
+    narration: str = "",
+    title: str = "",
+    topic_slug: str = "",
+    explicit_action: str | None = None,
+) -> str:
+    """Resolve a topic-grounded first-person POV hand action."""
+    if explicit_action and explicit_action in _VALID_POV_ACTION_KINDS and explicit_action != "none":
+        return explicit_action
+    blob = f" {narration or ''} {title or ''} {(topic_slug or '').replace('-', ' ')} ".lower()
+    if any(_has_keyword(blob, kw) for kw in ("notebook", "ledger", "check the split", "tally", "write", "math", "audit", "calculate")):
+        return "write_ledger"
+    if any(_has_keyword(blob, kw) for kw in ("calendar", "month", "months", "year", "annual", "renew", "auto-renew", "deadline", "schedule", "every day")):
+        return "circle_calendar"
+    if any(_has_keyword(blob, kw) for kw in ("invoice", "statement", "filing", "10-k", "ftc", "sec", "notice", "ruling", "contract", "receipt", "bill", "copay")):
+        return "hold_invoice"
+    if any(_has_keyword(blob, kw) for kw in ("cash", "dollar", "dollars", "bills", "hundred", "twenty", "coins", "paper money", "payout", "refund")):
+        return "count_cash"
+    if any(_has_keyword(blob, kw) for kw in ("tap", "phone", "app", "toggle", "cancel", "subscription", "online", "mobile", "click")):
+        return "tap_phone"
+    if any(_has_keyword(blob, kw) for kw in ("card", "swipe", "insert", "chip", "terminal", "checkout", "visa", "mastercard")):
+        return "insert_card"
+    by_scene = {
+        "receipt_breakdown": "hold_invoice",
+        "dollar_split": "count_cash",
+        "timeline_stack": "circle_calendar",
+        "document_zoom": "hold_invoice",
+        "quote_highlight": "hold_invoice",
+        "bar_chart": "write_ledger",
+        "line_chart": "write_ledger",
+        "comparison_table": "write_ledger",
+        "dot_grid": "write_ledger",
+        "hook_split": "insert_card",
+    }
+    return by_scene.get((scene_type or "").strip().lower(), "count_cash")
+
+
+def _select_actor_pose(
+    *,
+    story_shot_mode: str,
+    scene_index: int,
+    is_opener: bool,
+    is_closer: bool,
+    narration: str,
+    pov_action: str,
+    explicit_pose: str | None,
+    prev_pose: str | None,
+) -> str:
+    """Pick an expressive ActorPose matching story beat, action verbs, and shot mode."""
+    if explicit_pose and explicit_pose in _VALID_ACTOR_POSES:
+        if explicit_pose != prev_pose or is_opener or is_closer:
+            return explicit_pose
+    low = (narration or "").lower()
+    if is_closer:
+        if any(tok in low for tok in ("free ", "wins", "reward", "celebrate", "bonus", "saved")):
+            return "celebrate"
+        if any(tok in low for tok in ("points", "points to", "board", "total", "receipt", "explains")):
+            return "point_at_board" if prev_pose != "point_at_board" else "shock_recoil"
+        if any(tok in low for tok in ("stuck", "drained", "exhausted", "trapped", "decade")):
+            return "slump_exhausted"
+        return "shock_recoil"
+    if is_opener:
+        if any(tok in low for tok in ("walk", "enter", "step into")):
+            return "walk_in"
+        if any(tok in low for tok in ("slam", "drop", "throw", "bang")):
+            return "slam_prop"
+        return "hand_over_prop"
+    if story_shot_mode == "pov_hands_closeup":
+        pov_map = {
+            "count_cash": "count_cash_hands",
+            "write_ledger": "write_notebook",
+            "insert_card": "tap_keypad",
+            "tap_phone": "tap_keypad",
+            "circle_calendar": "write_notebook",
+            "hold_invoice": "hand_over_prop",
+        }
+        return pov_map.get(pov_action, "count_cash_hands")
+    if story_shot_mode == "over_shoulder_counter":
+        if scene_index <= 2:
+            cand = "scratch_chin_think"
+        elif any(tok in low for tok in ("shock", "pocket", "twice", "extra", "steals", "jumps")):
+            cand = "shock_recoil"
+        elif any(tok in low for tok in ("points", "check", "look", "shows")):
+            cand = "point_at_board"
+        else:
+            cand = "scratch_chin_think" if prev_pose != "scratch_chin_think" else "shock_recoil"
+        return cand
+    if story_shot_mode == "xray_mechanism_cutaway":
+        return "point_at_board"
+    if story_shot_mode == "overhead_map_sweep":
+        return "point_at_board" if prev_pose != "point_at_board" else "scratch_chin_think"
+    fallback_seq = ("hand_over_prop", "scratch_chin_think", "point_at_board", "walk_in", "stand_idle")
+    return next((p for p in fallback_seq if p != prev_pose), "stand_idle")
+
+
+def _assign_story_blocking(
+    *,
+    scene_index: int,
+    total_scenes: int,
+    scene_type: str,
+    narration: str,
+    data: dict[str, Any],
+    title: str = "",
+    topic_slug: str = "",
+    sub_niche: str = "consumer_economics",
+    sfx: str = "",
+    prev_story_shot_mode: str | None = None,
+    prev_actor_pose: str | None = None,
+    explicit_story_shot_mode: str | None = None,
+    explicit_actor_pose: str | None = None,
+    explicit_counterparty_role: str | None = None,
+    explicit_pov_action: str | None = None,
+    explicit_show_character: bool | None = None,
+    explicit_world_popups: Any = None,
+) -> dict[str, Any]:
+    """Deterministically block shot mode, character visibility, pose, counterparty, POV hands, and popups."""
+    is_opener = scene_index == 0
+    is_closer = total_scenes > 1 and scene_index == total_scenes - 1
+
+    clean_explicit_mode = (
+        explicit_story_shot_mode
+        if explicit_story_shot_mode in _VALID_STORY_SHOT_MODES
+        else None
+    )
+    if clean_explicit_mode is not None and not (
+        clean_explicit_mode == prev_story_shot_mode
+        and (clean_explicit_mode == "pov_hands_closeup" or total_scenes > 2)
+    ):
+        shot_mode = clean_explicit_mode
+    elif is_opener:
+        shot_mode = "full_world_action"
+    elif is_closer:
+        shot_mode = "climax_reveal_push"
+    elif scene_index == 1:
+        shot_mode = (
+            "over_shoulder_counter"
+            if total_scenes >= 6
+            else ("xray_mechanism_cutaway" if prev_story_shot_mode != "xray_mechanism_cutaway" else "over_shoulder_counter")
+        )
+    elif scene_index == 2:
+        shot_mode = (
+            "xray_mechanism_cutaway"
+            if prev_story_shot_mode != "xray_mechanism_cutaway"
+            else "pov_hands_closeup"
+        )
+    else:
+        spine_order = _STORY_MIDDLE_CYCLE
+        start = (scene_index - 3) % len(spine_order)
+        shot_mode = next(
+            (
+                spine_order[(start + offset) % len(spine_order)]
+                for offset in range(len(spine_order))
+                if spine_order[(start + offset) % len(spine_order)] != prev_story_shot_mode
+                and not (
+                    prev_story_shot_mode == "pov_hands_closeup"
+                    and spine_order[(start + offset) % len(spine_order)] == "pov_hands_closeup"
+                )
+            ),
+            "overhead_map_sweep",
+        )
+
+    if shot_mode in {"full_world_action", "over_shoulder_counter", "climax_reveal_push"}:
+        show_character = True
+    elif shot_mode == "pov_hands_closeup":
+        show_character = False
+    else:
+        show_character = bool(explicit_show_character) if isinstance(explicit_show_character, bool) else False
+
+    pov_action = (
+        _resolve_pov_action(
+            scene_type=scene_type,
+            narration=narration,
+            title=title,
+            topic_slug=topic_slug,
+            explicit_action=explicit_pov_action,
+        )
+        if shot_mode == "pov_hands_closeup"
+        else "none"
+    )
+
+    actor_pose = _select_actor_pose(
+        story_shot_mode=shot_mode,
+        scene_index=scene_index,
+        is_opener=is_opener,
+        is_closer=is_closer,
+        narration=narration,
+        pov_action=pov_action,
+        explicit_pose=explicit_actor_pose,
+        prev_pose=prev_actor_pose,
+    )
+
+    explicit_cp = (
+        explicit_counterparty_role
+        if explicit_counterparty_role in _VALID_COUNTERPARTY_ROLES
+        else None
+    )
+    nar_has_counterparty = any(
+        _has_keyword(f" {narration or ''} ".lower(), kw)
+        for kw in ("cashier", "clerk", "banker", "doctor", "official", "friend", "buyer behind", "executive", "teller", "barista", "agent")
+    )
+    if shot_mode in {"over_shoulder_counter", "climax_reveal_push"}:
+        counterparty_role = _resolve_counterparty_role(
+            title=title,
+            topic_slug=topic_slug,
+            sub_niche=sub_niche,
+            narration=narration,
+            explicit_role=explicit_cp,
+        )
+    elif shot_mode == "full_world_action" and (explicit_cp not in (None, "none") or nar_has_counterparty):
+        counterparty_role = _resolve_counterparty_role(
+            title=title,
+            topic_slug=topic_slug,
+            sub_niche=sub_niche,
+            narration=narration,
+            explicit_role=explicit_cp,
+        )
+    elif explicit_cp not in (None, "none") and shot_mode != "pov_hands_closeup":
+        counterparty_role = explicit_cp
+    else:
+        counterparty_role = "none"
+
+    world_popups = _sanitize_world_popups(explicit_world_popups)
+    if not world_popups:
+        world_popups = _synthesize_world_popups(data, scene_type=scene_type, narration=narration)
+
+    return {
+        "story_shot_mode": shot_mode,
+        "actor_pose": actor_pose,
+        "counterparty_role": counterparty_role,
+        "pov_action": pov_action,
+        "show_character": show_character,
+        "world_popups": world_popups,
+    }
+
+
 def _assign_scene_visual_diversity(
     scenes: list[dict[str, Any]],
     *,
@@ -1734,6 +2284,8 @@ def _assign_scene_visual_diversity(
     prev_layout: str | None = None
     prev_surface: str | None = None
     prev_backdrop: str | None = None
+    prev_story_shot_mode: str | None = None
+    prev_actor_pose: str | None = None
 
     for idx, sc in enumerate(scenes):
         raw_rig = str(sc.get("visual_rig") or "").strip().lower()
@@ -1899,12 +2451,36 @@ def _assign_scene_visual_diversity(
             prev_surface = built_3d["surfaceFinish"]
             prev_backdrop = built_3d["backdropStyle"]
 
-        if isinstance(sc.get("show_character"), bool):
-            show_char = sc["show_character"]
-        else:
-            show_char = is_closer or (is_opener and str(sc.get("visual_mode") or "").lower() == "clay_cartoon")
-        sc["show_character"] = show_char
-        sc["character_mood"] = explicit_char_mood or ("shock" if is_closer else ("worried" if idx == 1 else "neutral"))
+        blocking = _assign_story_blocking(
+            scene_index=idx,
+            total_scenes=total,
+            scene_type=str(sc.get("scene_type") or ""),
+            narration=str(sc.get("narration") or ""),
+            data=sc,
+            title=title,
+            topic_slug=topic_slug,
+            sub_niche=sub_niche,
+            sfx=str(sc.get("sfx") or ""),
+            prev_story_shot_mode=prev_story_shot_mode,
+            prev_actor_pose=prev_actor_pose,
+            explicit_story_shot_mode=str(sc.get("story_shot_mode") or "").strip().lower() or None,
+            explicit_actor_pose=str(sc.get("actor_pose") or "").strip().lower() or None,
+            explicit_counterparty_role=str(sc.get("counterparty_role") or "").strip().lower() or None,
+            explicit_pov_action=str(sc.get("pov_action") or "").strip().lower() or None,
+            explicit_show_character=sc["show_character"] if isinstance(sc.get("show_character"), bool) else None,
+            explicit_world_popups=sc.get("world_popups"),
+        )
+        sc["story_shot_mode"] = blocking["story_shot_mode"]
+        sc["actor_pose"] = blocking["actor_pose"]
+        sc["counterparty_role"] = blocking["counterparty_role"]
+        sc["pov_action"] = blocking["pov_action"]
+        sc["show_character"] = blocking["show_character"]
+        sc["world_popups"] = blocking["world_popups"]
+        sc["character_mood"] = explicit_char_mood or (
+            "shock"
+            if (is_closer or blocking["actor_pose"] == "shock_recoil")
+            else ("skeptical" if blocking["actor_pose"] == "scratch_chin_think" else ("worried" if idx == 1 else "neutral"))
+        )
         sc["character_prop"] = explicit_char_prop or _ZACKD_RIG_CHAR_PROPS.get(rig, "receipt")
         sc["character_outfit_hex"] = explicit_outfit or resolved_outfit
 
@@ -1930,6 +2506,8 @@ def _assign_scene_visual_diversity(
         prev_mood = sc_mood
         prev_cutaway = sc_cutaway
         prev_trans = sc_trans
+        prev_story_shot_mode = blocking["story_shot_mode"]
+        prev_actor_pose = blocking["actor_pose"]
 
     return scenes
 
@@ -2422,9 +3000,9 @@ def _generate_winning_hook(
         return None
     is_longform = mode == "longform"
     opener_rule = (
-        "3. `narration`: Scene 0 spoken cold open MUST be 10-19 words establishing consumer wallet stakes + an open Big Question WITHOUT spoiling the answer (NEVER repeat `title` or `headline` verbatim!)."
+        "3. `narration`: Scene 0 spoken cold open MUST be 10-19 words starting mid-action as a concrete second-person or character story ('You walk into...', 'Your friend hands over...', 'Every morning you pay...', 'Wait, how did $1 vanish?') establishing wallet stakes + an open Big Question WITHOUT spoiling the answer (NEVER dry bullet summaries or repeating `title`/`headline` verbatim!)."
         if is_longform
-        else "3. `narration`: Scene 0 spoken opener MUST be 5-9 words (~1.6-2.1s) hitting immediate 2nd-person wallet stakes ('You're paying $38 extra...', 'Never trust a $79 printer...') WITHOUT repeating `headline` words (Show X on screen, Say Y in audio)."
+        else "3. `narration`: Scene 0 spoken opener MUST be 5-9 words (~1.6-2.1s) starting mid-action in a concrete second-person human moment ('You hand over a hundred dollar bill...', 'Wait, how did $1 vanish?', 'Every morning you pay...') WITHOUT repeating `headline` words or reading like dry bullet notes."
     )
     variant_hint = (
         f'\nPrefer assigning at least one strong candidate `hook_variant="{preferred_hook_variant}"` based on prior retention performance.'
@@ -2938,6 +3516,21 @@ def _dto_scene_to_dict(sc: GeminiSceneDTO) -> dict[str, Any]:
     sc_outfit = (sc.character_outfit_hex or "").strip()
     if sc_outfit and _HEX_COLOR_RE.match(sc_outfit):
         payload["character_outfit_hex"] = sc_outfit
+    sc_story_mode = (sc.story_shot_mode or "").strip().lower()
+    if sc_story_mode in _VALID_STORY_SHOT_MODES:
+        payload["story_shot_mode"] = sc_story_mode
+    sc_actor_pose = (sc.actor_pose or "").strip().lower()
+    if sc_actor_pose in _VALID_ACTOR_POSES:
+        payload["actor_pose"] = sc_actor_pose
+    sc_counterparty = (sc.counterparty_role or "").strip().lower()
+    if sc_counterparty in _VALID_COUNTERPARTY_ROLES:
+        payload["counterparty_role"] = sc_counterparty
+    sc_pov_action = (sc.pov_action or "").strip().lower()
+    if sc_pov_action in _VALID_POV_ACTION_KINDS:
+        payload["pov_action"] = sc_pov_action
+    clean_popups = _sanitize_world_popups(sc.world_popups)
+    if clean_popups:
+        payload["world_popups"] = clean_popups
     if sc.prop_title and sc.prop_title.strip():
         payload["prop_title"] = _clip_ui_text(_strip_dashes(sc.prop_title), 24)
     if sc.prop_metric and sc.prop_metric.strip():
@@ -3198,7 +3791,15 @@ HOOK STYLE PLAYBOOK (Scene 0 MUST create immediate tension in its first 7 words 
 - "costly_mistake": Show how a normal habit quietly costs regular shoppers extra money (e.g. "Paying cash at checkout quietly charges you...").
 - "contrarian_myth": Frame a common belief as a trap, NEVER as a flat true-sounding statement (e.g. "Think your bank pays for two percent cash back? Think again.").
 
-STORYTELLING & RETENTION ARCHITECTURE (CRITICAL — 4-BEAT STORY LOOP):
+STORYTELLING & RETENTION ARCHITECTURE (ZACK D FILMS 6-BEAT CHARACTER STORY ARC):
+NEVER write dry academic bullet summaries (FORBIDDEN style: "Sending two dollars ten to bank. Seventy percent pays two percent.").
+Write ONE continuous second-person / character-driven story ("You walk into...", "Your friend...", "Every morning you pay...", "Wait, how did $1 vanish?") with escalating struggle, visual proof, and an unforgettable twist climax across 6 to 7 snappy scenes (~68 to 125 spoken words total, sweet spot ~85 to 115 words, smooth complete conversational phrases bridged cleanly across cuts):
+   - Beat 1 — S0 Hook Action (`hook_split`, `story_shot_mode="full_world_action"` or `"pov_hands_closeup"`): Concrete human action opening an immediate curiosity gap (e.g. "You hand the cashier a hundred dollar bill, thinking you skipped every card fee.").
+   - Beat 2 — S1 Complication (`over_shoulder_counter` or `pov_hands_closeup`): Character interacts with a counterparty/ATM/terminal/notebook and hits a puzzling snag (e.g. "Until the register prints the exact same total, zero cash discount anywhere.").
+   - Beat 3 — S2 Mechanism X-Ray (`xray_mechanism_cutaway`, `sfx="xray_scan"`): Smooth cutaway look INSIDE the machine or system (e.g. "Inside the payment network, three dollars was locked aside before you walked in.").
+   - Beat 4 — S3 Struggle / Math Proof (`pov_hands_closeup` or `overhead_map_sweep`): Tangible hands-on tally/flow (e.g. "Check the split: two dollars and ten cents goes to a bank, ninety cents clears the network.").
+   - Beat 5 — S4 Twist / Escalation (`over_shoulder_counter` or `full_world_action`): The unfair reversal hits home (e.g. "Meanwhile, the buyer behind you taps a rewards card, pocketing two percent back from your shelf price.").
+   - Beat 6 — Final Climax Punchline (`loop_closer`, `story_shot_mode="climax_reveal_push"`): Sharp comedic or jaw-drop character ending connecting seamlessly back into Scene 0 with NO trailing period or ellipsis (e.g. "So even paying cash, your bills just bought someone else's free flight, which explains why").
 1. INTERNAL `story_loop` BLUEPRINT (fill `story_loop` FIRST in JSON, NEVER speak bracket tags like `[HEAD FAKE]` aloud):
    - `consumer_stakes`: Name the exact everyday US shopper/worker, dollar/wallet downside, and present-day urgency (NO fake personal melodrama).
    - `big_question`: Formulate the burning unresolved question held open past Scene 1 (NO premature answer in Scene 0-1!).
@@ -3207,17 +3808,17 @@ STORYTELLING & RETENTION ARCHITECTURE (CRITICAL — 4-BEAT STORY LOOP):
    - `callback_detail`: Optional concrete receipt/price figure planted early and paid off near the end.
 2. PERSONAL WALLET STAKES & VOICE vs. VISUAL SYNC:
    - Frame the opening around an everyday US shopper's receipt, bill, or habit—NOT dry corporate MBA jargon. Pull concrete figures, dates, and company names from the Verified Source Excerpt when present.
-   - Spoken `narration` tells the story in punchy, natural spoken American English (use contractions like "you're", "doesn't", "that's", short active sentences). Never use stiff academic filler ("Examining...", "demonstrates how", "command astonishing", "scales seamlessly") or leaky dead-air transitions ("Moving on to...", "Another factor is...", "So anyway, the next...").
+   - Spoken `narration` tells the story in punchy, natural spoken American English (use contractions like "you're", "doesn't", "that's", short active conversational clauses). Never use stiff academic filler ("Examining...", "demonstrates how", "command astonishing", "scales seamlessly"), dry bullet fragments, or leaky dead-air transitions ("Moving on to...", "Another factor is...", "So anyway, the next...").
    - On-screen visuals show PROOF ONLY (receipt line items, dollar splits, trend curves, filing clauses, numbers, 2-5 word labels). Walk listeners directly through at least 1-2 numbers visible on-screen on `receipt_breakdown`, `dollar_split`, `bar_chart`, `line_chart`, and `stat_counter` rather than speaking abstractly!
 3. EXACT NUMBER PARITY, NO EM-DASHES & VERIFIABLE QUOTES:
    - Every spoken number MUST match the on-screen visual number (if screen shows "$1.6B", narration MUST say "$1.6 billion", NEVER "over one billion").
-   - NEVER put em-dashes or en-dashes in on-screen labels, `xray_focus`, `callout_metric`, or captions; write `"to"` for ranges (e.g. `"5 to 15%"`, `"25 to 35%"`).
+   - NEVER put em-dashes or en-dashes in on-screen labels, `xray_focus`, `callout_metric`, `world_popups`, or captions; write `"to"` for ranges (e.g. `"5 to 15%"`, `"25 to 35%"`).
    - Use `quote_highlight` ONLY when attributing a real named person, agency, or filing from the brief—NEVER fake `"Leading financial analysts"` attributions.
    - Never insert unnatural hyphens (write "unregulated", not "un-regulated").
-4. DEADPAN @ZACKDFILMS 3D CUTAWAY SETS + UPPER AMERICAN MARKUP PROOF CARDS (6 to 8 snappy scenes, 7 ideal, 55 to 155 words total, sweet spot ~75-115 words, ~20-30 seconds):
-   - DUAL-LAYER SYNC: Every frame pairs an **upper American Markup proof card** (crisp numbers, receipts, splits, charts, `callout_metric` <=24 chars, zero em/en-dashes) with a **lower grounded 3D cutaway set** acting out the physical cause-and-effect named in your spoken voiceover.
-   - Write calm, confident, deadpan voiceover (zero hype filler, zero dead air) following ONE physical-to-economic chain across 1.5 to 2.5s visual cuts: `"what happens when..."` / immediate consumer action (Scene 0) -> hidden internal cross-section cutaway reveal (`sfx="xray_scan"` on Scene 1!) -> exact dollar/percentage flow (`A -> B` twist) -> visible real economic result -> clean seamless loop closer matching Scene 0's lighting & set.
-   - PER-SCENE 3D METADATA: Set explicit `scene_type`, `visual_rig`, `custom_3d_scene` (when `visual_rig="custom_diorama"`), `environment_id`, `cutaway_style`, `lighting_mood`, `camera_framing`, `transition_in`, `show_character`, `character_mood`, `character_prop`, `prop_title`, `prop_metric`, `prop_sublabel`, `prop_variant`, `prop_items`, and close-up foley `sfx` on EVERY scene. **PREFER bespoke `visual_rig="custom_diorama"` + `custom_3d_scene` assemblies tailored to this topic's exact physical objects** across scenes (e.g. Starbucks: `coffee_cup_cutaway`+`smartphone_slate`+`siphon_pipe_manifold`; Ozempic/pharma: `pharma_autoinjector_pen`+`pharma_vial_tray`+`prescription_bottle`; Nvidia/data center: `gpu_heatsink_module`+`water_cooling_tower`; gas/oil: `fuel_pump_unit`+`oil_barrel_drum`; streaming/TV: `curved_tv_monitor`; tickets/concerts: `ticket_kiosk_gate`; student debt: `graduation_cap_scroll`; solar/EV: `solar_panel_array`/`ev_battery_pack`; sneakers: `sneaker_display_box`; groceries/soda: `grocery_carton_pack`/`aluminum_soda_can`), optionally pairing 1-2 specialist rigs when directly native (`tax_match_vault`, `housing_deed_model`, `airline_cabin_seat`, `vehicle_dealer_lift`, `utility_grid_meter`, `medical_billing_desk`). NEVER repeat the primary hero part (`parts[0].part`) across a Short! Change `layout`, `surface_finish`, `backdrop_style`, `environment_id`, `lighting_mood`, AND `cutaway_style` across consecutive middle scenes (never stamp identical values across all scenes!), never repeat the same `(visual_rig, camera_framing)` pair back-to-back on non-custom rigs, and NEVER spam `"hard_match"` transitions (use kinetic `"dolly_through"`, `"whip_left"`, `"crane_tilt"`, `"whip_right"`, `"iris_reveal"`, `"light_leak_warm"`). Ground EVERY `prop_title`/`prop_metric`/`prop_sublabel`/`prop_items` row and every `custom_3d_scene.parts[*].label`/`value` in THIS scene's real numbers (zero placeholders like "CRUNCH 18 OZ" or "$100" when the topic is an $800/hr legal bill). Match `environment_id` across all 12 sets (keeping Scene 0 & final closer matched for replay loop), and pair physical beats with close-up foley `sfx` (`hook_hit` S0, `xray_scan` S1 cutaway reveal, `card_tap`, `printer_zip`, `coin_clink`, `vault_latch`, `stamp`, `tick`, `whoosh` on closer).
+4. DEADPAN @ZACKDFILMS 3D CUTAWAY SETS + CHARACTER ACTING + UPPER PROOF CARDS (6 to 8 snappy scenes, 7 ideal, 68 to 125 words ideal inside 55 to 155 hard cap, ~20-30 seconds):
+   - DUAL-LAYER SYNC: Every frame pairs an **upper American Markup proof card** (crisp numbers, receipts, splits, charts, `callout_metric` <=24 chars, zero em/en-dashes) with a **lower grounded 3D room & character story** acting out the human drama and cause-and-effect named in your spoken voiceover.
+   - Populate `story_shot_mode`, `actor_pose`, `counterparty_role`, `pov_action`, and 2-3 numeric `world_popups` on EVERY scene. NEVER repeat `pov_hands_closeup` back-to-back; set `show_character=true` on `full_world_action`, `over_shoulder_counter`, and `climax_reveal_push`, and `show_character=false` ONLY on `pov_hands_closeup` (when hands act up close)!
+   - PER-SCENE 3D METADATA: Set explicit `scene_type`, `visual_rig`, `custom_3d_scene` (when `visual_rig="custom_diorama"`), `environment_id`, `cutaway_style`, `lighting_mood`, `camera_framing`, `transition_in`, `show_character`, `character_mood`, `character_prop`, `story_shot_mode`, `actor_pose`, `counterparty_role`, `pov_action`, `world_popups`, `prop_title`, `prop_metric`, `prop_sublabel`, `prop_variant`, `prop_items`, and close-up foley `sfx` on EVERY scene. **PREFER bespoke `visual_rig="custom_diorama"` + `custom_3d_scene` assemblies tailored to this topic's exact physical objects** across scenes (e.g. Starbucks: `coffee_cup_cutaway`+`smartphone_slate`+`siphon_pipe_manifold`; Ozempic/pharma: `pharma_autoinjector_pen`+`pharma_vial_tray`+`prescription_bottle`; Nvidia/data center: `gpu_heatsink_module`+`water_cooling_tower`; gas/oil: `fuel_pump_unit`+`oil_barrel_drum`; streaming/TV: `curved_tv_monitor`; tickets/concerts: `ticket_kiosk_gate`; student debt: `graduation_cap_scroll`; solar/EV: `solar_panel_array`/`ev_battery_pack`; sneakers: `sneaker_display_box`; groceries/soda: `grocery_carton_pack`/`aluminum_soda_can`), optionally pairing 1-2 specialist rigs when directly native (`tax_match_vault`, `housing_deed_model`, `airline_cabin_seat`, `vehicle_dealer_lift`, `utility_grid_meter`, `medical_billing_desk`). NEVER repeat the primary hero part (`parts[0].part`) across a Short! Change `layout`, `surface_finish`, `backdrop_style`, `environment_id`, `lighting_mood`, AND `cutaway_style` across consecutive middle scenes (never stamp identical values across all scenes!), never repeat the same `(visual_rig, camera_framing)` pair back-to-back on non-custom rigs, and NEVER spam `"hard_match"` transitions (use kinetic `"dolly_through"`, `"whip_left"`, `"crane_tilt"`, `"whip_right"`, `"iris_reveal"`, `"light_leak_warm"`). Ground EVERY `prop_title`/`prop_metric`/`prop_sublabel`/`prop_items` row and every `custom_3d_scene.parts[*].label`/`value` in THIS scene's real numbers (zero placeholders like "CRUNCH 18 OZ" or "$100" when the topic is an $800/hr legal bill). Match `environment_id` across all 12 sets (keeping Scene 0 & final closer matched for replay loop), and pair physical beats with close-up foley `sfx` (`hook_hit` S0, `xray_scan` S1/S2 cutaway reveal, `card_tap`, `printer_zip`, `coin_clink`, `vault_latch`, `stamp`, `tick`, `whoosh` on closer).
    - COMMA-BRIDGED CONTINUITY: Split flowing spoken sentences across 1.5-2.5s visual whip-cuts by ending a scene's narration on a comma "," and continuing seamlessly in the next scene so audio never pauses while the 3D rig and card swap!
    - EXACT NUMERIC PARITY: Every spoken dollar/percent/count MUST match the upper card stats digit-for-digit ("$1.6 billion" spoken = "$1.6B" on screen).
    - Scene 0 (`hook_split`): 5 to 9 spoken words (~1.6-2.1s) in punchy 2nd-person cause-and-effect shock ("What happens when you pay cash?", "You're paying $38 extra...") sparking Stakes + Big Question immediately — NEVER close the curiosity gap early with "because", "which means", or "therefore", NEVER echo `headline` words (Show X on screen, Say Y in audio), and NEVER use calm 3rd-person corporate statements ("Amazon removes friction..."). Set `sfx="hook_hit"`, pick matching `hook_variant` (`price_shock`, `receipt_zoom`, `split_stack`, `spotlight_stat`), and keep `broll_query` populated with a vivid physical US object/retail action for compatibility (NEVER "phone", "app", "screen", or "analytics").

@@ -22,18 +22,15 @@ import { buildFinanceStudioPart } from "./studioPartsFinance";
 const CONSUMER_KIND_SET: ReadonlySet<string> = new Set<string>(CONSUMER_PART_KINDS);
 const HEX_RE = /^#[0-9A-Fa-f]{6}$/;
 
-const PLINTH_WIDTH = 1.68;
-const PLINTH_DEPTH = 1.05;
+const PLINTH_WIDTH = 1.62;
+const PLINTH_DEPTH = 0.98;
 const PLINTH_HALF_X = PLINTH_WIDTH * 0.5;
 const PLINTH_HALF_Z = PLINTH_DEPTH * 0.5;
-const PLINTH_TOP_Y = 0.04;
-const BACKDROP_FRONT_Z = -0.58;
-const BACKDROP_CENTER_Z = -0.605;
-const BACKDROP_WIDTH = 1.54;
-const BACKDROP_HEIGHT = 1.1;
-const CHAMBER_DOME_RADIUS = 0.375;
-const PAIR_GAP_MARGIN = 0.032;
-const MAX_PART_HEIGHT = 1.14;
+const PLINTH_TOP_Y = 0.012;
+const REAR_PAD_MARGIN_Z = -PLINTH_HALF_Z + 0.032;
+const CHAMBER_DOME_RADIUS = 0.365;
+const PAIR_GAP_MARGIN = 0.03;
+const MAX_PART_HEIGHT = 1.12;
 
 const VALID_LAYOUTS: ReadonlySet<DioramaLayout> = new Set<DioramaLayout>([
   "hero_center",
@@ -453,7 +450,7 @@ function makeSurfaceMaterial(
   }
 }
 
-function buildBackdropPanel(
+function buildSurfaceInlayAccent(
   parent: THREE.Group,
   backdropStyle: StudioBackdropStyle,
   surfaceFinish: StudioSurfaceFinish,
@@ -461,129 +458,56 @@ function buildBackdropPanel(
   secondaryHex: string,
   seed: number
 ): THREE.MeshStandardMaterial {
-  const frameMat = new THREE.MeshStandardMaterial({
-    color: surfaceFinish === "clinical_corian" ? 0x64748b : 0x1e293b,
-    roughness: 0.42,
-    metalness: 0.72,
-  });
+  // Subtle flush architectural inlay mat + rear LED accent rail (NO blocking vertical wall!)
+  const isLight = surfaceFinish === "clinical_corian";
+  const inlayW = PLINTH_WIDTH - 0.1;
+  const inlayD = PLINTH_DEPTH - 0.1;
+  const inlayY = PLINTH_TOP_Y + 0.0012;
+
+  const inlayGroup = new THREE.Group();
+  inlayGroup.name = "diorama_inlay_accent";
+  parent.add(inlayGroup);
+
   const trimSteelMat = new THREE.MeshStandardMaterial({
-    color: 0x94a3b8,
+    color: isLight ? 0x64748b : 0x8ea0b5,
     roughness: 0.34,
-    metalness: 0.8,
+    metalness: 0.82,
   });
   const accentLedMat = new THREE.MeshStandardMaterial({
     color: accentHex,
     emissive: accentHex,
-    emissiveIntensity: 0.62,
+    emissiveIntensity: 0.58,
     roughness: 0.25,
-    metalness: 0.1,
+    metalness: 0.12,
   });
 
-  const frameGroup = new THREE.Group();
-  frameGroup.name = "diorama_backdrop_frame";
-  parent.add(frameGroup);
+  // Sleek ultra-low flush rear accent glow strip seated along back pad edge
+  const rearLed = new THREE.Mesh(
+    new THREE.BoxGeometry(inlayW - 0.06, 0.004, 0.012),
+    accentLedMat
+  );
+  rearLed.position.set(0, PLINTH_TOP_Y + 0.002, -PLINTH_HALF_Z + 0.022);
+  inlayGroup.add(rearLed);
 
-  const postH = BACKDROP_HEIGHT;
-  const innerW = BACKDROP_WIDTH - 0.08;
-  const innerH = BACKDROP_HEIGHT - 0.1;
-
-  // Grounded left/right vertical posts (y = 0..BACKDROP_HEIGHT)
-  const postGeo = makeBevelBox(0.044, postH, 0.05, 0.008, 0.004);
-  for (const sx of [-1, 1] as const) {
-    const post = new THREE.Mesh(postGeo, frameMat);
-    post.position.set(sx * (BACKDROP_WIDTH * 0.5 - 0.022), postH * 0.5, BACKDROP_CENTER_Z);
-    post.castShadow = true;
-    post.receiveShadow = true;
-    frameGroup.add(post);
-
-    // Base stanchion bracket bridging rear frame to plinth back edge (z = -0.605 -> -0.52)
-    const bracket = new THREE.Mesh(makeBevelBox(0.056, 0.04, 0.125, 0.008, 0.003), frameMat);
-    bracket.position.set(sx * 0.56, 0.02, -0.56);
-    bracket.receiveShadow = true;
-    frameGroup.add(bracket);
-  }
-
-  // Top lintel & bottom sill rail
-  const lintel = new THREE.Mesh(makeBevelBox(BACKDROP_WIDTH, 0.052, 0.056, 0.01, 0.004), frameMat);
-  lintel.position.set(0, postH - 0.026, BACKDROP_CENTER_Z);
-  lintel.castShadow = true;
-  frameGroup.add(lintel);
-
-  const sill = new THREE.Mesh(makeBevelBox(BACKDROP_WIDTH, 0.048, 0.056, 0.008, 0.003), frameMat);
-  sill.position.set(0, 0.024, BACKDROP_CENTER_Z);
-  sill.receiveShadow = true;
-  frameGroup.add(sill);
-
-  // Subtle emissive accent LED bar tucked under top lintel
-  const topLed = new THREE.Mesh(new THREE.BoxGeometry(innerW - 0.04, 0.01, 0.014), accentLedMat);
-  topLed.position.set(0, postH - 0.058, BACKDROP_FRONT_Z + 0.006);
-  frameGroup.add(topLed);
-
-  const texKey = `dio_bg|${backdropStyle}|${surfaceFinish}|${accentHex}|${secondaryHex}|${seed % 5}`;
-  const isLight = surfaceFinish === "clinical_corian";
+  const texKey = `dio_inlay|${backdropStyle}|${surfaceFinish}|${accentHex}|${secondaryHex}|${seed % 5}`;
 
   switch (backdropStyle) {
-    case "vertical_louvers": {
-      const backMat = new THREE.MeshStandardMaterial({
-        color: isLight ? 0x334155 : 0x0b1220,
-        roughness: 0.78,
-        metalness: 0.18,
-      });
-      const back = new THREE.Mesh(new THREE.PlaneGeometry(innerW, innerH), backMat);
-      back.position.set(0, 0.048 + innerH * 0.5, BACKDROP_CENTER_Z - 0.012);
-      frameGroup.add(back);
-
-      const slatMat = new THREE.MeshStandardMaterial({
-        color: surfaceFinish === "walnut_wood" ? 0x5c3e2c : isLight ? 0xcbd5e1 : 0x2a3648,
-        roughness: surfaceFinish === "walnut_wood" ? 0.62 : 0.44,
-        metalness: surfaceFinish === "walnut_wood" ? 0.08 : 0.56,
-      });
-      const slatGeo = new THREE.BoxGeometry(0.055, innerH - 0.03, 0.024);
-      const count = 11;
-      for (let i = 0; i < count; i++) {
-        const x = lerp(-0.62, 0.62, i / (count - 1));
-        const slat = new THREE.Mesh(slatGeo, slatMat);
-        slat.position.set(x, 0.048 + innerH * 0.5, BACKDROP_FRONT_Z - 0.008);
-        slat.rotation.y = (i % 2 === 0 ? 1 : -1) * 0.18;
-        frameGroup.add(slat);
-      }
-      break;
-    }
     case "grid_blueprint": {
       const tex = getCachedPropTexture(
         texKey,
         512,
-        360,
+        320,
         (ctx, w, h) => {
-          const g = ctx.createLinearGradient(0, 0, 0, h);
-          g.addColorStop(0, "#0d1f36");
-          g.addColorStop(1, "#081426");
-          ctx.fillStyle = g;
-          ctx.fillRect(0, 0, w, h);
-
-          ctx.strokeStyle = `${accentHex}24`;
-          ctx.lineWidth = 1;
-          for (let x = 0; x <= w; x += 24) {
+          ctx.clearRect(0, 0, w, h);
+          ctx.strokeStyle = isLight ? "rgba(15,23,42,0.16)" : `${accentHex}38`;
+          ctx.lineWidth = 1.2;
+          for (let x = 0; x <= w; x += 28) {
             ctx.beginPath();
             ctx.moveTo(x, 0);
             ctx.lineTo(x, h);
             ctx.stroke();
           }
-          for (let y = 0; y <= h; y += 24) {
-            ctx.beginPath();
-            ctx.moveTo(0, y);
-            ctx.lineTo(w, y);
-            ctx.stroke();
-          }
-          ctx.strokeStyle = `${accentHex}52`;
-          ctx.lineWidth = 1.6;
-          for (let x = 0; x <= w; x += 96) {
-            ctx.beginPath();
-            ctx.moveTo(x, 0);
-            ctx.lineTo(x, h);
-            ctx.stroke();
-          }
-          for (let y = 0; y <= h; y += 96) {
+          for (let y = 0; y <= h; y += 28) {
             ctx.beginPath();
             ctx.moveTo(0, y);
             ctx.lineTo(w, y);
@@ -591,56 +515,62 @@ function buildBackdropPanel(
           }
           ctx.strokeStyle = `${secondaryHex}66`;
           ctx.lineWidth = 2;
-          ctx.strokeRect(18, 18, w - 36, h - 36);
-          // Subtle drafting crosshair
+          ctx.strokeRect(10, 10, w - 20, h - 20);
           ctx.beginPath();
-          ctx.arc(w * 0.5, h * 0.48, 62, 0, Math.PI * 2);
+          ctx.arc(w * 0.5, h * 0.5, 48, 0, Math.PI * 2);
           ctx.stroke();
         },
         { srgb: true }
       );
-      const panelMat = new THREE.MeshStandardMaterial({
+      const gridMat = new THREE.MeshStandardMaterial({
         map: tex,
-        emissive: 0xffffff,
-        emissiveMap: tex,
-        emissiveIntensity: 0.28,
-        roughness: 0.68,
+        transparent: true,
+        opacity: 0.72,
+        roughness: 0.52,
         metalness: 0.14,
+        depthWrite: false,
       });
-      const panel = new THREE.Mesh(new THREE.PlaneGeometry(innerW, innerH), panelMat);
-      panel.position.set(0, 0.048 + innerH * 0.5, BACKDROP_FRONT_Z - 0.008);
-      frameGroup.add(panel);
+      const gridPlane = new THREE.Mesh(new THREE.PlaneGeometry(inlayW, inlayD), gridMat);
+      gridPlane.rotation.x = -Math.PI / 2;
+      gridPlane.position.set(0, inlayY, 0);
+      inlayGroup.add(gridPlane);
+      break;
+    }
+    case "vertical_louvers": {
+      // Flush brushed metal/wood linear louver inlays across rear edge of pad
+      const slatMat = new THREE.MeshStandardMaterial({
+        color: surfaceFinish === "walnut_wood" ? 0x8f6344 : isLight ? 0x94a3b8 : 0x3b4d66,
+        roughness: 0.44,
+        metalness: surfaceFinish === "walnut_wood" ? 0.12 : 0.65,
+      });
+      const slatGeo = new THREE.BoxGeometry(0.036, 0.003, 0.11);
+      const count = 13;
+      for (let i = 0; i < count; i++) {
+        const x = lerp(-inlayW * 0.44, inlayW * 0.44, i / (count - 1));
+        const slat = new THREE.Mesh(slatGeo, slatMat);
+        slat.position.set(x, PLINTH_TOP_Y + 0.0015, -PLINTH_HALF_Z + 0.095);
+        inlayGroup.add(slat);
+      }
       break;
     }
     case "vault_ribs": {
-      const backMat = new THREE.MeshStandardMaterial({
-        color: 0x161d28,
-        roughness: 0.52,
-        metalness: 0.68,
-      });
-      const back = new THREE.Mesh(new THREE.PlaneGeometry(innerW, innerH), backMat);
-      back.position.set(0, 0.048 + innerH * 0.5, BACKDROP_CENTER_Z - 0.012);
-      frameGroup.add(back);
-
-      const ribGeo = makeBevelBox(innerW - 0.02, 0.068, 0.032, 0.01, 0.004);
-      const brassTrim = new THREE.MeshStandardMaterial({
-        color: 0xd19f47,
+      // Twin antique-brass recessed architectural border strips
+      const brassMat = new THREE.MeshStandardMaterial({
+        color: 0xd4a24c,
         roughness: 0.28,
         metalness: 0.88,
       });
-      for (let i = 0; i < 5; i++) {
-        const y = lerp(0.18, 0.92, i / 4);
-        const rib = new THREE.Mesh(ribGeo, i === 2 ? trimSteelMat : frameMat);
-        rib.position.set(0, y, BACKDROP_FRONT_Z - 0.006);
-        frameGroup.add(rib);
-        if (i === 2) {
-          const strip = new THREE.Mesh(
-            new THREE.BoxGeometry(innerW - 0.14, 0.012, 0.038),
-            brassTrim
-          );
-          strip.position.set(0, y, BACKDROP_FRONT_Z - 0.004);
-          frameGroup.add(strip);
-        }
+      const stripGeo = new THREE.BoxGeometry(inlayW - 0.08, 0.003, 0.016);
+      for (const rz of [-PLINTH_HALF_Z + 0.068, PLINTH_HALF_Z - 0.056] as const) {
+        const strip = new THREE.Mesh(stripGeo, brassMat);
+        strip.position.set(0, PLINTH_TOP_Y + 0.0015, rz);
+        inlayGroup.add(strip);
+      }
+      const sideGeo = new THREE.BoxGeometry(0.016, 0.003, inlayD - 0.06);
+      for (const rx of [-inlayW * 0.48, inlayW * 0.48] as const) {
+        const side = new THREE.Mesh(sideGeo, trimSteelMat);
+        side.position.set(rx, PLINTH_TOP_Y + 0.0015, 0);
+        inlayGroup.add(side);
       }
       break;
     }
@@ -648,166 +578,96 @@ function buildBackdropPanel(
       const tex = getCachedPropTexture(
         texKey,
         512,
-        360,
+        320,
         (ctx, w, h) => {
-          ctx.fillStyle = isLight ? "#94a3b8" : "#0b111b";
-          ctx.fillRect(0, 0, w, h);
-          const rows = 8;
+          ctx.clearRect(0, 0, w, h);
+          ctx.strokeStyle = isLight ? "rgba(71,85,105,0.28)" : "rgba(186,204,224,0.18)";
+          ctx.lineWidth = 2;
           const cols = 6;
-          const cw = w / cols;
-          const ch = h / rows;
-          for (let r = 0; r < rows; r++) {
-            const offset = r % 2 === 0 ? 0 : cw * 0.5;
-            for (let c = -1; c <= cols; c++) {
-              const shade = ((r * 7 + c * 13) & 3) * 4;
-              ctx.fillStyle = isLight
-                ? `rgb(${226 - shade},${234 - shade},${242 - shade})`
-                : `rgb(${28 + shade},${37 + shade},${50 + shade})`;
-              ctx.fillRect(c * cw + offset + 2, r * ch + 2, cw - 4, ch - 4);
-            }
+          const rows = 4;
+          for (let c = 1; c < cols; c++) {
+            ctx.beginPath();
+            ctx.moveTo((c * w) / cols, 0);
+            ctx.lineTo((c * w) / cols, h);
+            ctx.stroke();
           }
-          ctx.fillStyle = `${accentHex}55`;
-          ctx.fillRect(0, Math.round(h * 0.54), w, 6);
+          for (let r = 1; r < rows; r++) {
+            ctx.beginPath();
+            ctx.moveTo(0, (r * h) / rows);
+            ctx.lineTo(w, (r * h) / rows);
+            ctx.stroke();
+          }
+          ctx.fillStyle = `${accentHex}4d`;
+          ctx.fillRect(0, 8, w, 4);
         },
         { srgb: true }
       );
-      const panelMat = new THREE.MeshStandardMaterial({
+      const tileMat = new THREE.MeshStandardMaterial({
         map: tex,
-        roughness: isLight ? 0.36 : 0.44,
+        transparent: true,
+        opacity: 0.78,
+        roughness: 0.4,
         metalness: 0.14,
+        depthWrite: false,
       });
-      const panel = new THREE.Mesh(new THREE.PlaneGeometry(innerW, innerH), panelMat);
-      panel.position.set(0, 0.048 + innerH * 0.5, BACKDROP_FRONT_Z - 0.008);
-      frameGroup.add(panel);
+      const tilePlane = new THREE.Mesh(new THREE.PlaneGeometry(inlayW, inlayD), tileMat);
+      tilePlane.rotation.x = -Math.PI / 2;
+      tilePlane.position.set(0, inlayY, 0);
+      inlayGroup.add(tilePlane);
       break;
     }
     case "server_perforated": {
       const tex = getCachedPropTexture(
         texKey,
         512,
-        360,
+        320,
         (ctx, w, h) => {
-          ctx.fillStyle = "#0e1522";
-          ctx.fillRect(0, 0, w, h);
-          ctx.fillStyle = "#050911";
-          for (let y = 14; y < h - 10; y += 16) {
-            const shift = ((y / 16) % 2) * 8;
-            for (let x = 14 + shift; x < w - 10; x += 16) {
+          ctx.clearRect(0, 0, w, h);
+          ctx.fillStyle = "rgba(8,14,24,0.48)";
+          for (let y = 18; y < 84; y += 16) {
+            for (let x = 20; x < w - 20; x += 18) {
               ctx.beginPath();
-              ctx.arc(x, y, 4.2, 0, Math.PI * 2);
+              ctx.arc(x, y, 4.0, 0, Math.PI * 2);
               ctx.fill();
             }
           }
-          // Subtle bay divider strips
-          ctx.fillStyle = "#1f2937";
-          ctx.fillRect(w * 0.32, 0, 8, h);
-          ctx.fillRect(w * 0.67, 0, 8, h);
-          // Status LED pips
-          const pips = [
-            { x: w * 0.34, y: 42, c: accentHex },
-            { x: w * 0.34, y: 66, c: secondaryHex },
-            { x: w * 0.69, y: 42, c: accentHex },
-            { x: w * 0.69, y: 92, c: "#10b981" },
-          ];
-          for (const pip of pips) {
-            ctx.fillStyle = pip.c;
-            ctx.fillRect(pip.x, pip.y, 12, 5);
-          }
+          ctx.fillStyle = accentHex;
+          ctx.fillRect(w * 0.24, 14, 18, 4);
+          ctx.fillStyle = secondaryHex;
+          ctx.fillRect(w * 0.72, 14, 18, 4);
+          ctx.strokeStyle = `${accentHex}45`;
+          ctx.lineWidth = 2;
+          ctx.strokeRect(10, 10, w - 20, h - 20);
         },
         { srgb: true }
       );
-      const panelMat = new THREE.MeshStandardMaterial({
+      const perfMat = new THREE.MeshStandardMaterial({
         map: tex,
-        emissive: 0xffffff,
-        emissiveMap: tex,
-        emissiveIntensity: 0.22,
-        roughness: 0.56,
-        metalness: 0.62,
+        transparent: true,
+        opacity: 0.82,
+        roughness: 0.48,
+        metalness: 0.45,
+        depthWrite: false,
       });
-      const panel = new THREE.Mesh(new THREE.PlaneGeometry(innerW, innerH), panelMat);
-      panel.position.set(0, 0.048 + innerH * 0.5, BACKDROP_FRONT_Z - 0.008);
-      frameGroup.add(panel);
-
-      // Vertical cable channel struts
-      const channelGeo = new THREE.BoxGeometry(0.026, innerH - 0.02, 0.02);
-      for (const cx of [-0.26, 0.26] as const) {
-        const ch = new THREE.Mesh(channelGeo, frameMat);
-        ch.position.set(cx, 0.048 + innerH * 0.5, BACKDROP_FRONT_Z - 0.004);
-        frameGroup.add(ch);
-      }
+      const perfPlane = new THREE.Mesh(new THREE.PlaneGeometry(inlayW, inlayD), perfMat);
+      perfPlane.rotation.x = -Math.PI / 2;
+      perfPlane.position.set(0, inlayY, 0);
+      inlayGroup.add(perfPlane);
       break;
     }
     case "clean_studio":
     default: {
-      const tex = getCachedPropTexture(
-        texKey,
-        512,
-        360,
-        (ctx, w, h) => {
-          if (isLight) {
-            const g = ctx.createRadialGradient(
-              w * 0.5,
-              h * 0.42,
-              24,
-              w * 0.5,
-              h * 0.5,
-              w * 0.68
-            );
-            g.addColorStop(0, "#f1f5f9");
-            g.addColorStop(1, "#cbd5e1");
-            ctx.fillStyle = g;
-            ctx.fillRect(0, 0, w, h);
-          } else {
-            // Architectural studio cove lighting: legible slate gradient even under noir_vault
-            const vg = ctx.createLinearGradient(0, 0, 0, h);
-            vg.addColorStop(0, "#334155");
-            vg.addColorStop(0.28, "#293548");
-            vg.addColorStop(0.76, "#1e293b");
-            vg.addColorStop(1, "#162032");
-            ctx.fillStyle = vg;
-            ctx.fillRect(0, 0, w, h);
-
-            const rg = ctx.createRadialGradient(
-              w * 0.5,
-              h * 0.4,
-              18,
-              w * 0.5,
-              h * 0.45,
-              w * 0.64
-            );
-            rg.addColorStop(0, "rgba(148,163,184,0.22)");
-            rg.addColorStop(0.55, "rgba(51,65,85,0.08)");
-            rg.addColorStop(1, "rgba(15,23,42,0)");
-            ctx.fillStyle = rg;
-            ctx.fillRect(0, 0, w, h);
-
-            // Crisp overhead studio cove light wash stripe
-            const cove = ctx.createLinearGradient(0, 12, 0, 68);
-            cove.addColorStop(0, "rgba(226,232,240,0.26)");
-            cove.addColorStop(0.35, "rgba(148,163,184,0.14)");
-            cove.addColorStop(1, "rgba(51,65,85,0)");
-            ctx.fillStyle = cove;
-            ctx.fillRect(14, 12, w - 28, 56);
-            ctx.fillStyle = `${accentHex}55`;
-            ctx.fillRect(14, 12, w - 28, 3);
-          }
-          ctx.strokeStyle = `${accentHex}48`;
-          ctx.lineWidth = 3;
-          ctx.strokeRect(12, 12, w - 24, h - 24);
-        },
-        { srgb: true }
-      );
-      const panelMat = new THREE.MeshStandardMaterial({
-        map: tex,
-        emissive: 0xffffff,
-        emissiveMap: tex,
-        emissiveIntensity: isLight ? 0.14 : 0.28,
-        roughness: 0.72,
-        metalness: 0.06,
+      const frameLineMat = new THREE.MeshStandardMaterial({
+        color: isLight ? 0x64748b : 0x526580,
+        roughness: 0.36,
+        metalness: 0.7,
       });
-      const panel = new THREE.Mesh(new THREE.PlaneGeometry(innerW, innerH), panelMat);
-      panel.position.set(0, 0.048 + innerH * 0.5, BACKDROP_FRONT_Z - 0.008);
-      frameGroup.add(panel);
+      const fbGeo = new THREE.BoxGeometry(inlayW - 0.04, 0.0025, 0.008);
+      for (const fz of [-inlayD * 0.48, inlayD * 0.48] as const) {
+        const line = new THREE.Mesh(fbGeo, frameLineMat);
+        line.position.set(0, PLINTH_TOP_Y + 0.0012, fz);
+        inlayGroup.add(line);
+      }
       break;
     }
   }
@@ -917,7 +777,7 @@ function getLayoutSlots(layout: DioramaLayout, partCount: number): SlotTemplate[
       return [
         {
           x: -0.47,
-          y: 0.06,
+          y: PLINTH_TOP_Y + 0.012,
           z: 0.08,
           rotY: 0.14,
           targetScale: 0.9,
@@ -928,7 +788,7 @@ function getLayoutSlots(layout: DioramaLayout, partCount: number): SlotTemplate[
         },
         {
           x: 0.47,
-          y: 0.06,
+          y: PLINTH_TOP_Y + 0.012,
           z: 0.08,
           rotY: -0.14,
           targetScale: 0.9,
@@ -939,19 +799,19 @@ function getLayoutSlots(layout: DioramaLayout, partCount: number): SlotTemplate[
         },
         {
           x: 0,
-          y: 0.075,
-          z: -0.33,
+          y: PLINTH_TOP_Y + 0.02,
+          z: -0.26,
           rotY: 0,
           targetScale: 0.88,
           maxRadius: 0.22,
-          maxHeight: 1.02,
+          maxHeight: 1.0,
           preferredRoles: ["board"],
           fallbackRole: "board",
         },
         {
           x: 0,
           y: PLINTH_TOP_Y,
-          z: 0.33,
+          z: 0.3,
           rotY: 0,
           targetScale: 0.62,
           maxRadius: 0.17,
@@ -1255,27 +1115,27 @@ export function buildProceduralDioramaRig(seed = 101): MacroRigHandle {
     lastCutawayStyle = cutawayStyle;
 
     // ------------------------------------------------------------------
-    // 1. Compact Grounded Diorama Plinth (y = 0..0.04, 1.68 x 1.05)
+    // 1. Sleek Low-Profile Flush Studio Inlay Pad (y = 0..0.012, 1.62 x 0.98)
     // ------------------------------------------------------------------
     const plinthUnderMat = new THREE.MeshStandardMaterial({
-      color: 0x111722,
-      roughness: 0.72,
-      metalness: 0.48,
+      color: 0x18212f,
+      roughness: 0.44,
+      metalness: 0.68,
     });
     const plinthFoot = new THREE.Mesh(
-      makeBevelBox(PLINTH_WIDTH - 0.04, 0.012, PLINTH_DEPTH - 0.04, 0.036, 0.003),
+      makeBevelBox(PLINTH_WIDTH + 0.018, 0.006, PLINTH_DEPTH + 0.018, 0.044, 0.0022),
       plinthUnderMat
     );
-    plinthFoot.position.set(0, 0.006, 0);
+    plinthFoot.position.set(0, 0.003, 0);
     plinthFoot.receiveShadow = true;
     dynamicGroup.add(plinthFoot);
 
     const surfaceMat = makeSurfaceMaterial(surfaceFinish, seed);
     const plinthTop = new THREE.Mesh(
-      makeBevelBox(PLINTH_WIDTH, 0.028, PLINTH_DEPTH, 0.042, 0.005),
+      makeBevelBox(PLINTH_WIDTH, 0.009, PLINTH_DEPTH, 0.04, 0.0024),
       surfaceMat
     );
-    plinthTop.position.set(0, 0.026, 0);
+    plinthTop.position.set(0, 0.0075, 0);
     plinthTop.castShadow = true;
     plinthTop.receiveShadow = true;
     dynamicGroup.add(plinthTop);
@@ -1283,44 +1143,44 @@ export function buildProceduralDioramaRig(seed = 101): MacroRigHandle {
     accentTrimMat = new THREE.MeshStandardMaterial({
       color: accentHex,
       emissive: accentHex,
-      emissiveIntensity: 0.68,
+      emissiveIntensity: 0.56,
       roughness: 0.24,
-      metalness: 0.14,
+      metalness: 0.16,
     });
-    // Crisp recessed emissive rim bars on front/left/right plinth edges
+    // Ultra-thin anodized accent glow rims along front & side inlay edges
     const frontTrim = new THREE.Mesh(
-      new THREE.BoxGeometry(PLINTH_WIDTH - 0.12, 0.006, 0.008),
+      new THREE.BoxGeometry(PLINTH_WIDTH - 0.14, 0.003, 0.006),
       accentTrimMat
     );
-    frontTrim.position.set(0, 0.025, PLINTH_HALF_Z + 0.001);
+    frontTrim.position.set(0, 0.009, PLINTH_HALF_Z + 0.002);
     dynamicGroup.add(frontTrim);
 
-    const sideTrimGeo = new THREE.BoxGeometry(0.008, 0.006, PLINTH_DEPTH - 0.12);
+    const sideTrimGeo = new THREE.BoxGeometry(0.006, 0.003, PLINTH_DEPTH - 0.14);
     for (const sx of [-1, 1] as const) {
       const sideTrim = new THREE.Mesh(sideTrimGeo, accentTrimMat);
-      sideTrim.position.set(sx * (PLINTH_HALF_X + 0.001), 0.025, 0);
+      sideTrim.position.set(sx * (PLINTH_HALF_X + 0.002), 0.009, 0);
       dynamicGroup.add(sideTrim);
     }
 
-    // Subtle machined corner rivets
+    // Subtle machined corner rivets flush on pad top
     const rivetMat = new THREE.MeshStandardMaterial({
-      color: 0xb0bccb,
+      color: 0xb8c5d6,
       roughness: 0.28,
       metalness: 0.85,
     });
-    const rivetGeo = new THREE.CylinderGeometry(0.014, 0.016, 0.004, 10);
-    for (const rx of [-PLINTH_HALF_X + 0.075, PLINTH_HALF_X - 0.075] as const) {
-      for (const rz of [-PLINTH_HALF_Z + 0.075, PLINTH_HALF_Z - 0.075] as const) {
+    const rivetGeo = new THREE.CylinderGeometry(0.012, 0.014, 0.0025, 10);
+    for (const rx of [-PLINTH_HALF_X + 0.068, PLINTH_HALF_X - 0.068] as const) {
+      for (const rz of [-PLINTH_HALF_Z + 0.068, PLINTH_HALF_Z - 0.068] as const) {
         const rivet = new THREE.Mesh(rivetGeo, rivetMat);
-        rivet.position.set(rx, PLINTH_TOP_Y + 0.0015, rz);
+        rivet.position.set(rx, PLINTH_TOP_Y + 0.0008, rz);
         dynamicGroup.add(rivet);
       }
     }
 
     // ------------------------------------------------------------------
-    // 2. Compact Architectural Rear Backdrop Frame (z = -0.605, w=1.54, h=1.1)
+    // 2. Subtle Flush Surface Inlay Pattern + Rear Rim Glow (NO blocking wall!)
     // ------------------------------------------------------------------
-    backdropLedMat = buildBackdropPanel(
+    backdropLedMat = buildSurfaceInlayAccent(
       dynamicGroup,
       backdropStyle,
       surfaceFinish,
@@ -1348,37 +1208,37 @@ export function buildProceduralDioramaRig(seed = 101): MacroRigHandle {
     });
 
     if (layout === "duo_comparison") {
-      const padGeo = makeBevelBox(0.62, 0.02, 0.58, 0.026, 0.004);
+      const padGeo = makeBevelBox(0.6, 0.012, 0.56, 0.024, 0.003);
       for (const sx of [-0.47, 0.47] as const) {
         const pad = new THREE.Mesh(padGeo, padSteelMat);
-        pad.position.set(sx, 0.05, 0.08);
+        pad.position.set(sx, PLINTH_TOP_Y + 0.006, 0.08);
         pad.receiveShadow = true;
         pad.castShadow = true;
         dynamicGroup.add(pad);
       }
-      // Elevated riser pad for optional rear board
+      // Subtle low riser pad for optional rear board
       if (rawParts.length >= 3) {
         const boardRiser = new THREE.Mesh(
-          makeBevelBox(0.54, 0.035, 0.32, 0.02, 0.004),
+          makeBevelBox(0.52, 0.02, 0.3, 0.018, 0.003),
           padSteelMat
         );
-        boardRiser.position.set(0, 0.0575, -0.33);
+        boardRiser.position.set(0, PLINTH_TOP_Y + 0.01, -0.26);
         boardRiser.receiveShadow = true;
         dynamicGroup.add(boardRiser);
       }
-      // Sleek thin center contrast divider fin (z ∈ [-0.10, +0.12] clear of front accent slot)
+      // Sleek thin center contrast divider bar flush on inlay pad
       const dividerFin = new THREE.Mesh(
-        makeBevelBox(0.016, 0.28, 0.22, 0.006, 0.002),
+        makeBevelBox(0.014, 0.22, 0.2, 0.005, 0.002),
         padSteelMat
       );
-      dividerFin.position.set(0, 0.18, 0.01);
+      dividerFin.position.set(0, PLINTH_TOP_Y + 0.11, 0.02);
       dividerFin.castShadow = true;
       dynamicGroup.add(dividerFin);
       const dividerEdge = new THREE.Mesh(
-        new THREE.BoxGeometry(0.02, 0.26, 0.01),
+        new THREE.BoxGeometry(0.018, 0.2, 0.008),
         accentTrimMat
       );
-      dividerEdge.position.set(0, 0.18, 0.122);
+      dividerEdge.position.set(0, PLINTH_TOP_Y + 0.11, 0.122);
       dynamicGroup.add(dividerEdge);
     } else if (layout === "flow_pipeline") {
       const railZ = rawParts.length >= 4 ? 0.16 : 0.04;
@@ -1511,8 +1371,8 @@ export function buildProceduralDioramaRig(seed = 101): MacroRigHandle {
       const br = Math.max(0.18, built.boundsRadius);
       const hh = Math.max(0.3, built.heroHeight);
       const plinthMaxX = Math.max(0.12, PLINTH_HALF_X - 0.015 - Math.abs(entry.slot.x));
-      const plinthMaxFrontZ = Math.max(0.12, PLINTH_HALF_Z - 0.01 - entry.slot.z);
-      const backdropMaxBackZ = Math.max(0.12, entry.slot.z - (BACKDROP_FRONT_Z + 0.02));
+      const plinthMaxFrontZ = Math.max(0.12, PLINTH_HALF_Z - 0.012 - entry.slot.z);
+      const backdropMaxBackZ = Math.max(0.12, entry.slot.z - REAR_PAD_MARGIN_Z);
       const maxAllowedR = Math.min(
         entry.slot.maxRadius,
         plinthMaxX,
@@ -1650,7 +1510,7 @@ export function buildProceduralDioramaRig(seed = 101): MacroRigHandle {
     id: "custom_diorama",
     root,
     focusAnchor,
-    heroHeight: 1.25,
+    heroHeight: 1.08,
     setProps,
     update,
   };

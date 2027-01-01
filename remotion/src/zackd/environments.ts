@@ -272,31 +272,66 @@ function buildInstancedCounter(
   return g;
 }
 
+// ---------- Shared room landmark helper (analog wall clock, zero texture cost) ----------
+
+function buildWallClock(radius = 0.34): THREE.Group {
+  const clock = new THREE.Group();
+  const bezel = new THREE.Mesh(
+    new THREE.TorusGeometry(radius, 0.032, 8, 24),
+    new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.38, metalness: 0.78 })
+  );
+  clock.add(bezel);
+  const face = new THREE.Mesh(
+    new THREE.CircleGeometry(radius - 0.015, 24),
+    new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.72, metalness: 0.04 })
+  );
+  face.position.z = 0.005;
+  clock.add(face);
+  const tickMat = new THREE.MeshBasicMaterial({ color: 0x1e293b });
+  const tickGeo = new THREE.BoxGeometry(0.022, 0.06, 0.01);
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2;
+    const tick = new THREE.Mesh(tickGeo, tickMat);
+    tick.position.set(Math.sin(a) * (radius * 0.74), Math.cos(a) * (radius * 0.74), 0.014);
+    tick.rotation.z = -a;
+    clock.add(tick);
+  }
+  const hourHand = new THREE.Mesh(new THREE.BoxGeometry(0.024, radius * 0.48, 0.012), tickMat);
+  hourHand.position.set(radius * 0.08, radius * 0.14, 0.022);
+  hourHand.rotation.z = -0.6;
+  clock.add(hourHand);
+  const minHand = new THREE.Mesh(new THREE.BoxGeometry(0.018, radius * 0.66, 0.012), tickMat);
+  minHand.position.set(-radius * 0.12, radius * 0.18, 0.026);
+  minHand.rotation.z = 0.55;
+  clock.add(minHand);
+  return clock;
+}
+
 // ---------- Environment 1: retail_checkout ----------
 
 function buildRetailCheckout(seed: number): EnvironmentRig {
   const group = new THREE.Group();
-  const walnut = makeWoodTex("#3c2b22", "#1e140e", seed + 1, [3, 1.4]);
-  const wallTex = makeTileGridTex("#1b2434", "#101724", 6, seed + 2, [4, 2]);
+  const walnut = makeWoodTex("#5a4132", "#2d1f16", seed + 1, [3, 1.4]);
+  const wallTex = makeTileGridTex("#36465c", "#222f40", 6, seed + 2, [4, 2]);
 
   const counterTopMat = new THREE.MeshStandardMaterial({
     map: walnut,
-    roughness: 0.58,
+    roughness: 0.54,
     metalness: 0.06,
   });
   const metalMat = new THREE.MeshStandardMaterial({
-    color: 0x627082,
-    roughness: 0.36,
+    color: 0x7c8ca1,
+    roughness: 0.34,
     metalness: 0.78,
   });
   const skirtMat = new THREE.MeshStandardMaterial({
-    color: 0x171d28,
-    roughness: 0.78,
+    color: 0x2a3447,
+    roughness: 0.76,
     metalness: 0.12,
   });
   const backWallMat = new THREE.MeshStandardMaterial({
     map: wallTex,
-    roughness: 0.85,
+    roughness: 0.82,
     metalness: 0.05,
   });
 
@@ -323,13 +358,16 @@ function buildRetailCheckout(seed: number): EnvironmentRig {
   backWall.position.set(0, 2.5, -4.6);
   group.add(backWall);
 
-  // Wainscot rail along back wall
+  // Wainscot rail + analog wall clock landmark centered cleanly in sightline
   const rail = new THREE.Mesh(new THREE.BoxGeometry(16, 0.1, 0.08), metalMat);
   rail.position.set(0, 1.05, -4.55);
   group.add(rail);
+  const storeClock = buildWallClock(0.32);
+  storeClock.position.set(0.0, 2.02, -4.52);
+  group.add(storeClock);
 
   // Flanking impulse-buy gondola shelves + InstancedMesh unbranded retail snack boxes
-  const rackMat = new THREE.MeshStandardMaterial({ color: 0x222938, roughness: 0.65, metalness: 0.35 });
+  const rackMat = new THREE.MeshStandardMaterial({ color: 0x364359, roughness: 0.62, metalness: 0.35 });
   const boxGeo = new THREE.BoxGeometry(0.24, 0.32, 0.18);
   const boxMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.62, metalness: 0.05 });
 
@@ -416,13 +454,13 @@ function buildRetailCheckout(seed: number): EnvironmentRig {
 
 function buildGroceryAisle(seed: number): EnvironmentRig {
   const group = new THREE.Group();
-  const floorTex = makeTileGridTex("#263240", "#161f2b", 8, seed + 10, [6, 6]);
-  const steelMat = new THREE.MeshStandardMaterial({ color: 0x4b5868, roughness: 0.42, metalness: 0.72 });
-  const shelfMat = new THREE.MeshStandardMaterial({ color: 0x202938, roughness: 0.62, metalness: 0.3 });
-  const railMat = new THREE.MeshStandardMaterial({ color: 0xd4dde8, roughness: 0.48, metalness: 0.1 });
+  const floorTex = makeTileGridTex("#3b4b5f", "#243140", 8, seed + 10, [6, 6]);
+  const steelMat = new THREE.MeshStandardMaterial({ color: 0x6b7c91, roughness: 0.4, metalness: 0.72 });
+  const shelfMat = new THREE.MeshStandardMaterial({ color: 0x324156, roughness: 0.6, metalness: 0.28 });
+  const railMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.46, metalness: 0.1 });
 
   // Grounded display counter / shelf plinth at y = 0 (rear edge z = -0.58 clears standing shopper)
-  const displayMat = new THREE.MeshStandardMaterial({ color: 0x2a3545, roughness: 0.56, metalness: 0.25 });
+  const displayMat = new THREE.MeshStandardMaterial({ color: 0x3f4e63, roughness: 0.54, metalness: 0.22 });
   group.add(buildInstancedCounter(displayMat, steelMat, shelfMat, 8.2, 1.78, 0.14, 0.31));
 
   // Linoleum aisle floor extending deep behind plinth
@@ -547,7 +585,13 @@ function buildGroceryAisle(seed: number): EnvironmentRig {
   tags.instanceMatrix.needsUpdate = true;
   group.add(tags);
 
-  // Overhead fluorescent aisle strip fixtures
+  // Overhead fluorescent aisle strip fixtures + bright rear aisle header bar
+  const aisleHeader = new THREE.Mesh(
+    new THREE.BoxGeometry(2.6, 0.28, 0.1),
+    new THREE.MeshBasicMaterial({ color: 0xfef08a })
+  );
+  aisleHeader.position.set(0, 2.75, -3.12);
+  group.add(aisleHeader);
   const lightGeo = new THREE.BoxGeometry(1.9, 0.06, 0.24);
   const lightMat = new THREE.MeshBasicMaterial({ color: 0xeef4fa });
   const fixtures = new THREE.InstancedMesh(lightGeo, lightMat, 3);
@@ -575,8 +619,8 @@ function buildGroceryAisle(seed: number): EnvironmentRig {
 
 function buildBankVaultDesk(seed: number): EnvironmentRig {
   const group = new THREE.Group();
-  const mahogany = makeWoodTex("#2c1c18", "#160d0a", seed + 30, [2.5, 1.4]);
-  const marble = makeConcreteOrStoneTex("#1d232e", "#5b677c", seed + 31, [3, 2], true);
+  const mahogany = makeWoodTex("#4a3026", "#25150f", seed + 30, [2.5, 1.4]);
+  const marble = makeConcreteOrStoneTex("#2a425c", "#7c96b3", seed + 31, [3, 2], true);
 
   const deskTopMat = new THREE.MeshStandardMaterial({
     map: mahogany,
@@ -584,14 +628,14 @@ function buildBankVaultDesk(seed: number): EnvironmentRig {
     metalness: 0.08,
   });
   const brassMat = new THREE.MeshStandardMaterial({
-    color: 0xc9963a,
-    roughness: 0.3,
+    color: 0xd9a74a,
+    roughness: 0.28,
     metalness: 0.88,
   });
   const steelMat = new THREE.MeshStandardMaterial({
-    color: 0x3b4352,
-    roughness: 0.4,
-    metalness: 0.8,
+    color: 0x526075,
+    roughness: 0.38,
+    metalness: 0.78,
   });
 
   // Teller desk rear edge at z = -0.58 clears standing shopper
@@ -627,9 +671,30 @@ function buildBankVaultDesk(seed: number): EnvironmentRig {
   pilaster.instanceMatrix.needsUpdate = true;
   group.add(pilaster);
 
+  // Teller glass side partition panes + wall clock on left bank wall
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0xbae6fd,
+    transparent: true,
+    opacity: 0.22,
+    roughness: 0.22,
+    metalness: 0.15,
+    depthWrite: false,
+  });
+  for (const gx of [-2.45, 2.45] as const) {
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.45, 0.05), glassMat);
+    frame.position.set(gx, 0.85, -1.95);
+    group.add(frame);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(1.54, 0.045, 0.075), brassMat);
+    bar.position.set(gx, 1.58, -1.95);
+    group.add(bar);
+  }
+  const bankClock = buildWallClock(0.32);
+  bankClock.position.set(-1.35, 1.95, -4.32);
+  group.add(bankClock);
+
   // Iconic circular steel bank vault door silhouette on back wall
   const vaultGroup = new THREE.Group();
-  vaultGroup.position.set(0.3, 1.25, -4.1);
+  vaultGroup.position.set(0.35, 1.38, -4.05);
   const collar = new THREE.Mesh(new THREE.TorusGeometry(1.38, 0.16, 12, 36), steelMat);
   vaultGroup.add(collar);
   const innerDoor = new THREE.Mesh(new THREE.CylinderGeometry(1.26, 1.26, 0.18, 32), steelMat);
@@ -690,9 +755,9 @@ function buildBankVaultDesk(seed: number): EnvironmentRig {
 
 function buildDatacenterAisle(seed: number): EnvironmentRig {
   const group = new THREE.Group();
-  const floorTex = makeTileGridTex("#131d2e", "#080f1c", 6, seed + 40, [4, 4]);
-  const rackMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.56, metalness: 0.65 });
-  const trimMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.38, metalness: 0.82 });
+  const floorTex = makeTileGridTex("#243752", "#142236", 6, seed + 40, [4, 4]);
+  const rackMat = new THREE.MeshStandardMaterial({ color: 0x223045, roughness: 0.52, metalness: 0.62 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0x526580, roughness: 0.36, metalness: 0.82 });
 
   // Grounded perforated cold-aisle deck at y = 0
   const deckMat = new THREE.MeshStandardMaterial({
@@ -796,13 +861,13 @@ function buildDatacenterAisle(seed: number): EnvironmentRig {
 
 function buildSubscriptionOffice(seed: number): EnvironmentRig {
   const group = new THREE.Group();
-  const oakTex = makeWoodTex("#4a372a", "#261a12", seed + 50, [2.5, 1.2]);
+  const oakTex = makeWoodTex("#694c38", "#3a281c", seed + 50, [2.5, 1.2]);
   const matTex = makeDeskMatTex(seed + 51);
   const screenTex = makeBillingMonitorTex();
 
-  const deskTopMat = new THREE.MeshStandardMaterial({ map: oakTex, roughness: 0.56, metalness: 0.05 });
-  const trimMat = new THREE.MeshStandardMaterial({ color: 0x262d3c, roughness: 0.48, metalness: 0.68 });
-  const feltMat = new THREE.MeshStandardMaterial({ color: 0x151923, roughness: 0.92, metalness: 0.0 });
+  const deskTopMat = new THREE.MeshStandardMaterial({ map: oakTex, roughness: 0.54, metalness: 0.05 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0x3b465c, roughness: 0.46, metalness: 0.68 });
+  const feltMat = new THREE.MeshStandardMaterial({ color: 0x2d3542, roughness: 0.88, metalness: 0.0 });
 
   // Office desk rear edge at z = -0.58 clears standing shopper
   group.add(buildInstancedCounter(deskTopMat, trimMat, feltMat, 8.2, 1.78, 0.14, 0.31));
@@ -824,7 +889,7 @@ function buildSubscriptionOffice(seed: number): EnvironmentRig {
   const slatCount = 34;
   const slats = new THREE.InstancedMesh(
     new THREE.BoxGeometry(0.11, 6.2, 0.08),
-    new THREE.MeshStandardMaterial({ color: 0x5c4230, roughness: 0.66, metalness: 0.04 }),
+    new THREE.MeshStandardMaterial({ color: 0x7a573f, roughness: 0.64, metalness: 0.04 }),
     slatCount
   );
   const dummy = new THREE.Object3D();
@@ -875,13 +940,35 @@ function buildSubscriptionOffice(seed: number): EnvironmentRig {
   if (folders.instanceColor) folders.instanceColor.needsUpdate = true;
   group.add(folders);
 
-  // Subtle coral linear wall accent strip behind upper wall
+  // Warm linear wall accent + wall clock + apartment sofa edge + warm floor lamp
   const accentBar = new THREE.Mesh(
     new THREE.BoxGeometry(7.2, 0.045, 0.04),
-    new THREE.MeshBasicMaterial({ color: 0xff6b4a })
+    new THREE.MeshBasicMaterial({ color: 0xff8a65 })
   );
   accentBar.position.set(0, 2.75, -3.26);
   group.add(accentBar);
+
+  const officeClock = buildWallClock(0.32);
+  officeClock.position.set(-0.08, 1.92, -3.26);
+  group.add(officeClock);
+
+  const sofaMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88, metalness: 0.04 });
+  const sofaBase = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.56, 0.82), sofaMat);
+  sofaBase.position.set(-2.3, -0.32, -2.55);
+  group.add(sofaBase);
+  const sofaBack = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.68, 0.24), sofaMat);
+  sofaBack.position.set(-2.3, 0.22, -2.86);
+  group.add(sofaBack);
+
+  const lampPost = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.032, 1.65, 8), trimMat);
+  lampPost.position.set(2.48, 0.42, -2.42);
+  group.add(lampPost);
+  const lampShade = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.18, 0.28, 0.34, 14),
+    new THREE.MeshBasicMaterial({ color: 0xffe4b5 })
+  );
+  lampShade.position.set(2.48, 1.32, -2.42);
+  group.add(lampShade);
 
   return {
     id: "subscription_office",
@@ -897,32 +984,35 @@ function buildSubscriptionOffice(seed: number): EnvironmentRig {
 
 function buildWarehouseScaleBay(seed: number): EnvironmentRig {
   const group = new THREE.Group();
-  const concrete = makeConcreteOrStoneTex("#34302c", "#24201c", seed + 60, [3, 1.5], false);
+  const concrete = makeConcreteOrStoneTex("#524b44", "#36312c", seed + 60, [3, 1.5], false);
   const pegTex = makePegboardTex(seed + 61);
 
   const benchMat = new THREE.MeshStandardMaterial({
     map: concrete,
-    roughness: 0.78,
+    roughness: 0.74,
     metalness: 0.08,
   });
   const ironMat = new THREE.MeshStandardMaterial({
-    color: 0x262930,
-    roughness: 0.44,
-    metalness: 0.82,
+    color: 0x3b424f,
+    roughness: 0.42,
+    metalness: 0.78,
   });
   const pegMat = new THREE.MeshStandardMaterial({
     map: pegTex,
-    roughness: 0.86,
+    roughness: 0.82,
     metalness: 0.14,
   });
 
   // Workbench rear edge at z = -0.58 clears standing shopper
   group.add(buildInstancedCounter(benchMat, ironMat, ironMat, 8.6, 1.78, 0.16, 0.31));
 
-  // Perforated pegboard backing wall
+  // Perforated pegboard backing wall + bay wall clock
   const backWall = new THREE.Mesh(new THREE.PlaneGeometry(16, 8), pegMat);
   backWall.position.set(0, 2.4, -3.6);
   group.add(backWall);
+  const bayClock = buildWallClock(0.32);
+  bayClock.position.set(0.0, 2.1, -3.5);
+  group.add(bayClock);
 
   // Heavy upright steel I-beam racking columns via InstancedMesh
   const beams = new THREE.InstancedMesh(new THREE.BoxGeometry(0.18, 6.2, 0.24), ironMat, 4);
@@ -992,12 +1082,12 @@ function buildWarehouseScaleBay(seed: number): EnvironmentRig {
 
 function buildTradingFloorWall(seed: number): EnvironmentRig {
   const group = new THREE.Group();
-  const slateTex = makeConcreteOrStoneTex("#161d28", "#2d3c52", seed + 70, [3, 1.5], true);
-  const railWood = makeWoodTex("#3b2318", "#1d100a", seed + 71, [3, 1]);
+  const slateTex = makeConcreteOrStoneTex("#263547", "#435975", seed + 70, [3, 1.5], true);
+  const railWood = makeWoodTex("#573424", "#2e1a11", seed + 71, [3, 1]);
 
   const deskMat = new THREE.MeshStandardMaterial({
     map: slateTex,
-    roughness: 0.48,
+    roughness: 0.46,
     metalness: 0.25,
   });
   const bevelMat = new THREE.MeshStandardMaterial({
@@ -1006,7 +1096,7 @@ function buildTradingFloorWall(seed: number): EnvironmentRig {
     metalness: 0.12,
   });
   const trimMat = new THREE.MeshStandardMaterial({
-    color: 0x334155,
+    color: 0x4b5c73,
     roughness: 0.36,
     metalness: 0.78,
   });
@@ -1018,8 +1108,8 @@ function buildTradingFloorWall(seed: number): EnvironmentRig {
   const arcWall = new THREE.Mesh(
     new THREE.CylinderGeometry(6.2, 6.2, 5.4, 32, 1, true, Math.PI * 0.62, Math.PI * 0.76),
     new THREE.MeshStandardMaterial({
-      color: 0x0d1520,
-      roughness: 0.88,
+      color: 0x192b3a,
+      roughness: 0.86,
       metalness: 0.1,
       side: THREE.BackSide,
     })
@@ -1098,10 +1188,10 @@ function buildTradingFloorWall(seed: number): EnvironmentRig {
 
 function buildAirportGateDesk(seed: number): EnvironmentRig {
   const group = new THREE.Group();
-  const terrazzo = makeConcreteOrStoneTex("#343e4a", "#6e7d91", seed + 80, [4, 4], false);
-  const podiumMat = new THREE.MeshStandardMaterial({ color: 0x1f3652, roughness: 0.48, metalness: 0.28 });
-  const trimMat = new THREE.MeshStandardMaterial({ color: 0x8fa1b8, roughness: 0.34, metalness: 0.82 });
-  const deskTopMat = new THREE.MeshStandardMaterial({ color: 0xdbe3ec, roughness: 0.46, metalness: 0.08 });
+  const terrazzo = makeConcreteOrStoneTex("#526275", "#8ea0b8", seed + 80, [4, 4], false);
+  const podiumMat = new THREE.MeshStandardMaterial({ color: 0x2b4b70, roughness: 0.46, metalness: 0.26 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0xaabbd0, roughness: 0.32, metalness: 0.82 });
+  const deskTopMat = new THREE.MeshStandardMaterial({ color: 0xe8eff5, roughness: 0.44, metalness: 0.08 });
 
   // Boarding podium counter (rear edge z = -0.58 clears shopper/agent)
   group.add(buildInstancedCounter(deskTopMat, trimMat, podiumMat, 8.2, 1.78, 0.14, 0.31));
@@ -1115,20 +1205,34 @@ function buildAirportGateDesk(seed: number): EnvironmentRig {
   floor.position.set(0, -1.05, -6.2);
   group.add(floor);
 
-  // Back terminal glass curtain wall + bright sky band
+  // Back terminal glass curtain wall + bright daylight sky band
   const glassPane = new THREE.Mesh(
     new THREE.PlaneGeometry(16, 6.2),
-    new THREE.MeshBasicMaterial({ color: 0x264463 })
+    new THREE.MeshBasicMaterial({ color: 0x3b6ea5 })
   );
   glassPane.position.set(0, 2.2, -5.6);
   group.add(glassPane);
 
   const horizonBand = new THREE.Mesh(
-    new THREE.PlaneGeometry(16, 1.8),
-    new THREE.MeshBasicMaterial({ color: 0x4b77a3 })
+    new THREE.PlaneGeometry(16, 1.9),
+    new THREE.MeshBasicMaterial({ color: 0x7cb0de })
   );
   horizonBand.position.set(0, 0.9, -5.56);
   group.add(horizonBand);
+
+  // Compact hanging departure gate board silhouette
+  const gateBoard = new THREE.Mesh(
+    new THREE.BoxGeometry(2.1, 0.62, 0.08),
+    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.48, metalness: 0.3 })
+  );
+  gateBoard.position.set(0, 2.25, -4.45);
+  group.add(gateBoard);
+  const gateStripe = new THREE.Mesh(
+    new THREE.BoxGeometry(1.9, 0.12, 0.09),
+    new THREE.MeshBasicMaterial({ color: 0xfde047 })
+  );
+  gateStripe.position.set(0, 2.4, -4.44);
+  group.add(gateStripe);
 
   // Skylight mullion vertical & horizontal frame bars (InstancedMesh)
   const dummy = new THREE.Object3D();
@@ -1300,21 +1404,29 @@ function buildAirportGateDesk(seed: number): EnvironmentRig {
 
 function buildClinicPharmacyCounter(seed: number): EnvironmentRig {
   const group = new THREE.Group();
-  const tileTex = makeTileGridTex("#21383f", "#142429", 6, seed + 90, [4, 2]);
-  const counterMat = new THREE.MeshStandardMaterial({ color: 0xcbd5db, roughness: 0.42, metalness: 0.06 });
-  const tealTrimMat = new THREE.MeshStandardMaterial({ color: 0x1e606b, roughness: 0.46, metalness: 0.25 });
-  const skirtMat = new THREE.MeshStandardMaterial({ color: 0x173138, roughness: 0.62, metalness: 0.14 });
+  const tileTex = makeTileGridTex("#9bb0ba", "#647a85", 6, seed + 90, [4, 2]);
+  const counterMat = new THREE.MeshStandardMaterial({ color: 0xe8eff2, roughness: 0.38, metalness: 0.06 });
+  const tealTrimMat = new THREE.MeshStandardMaterial({ color: 0x1e7685, roughness: 0.42, metalness: 0.25 });
+  const skirtMat = new THREE.MeshStandardMaterial({ color: 0x3b5863, roughness: 0.58, metalness: 0.12 });
 
-  // Clean light-slate/teal clinical counter (rear edge z = -0.58)
+  // Clean bright hospital-slate/white clinical counter (rear edge z = -0.58)
   group.add(buildInstancedCounter(counterMat, tealTrimMat, skirtMat, 8.2, 1.78, 0.14, 0.31));
 
-  // Tiled medical backing wall
+  // Tiled medical backing wall + pharmacy cross emblem
   const backWall = new THREE.Mesh(
     new THREE.PlaneGeometry(16, 8),
-    new THREE.MeshStandardMaterial({ map: tileTex, roughness: 0.72, metalness: 0.04 })
+    new THREE.MeshStandardMaterial({ map: tileTex, roughness: 0.68, metalness: 0.04 })
   );
   backWall.position.set(0, 2.2, -3.7);
   group.add(backWall);
+
+  const crossMat = new THREE.MeshBasicMaterial({ color: 0x0d9488 });
+  const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.5, 0.05), crossMat);
+  crossV.position.set(0, 2.2, -3.6);
+  group.add(crossV);
+  const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.16, 0.05), crossMat);
+  crossH.position.set(0, 2.2, -3.6);
+  group.add(crossH);
 
   // Subtle frosted partition divider panel on left side (no blur/clearcoat!)
   const frostedMat = new THREE.MeshStandardMaterial({
@@ -1422,12 +1534,12 @@ function makeCorrugatedTex(seed: number): THREE.CanvasTexture {
 
 function buildPortCustomsDock(seed: number): EnvironmentRig {
   const group = new THREE.Group();
-  const steelTex = makeConcreteOrStoneTex("#31363d", "#22262b", seed + 100, [3, 1.5], false);
+  const steelTex = makeConcreteOrStoneTex("#4e5966", "#353e47", seed + 100, [3, 1.5], false);
   const corrTex = makeCorrugatedTex(seed + 101);
 
-  const deckMat = new THREE.MeshStandardMaterial({ map: steelTex, roughness: 0.68, metalness: 0.42 });
-  const ironMat = new THREE.MeshStandardMaterial({ color: 0x252b34, roughness: 0.48, metalness: 0.78 });
-  const wallMat = new THREE.MeshStandardMaterial({ map: corrTex, roughness: 0.74, metalness: 0.42 });
+  const deckMat = new THREE.MeshStandardMaterial({ map: steelTex, roughness: 0.64, metalness: 0.38 });
+  const ironMat = new THREE.MeshStandardMaterial({ color: 0x3b4452, roughness: 0.44, metalness: 0.74 });
+  const wallMat = new THREE.MeshStandardMaterial({ map: corrTex, roughness: 0.7, metalness: 0.38 });
 
   // Heavy steel inspection table (rear edge z = -0.58)
   group.add(buildInstancedCounter(deckMat, ironMat, ironMat, 8.6, 1.78, 0.16, 0.31));
@@ -1613,8 +1725,8 @@ function makeFederalSealTex(seed: number): THREE.CanvasTexture {
 
 function buildTreasuryAuditRoom(seed: number): EnvironmentRig {
   const group = new THREE.Group();
-  const walnutTex = makeWoodTex("#3f2719", "#1d1008", seed + 110, [3, 1.4]);
-  const oakPanelTex = makeWoodTex("#4a3322", "#26170d", seed + 111, [4, 2]);
+  const walnutTex = makeWoodTex("#573723", "#2b190d", seed + 110, [3, 1.4]);
+  const oakPanelTex = makeWoodTex("#694a33", "#382416", seed + 111, [4, 2]);
   const sealTex = makeFederalSealTex(seed + 112);
 
   // MeshStandardMaterial ONLY — zero clearcoat / zero sheen!
@@ -1916,23 +2028,23 @@ function makeBlueprintMatTex(seed: number): THREE.CanvasTexture {
 
 function buildSuburbanStreetPlot(seed: number): EnvironmentRig {
   const group = new THREE.Group();
-  const slateTex = makeConcreteOrStoneTex("#1d242e", "#384659", seed + 120, [3, 1.4], true);
+  const slateTex = makeConcreteOrStoneTex("#324052", "#516580", seed + 120, [3, 1.4], true);
   const matTex = makeBlueprintMatTex(seed + 121);
 
   // MeshStandardMaterial ONLY — zero clearcoat / zero sheen!
   const slateMat = new THREE.MeshStandardMaterial({
     map: slateTex,
-    roughness: 0.58,
-    metalness: 0.18,
+    roughness: 0.56,
+    metalness: 0.16,
   });
   const trimMat = new THREE.MeshStandardMaterial({
-    color: 0x64748b,
-    roughness: 0.38,
+    color: 0x8ea0b5,
+    roughness: 0.36,
     metalness: 0.74,
   });
   const skirtMat = new THREE.MeshStandardMaterial({
-    color: 0x11161f,
-    roughness: 0.84,
+    color: 0x202b3a,
+    roughness: 0.82,
     metalness: 0.12,
   });
 
@@ -2002,10 +2114,10 @@ function buildSuburbanStreetPlot(seed: number): EnvironmentRig {
   if (rolls.instanceColor) rolls.instanceColor.needsUpdate = true;
   group.add(rolls);
 
-  // Miniature suburban terrain plinth & dusk street strip behind counter fading into depth fog
+  // Miniature suburban terrain plinth & daylight/dusk street strip behind counter
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(24, 14),
-    new THREE.MeshStandardMaterial({ color: 0x16202a, roughness: 0.92, metalness: 0.04 })
+    new THREE.MeshStandardMaterial({ color: 0x283a4d, roughness: 0.9, metalness: 0.04 })
   );
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(0, -0.45, -7.2);
@@ -2014,7 +2126,7 @@ function buildSuburbanStreetPlot(seed: number): EnvironmentRig {
   // Receding neighborhood street asphalt + sidewalk curbs
   const street = new THREE.Mesh(
     new THREE.BoxGeometry(1.75, 0.03, 12.0),
-    new THREE.MeshStandardMaterial({ color: 0x11151c, roughness: 0.88, metalness: 0.05 })
+    new THREE.MeshStandardMaterial({ color: 0x1e2633, roughness: 0.86, metalness: 0.05 })
   );
   street.position.set(0, -0.435, -7.0);
   group.add(street);
@@ -2041,23 +2153,23 @@ function buildSuburbanStreetPlot(seed: number): EnvironmentRig {
   }
   const houses: HouseSpec[] = [
     // Left street front row
-    { x: -1.85, z: -2.8, w: 0.92, h: 0.72, d: 0.84, ry: Math.PI / 2, wallHex: 0x4b5563, roofHex: 0x1e293b },
-    { x: -1.95, z: -4.2, w: 1.06, h: 0.92, d: 0.86, ry: Math.PI / 2, wallHex: 0x5c534a, roofHex: 0x262322 },
-    { x: -1.88, z: -5.7, w: 0.96, h: 0.78, d: 0.82, ry: Math.PI / 2, wallHex: 0x3e4c5c, roofHex: 0x1a2430 },
-    { x: -1.96, z: -7.2, w: 1.02, h: 0.88, d: 0.86, ry: Math.PI / 2, wallHex: 0x4c4845, roofHex: 0x1e2228 },
+    { x: -1.85, z: -2.8, w: 0.92, h: 0.72, d: 0.84, ry: Math.PI / 2, wallHex: 0x6b788a, roofHex: 0x2b3b52 },
+    { x: -1.95, z: -4.2, w: 1.06, h: 0.92, d: 0.86, ry: Math.PI / 2, wallHex: 0x85786a, roofHex: 0x3b3633 },
+    { x: -1.88, z: -5.7, w: 0.96, h: 0.78, d: 0.82, ry: Math.PI / 2, wallHex: 0x5c728a, roofHex: 0x263547 },
+    { x: -1.96, z: -7.2, w: 1.02, h: 0.88, d: 0.86, ry: Math.PI / 2, wallHex: 0x736d68, roofHex: 0x2e343d },
     // Left outer row
-    { x: -3.55, z: -3.3, w: 1.12, h: 1.05, d: 0.94, ry: 0.14, wallHex: 0x384452, roofHex: 0x18202a },
-    { x: -3.7, z: -5.1, w: 1.18, h: 1.14, d: 0.96, ry: -0.06, wallHex: 0x4a423b, roofHex: 0x1f1c19 },
-    { x: -3.65, z: -6.9, w: 1.08, h: 0.98, d: 0.92, ry: 0.08, wallHex: 0x334155, roofHex: 0x161d26 },
+    { x: -3.55, z: -3.3, w: 1.12, h: 1.05, d: 0.94, ry: 0.14, wallHex: 0x52657a, roofHex: 0x253242 },
+    { x: -3.7, z: -5.1, w: 1.18, h: 1.14, d: 0.96, ry: -0.06, wallHex: 0x706358, roofHex: 0x332d28 },
+    { x: -3.65, z: -6.9, w: 1.08, h: 0.98, d: 0.92, ry: 0.08, wallHex: 0x4c627d, roofHex: 0x222d3b },
     // Right street front row
-    { x: 1.85, z: -2.9, w: 0.96, h: 0.76, d: 0.86, ry: -Math.PI / 2, wallHex: 0x525964, roofHex: 0x1f242e },
-    { x: 1.94, z: -4.35, w: 1.04, h: 0.96, d: 0.86, ry: -Math.PI / 2, wallHex: 0x43515e, roofHex: 0x18212b },
-    { x: 1.86, z: -5.85, w: 0.98, h: 0.82, d: 0.84, ry: -Math.PI / 2, wallHex: 0x5b4f45, roofHex: 0x24201c },
-    { x: 1.98, z: -7.35, w: 1.08, h: 0.9, d: 0.88, ry: -Math.PI / 2, wallHex: 0x3a4856, roofHex: 0x19232e },
+    { x: 1.85, z: -2.9, w: 0.96, h: 0.76, d: 0.86, ry: -Math.PI / 2, wallHex: 0x737d8c, roofHex: 0x2e3645 },
+    { x: 1.94, z: -4.35, w: 1.04, h: 0.96, d: 0.86, ry: -Math.PI / 2, wallHex: 0x62778c, roofHex: 0x253342 },
+    { x: 1.86, z: -5.85, w: 0.98, h: 0.82, d: 0.84, ry: -Math.PI / 2, wallHex: 0x827163, roofHex: 0x36302a },
+    { x: 1.98, z: -7.35, w: 1.08, h: 0.9, d: 0.88, ry: -Math.PI / 2, wallHex: 0x556a80, roofHex: 0x253445 },
     // Right outer row
-    { x: 3.55, z: -3.45, w: 1.16, h: 1.08, d: 0.94, ry: -0.1, wallHex: 0x454e59, roofHex: 0x1a2029 },
-    { x: 3.68, z: -5.2, w: 1.1, h: 1.02, d: 0.92, ry: 0.06, wallHex: 0x3c4c5c, roofHex: 0x17202b },
-    { x: 3.62, z: -7.0, w: 1.14, h: 1.12, d: 0.96, ry: -0.05, wallHex: 0x4c4640, roofHex: 0x1c1917 },
+    { x: 3.55, z: -3.45, w: 1.16, h: 1.08, d: 0.94, ry: -0.1, wallHex: 0x637080, roofHex: 0x27313d },
+    { x: 3.68, z: -5.2, w: 1.1, h: 1.02, d: 0.92, ry: 0.06, wallHex: 0x566c82, roofHex: 0x223040 },
+    { x: 3.62, z: -7.0, w: 1.14, h: 1.12, d: 0.96, ry: -0.05, wallHex: 0x70675e, roofHex: 0x2e2925 },
   ];
 
   const houseBodies = new THREE.InstancedMesh(

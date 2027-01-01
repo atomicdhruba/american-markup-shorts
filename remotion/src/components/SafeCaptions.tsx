@@ -135,12 +135,6 @@ export const SafeCaptions: React.FC<Props> = ({
     fps,
     config: { damping: 13, stiffness: 280 },
   });
-  const chunkScale = interpolate(chunkPop, [0, 1], [0.84, 1], {
-    extrapolateLeft: "clamp",
-    extrapolateRight: "clamp",
-    easing: Easing.bezier(0.16, 1, 0.3, 1),
-  });
-
   const totalChars = activeChunk.tokens.reduce((acc, t) => acc + t.text.trim().length, 0);
   const baseFontSize = widescreen
     ? totalChars > 24
@@ -155,16 +149,26 @@ export const SafeCaptions: React.FC<Props> = ({
           : 72;
 
   const useLightLegacyBox = !widescreen && !floating && Boolean(theme?.isLight);
+  const chunkScale = interpolate(
+    chunkPop,
+    [0, 1],
+    [floating ? 0.91 : 0.84, 1],
+    {
+      extrapolateLeft: "clamp",
+      extrapolateRight: "clamp",
+      easing: Easing.bezier(0.16, 1, 0.3, 1),
+    }
+  );
 
   return (
-    // Locked inside unified YT Shorts + IG/FB Reels safe zone (y: 1350..1485, left: 64, right: 168)
+    // Portrait Zack D captions sit at bottom: 365 (left: 72, right: 160) clear of Shorts UI while opening lower 3D desk/hand framing
     <div
       style={{
         position: "absolute",
-        bottom: widescreen ? 38 : 435,
-        left: widescreen ? 140 : 64,
-        right: widescreen ? 140 : 168,
-        maxHeight: widescreen ? undefined : 135,
+        bottom: widescreen ? 38 : useLightLegacyBox ? 435 : 365,
+        left: widescreen ? 140 : useLightLegacyBox ? 64 : 72,
+        right: widescreen ? 140 : useLightLegacyBox ? 168 : 160,
+        maxHeight: widescreen ? undefined : 132,
         display: "flex",
         justifyContent: "center",
         alignItems: "flex-end",
@@ -177,8 +181,8 @@ export const SafeCaptions: React.FC<Props> = ({
           flexWrap: "wrap",
           justifyContent: "center",
           alignItems: "center",
-          gap: widescreen ? "6px 18px" : "4px 18px",
-          padding: widescreen ? "10px 26px" : useLightLegacyBox ? "6px 20px" : "4px 10px",
+          gap: widescreen ? "6px 18px" : floating ? "6px 20px" : "4px 18px",
+          padding: widescreen ? "10px 26px" : useLightLegacyBox ? "6px 20px" : "4px 8px",
           borderRadius: widescreen ? 16 : useLightLegacyBox ? 14 : 0,
           backgroundColor: widescreen
             ? "rgba(6, 9, 19, 0.84)"
@@ -211,8 +215,9 @@ export const SafeCaptions: React.FC<Props> = ({
                 })
             : 1;
 
-          const activePillBg = "#FFE14D";
-          const usePill = isSpoken;
+          // Pure color + scale pop in floating/Zack D mode (no opaque yellow rectangle box shifting word widths)
+          const usePill = !floating && isSpoken;
+          const isHighlighted = isSpoken || isNumeric || isKeyword;
 
           return (
             <span
@@ -221,19 +226,27 @@ export const SafeCaptions: React.FC<Props> = ({
                 fontFamily: '"Space Grotesk", sans-serif',
                 fontSize: baseFontSize,
                 fontWeight: 900,
-                letterSpacing: "-0.02em",
-                lineHeight: 1.04,
-                color: usePill ? "#0B1220" : isNumeric || isKeyword ? "#FFE14D" : "#FFFFFF",
-                backgroundColor: usePill ? activePillBg : "transparent",
-                padding: usePill ? "2px 12px" : "0px 2px",
+                letterSpacing: floating ? "-0.015em" : "-0.02em",
+                lineHeight: floating ? 1.08 : 1.04,
+                color: usePill ? "#0B1220" : isHighlighted ? "#FFE14D" : "#FFFFFF",
+                backgroundColor: usePill ? "#FFE14D" : "transparent",
+                padding: usePill ? "2px 12px" : floating ? "0px 3px" : "0px 2px",
                 borderRadius: usePill ? 10 : 0,
-                WebkitTextStroke: usePill ? "0px transparent" : "5px #02060E",
+                WebkitTextStroke: usePill
+                  ? "0px transparent"
+                  : floating
+                    ? "6px #02060E"
+                    : "5px #02060E",
                 paintOrder: "stroke fill",
                 textShadow: usePill
                   ? "0 6px 18px rgba(0, 0, 0, 0.48)"
-                  : isNumeric || isKeyword
-                    ? "0 8px 26px rgba(0, 0, 0, 0.98), 0 0 22px rgba(255, 225, 77, 0.45)"
-                    : "0 8px 24px rgba(0, 0, 0, 0.98)",
+                  : floating
+                    ? isHighlighted
+                      ? "0 6px 20px rgba(0, 0, 0, 0.92), 0 0 18px rgba(255, 225, 77, 0.36)"
+                      : "0 6px 20px rgba(0, 0, 0, 0.92)"
+                    : isNumeric || isKeyword
+                      ? "0 8px 26px rgba(0, 0, 0, 0.98), 0 0 22px rgba(255, 225, 77, 0.45)"
+                      : "0 8px 24px rgba(0, 0, 0, 0.98)",
                 scale: String(wordScale),
                 display: "inline-block",
               }}

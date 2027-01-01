@@ -2,14 +2,7 @@ import React from "react";
 import { Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import type { RenderedScene } from "../schema";
 import type { VisualTheme } from "../themes";
-import {
-  CONDENSED_FONT,
-  CornerReticles,
-  DISPLAY_FONT,
-  KineticRule,
-  ObsidianCard,
-  StampBadge,
-} from "./MotionPrimitives";
+import { CONDENSED_FONT, DISPLAY_FONT, KineticRule } from "./MotionPrimitives";
 
 type Props = {
   readonly scene: RenderedScene;
@@ -67,7 +60,9 @@ type TableRow = {
 
 const HOT_YELLOW = "#FFE14D";
 const INK_DARK = "#0B1220";
-const PAPER_BG = "#FAF8F2";
+const PAPER_GLASS_BG = "rgba(250, 248, 242, 0.90)";
+const PAPER_SOLID = "#FAF8F2";
+const DARK_GLASS_BG = "rgba(7, 11, 24, 0.78)";
 const SIGNAL_RED = "#DC2626";
 
 function cleanText(raw: unknown): string {
@@ -90,7 +85,7 @@ function resolveHudAccent(theme: VisualTheme | undefined, fallback: string): str
   return fallback || "#38BDF8";
 }
 
-function buildObsidianTheme(accent: string): VisualTheme {
+function buildRuleTheme(accent: string): VisualTheme {
   return {
     name: "cobalt_studio",
     isLight: false,
@@ -108,23 +103,22 @@ function buildObsidianTheme(accent: string): VisualTheme {
     accentHot: HOT_YELLOW,
     accentHighlighter: HOT_YELLOW,
     onAccentText: INK_DARK,
-    cardBg: "linear-gradient(155deg, rgba(7, 11, 24, 0.94) 0%, rgba(4, 7, 16, 0.97) 100%)",
-    cardHighlightBg:
-      "linear-gradient(155deg, rgba(10, 16, 36, 0.96) 0%, rgba(5, 8, 18, 0.98) 100%)",
-    cardBorder: "1.5px solid rgba(255, 255, 255, 0.20)",
-    cardHighlightBorder: `2.5px solid ${accent}`,
+    cardBg: DARK_GLASS_BG,
+    cardHighlightBg: DARK_GLASS_BG,
+    cardBorder: "1.5px solid rgba(255, 255, 255, 0.16)",
+    cardHighlightBorder: `1.5px solid ${accent}B8`,
     cardText: "#FFFFFF",
     cardMutedText: "#CBD5E1",
     cardHighlightText: "#FFFFFF",
     cardHighlightMutedText: HOT_YELLOW,
-    cardShadow: "0 18px 42px rgba(2, 6, 20, 0.62)",
-    cardHighlightShadow: `0 20px 46px rgba(2, 6, 20, 0.68), 0 0 28px ${accent}33`,
-    paperBg: PAPER_BG,
+    cardShadow: "0 12px 28px rgba(2, 6, 20, 0.42)",
+    cardHighlightShadow: `0 12px 28px rgba(2, 6, 20, 0.48), 0 0 18px ${accent}22`,
+    paperBg: PAPER_SOLID,
     paperBorder: INK_DARK,
     paperText: INK_DARK,
     paperMutedText: "#475569",
     scrimGradient: "none",
-    badgeBg: "rgba(7, 11, 24, 0.90)",
+    badgeBg: "rgba(7, 11, 24, 0.84)",
     badgeText: "#F8FAFC",
     badgeBorder: `${accent}88`,
     videoGradeColor: "rgba(0, 0, 0, 0)",
@@ -133,14 +127,105 @@ function buildObsidianTheme(accent: string): VisualTheme {
   };
 }
 
+function pickPrioritizedRows<T extends { highlight?: boolean }>(
+  items: readonly T[],
+  maxCount: number
+): T[] {
+  if (items.length <= maxCount) {
+    return [...items];
+  }
+  const picked = new Set<number>();
+  items.forEach((item, idx) => {
+    if (item.highlight && picked.size < maxCount) {
+      picked.add(idx);
+    }
+  });
+  for (let i = 0; i < items.length && picked.size < maxCount; i++) {
+    picked.add(i);
+  }
+  return items.filter((_, idx) => picked.has(idx));
+}
+
+const HudGlassPanel: React.FC<{
+  readonly accent: string;
+  readonly highlight?: boolean;
+  readonly maxHeight?: number;
+  readonly style?: React.CSSProperties;
+  readonly children: React.ReactNode;
+}> = ({ accent, highlight = false, maxHeight = 138, style, children }) => (
+  <div
+    style={{
+      position: "relative",
+      width: "100%",
+      maxHeight,
+      boxSizing: "border-box",
+      borderRadius: 14,
+      backgroundColor: DARK_GLASS_BG,
+      backdropFilter: "blur(10px)",
+      WebkitBackdropFilter: "blur(10px)",
+      border: highlight
+        ? `1.5px solid ${accent}C4`
+        : "1.5px solid rgba(255, 255, 255, 0.16)",
+      borderLeft: `3.5px solid ${highlight ? HOT_YELLOW : accent}`,
+      boxShadow: highlight
+        ? `0 10px 26px rgba(2, 6, 20, 0.44), 0 0 18px ${accent}20`
+        : "0 10px 24px rgba(2, 6, 20, 0.38)",
+      overflow: "hidden",
+      ...style,
+    }}
+  >
+    <div
+      style={{
+        position: "absolute",
+        top: 0,
+        left: 16,
+        right: 16,
+        height: 1,
+        background:
+          "linear-gradient(90deg, transparent 0%, rgba(255,255,255,0.28) 50%, transparent 100%)",
+        pointerEvents: "none",
+      }}
+    />
+    {children}
+  </div>
+);
+
+const HudPaperStrip: React.FC<{
+  readonly accentColor?: string;
+  readonly maxHeight?: number;
+  readonly style?: React.CSSProperties;
+  readonly children: React.ReactNode;
+}> = ({ accentColor = SIGNAL_RED, maxHeight = 138, style, children }) => (
+  <div
+    style={{
+      position: "relative",
+      width: "100%",
+      maxHeight,
+      boxSizing: "border-box",
+      borderRadius: 12,
+      backgroundColor: PAPER_GLASS_BG,
+      backdropFilter: "blur(8px)",
+      WebkitBackdropFilter: "blur(8px)",
+      color: INK_DARK,
+      border: "1.5px solid rgba(11, 18, 32, 0.72)",
+      borderLeft: `4px solid ${accentColor}`,
+      boxShadow: "0 10px 24px rgba(2, 6, 20, 0.36)",
+      overflow: "hidden",
+      ...style,
+    }}
+  >
+    {children}
+  </div>
+);
+
 const SerratedEdge: React.FC<{ readonly fill: string; readonly flip?: boolean }> = ({
   fill,
   flip = false,
 }) => (
   <svg
     width="100%"
-    height="10"
-    viewBox="0 0 800 10"
+    height="5"
+    viewBox="0 0 800 5"
     preserveAspectRatio="none"
     style={{
       display: "block",
@@ -149,37 +234,49 @@ const SerratedEdge: React.FC<{ readonly fill: string; readonly flip?: boolean }>
   >
     <polygon
       fill={fill}
-      points="0,10 20,0 40,10 60,0 80,10 100,0 120,10 140,0 160,10 180,0 200,10 220,0 240,10 260,0 280,10 300,0 320,10 340,0 360,10 380,0 400,10 420,0 440,10 460,0 480,10 500,0 520,10 540,0 560,10 580,0 600,10 620,0 640,10 660,0 680,10 700,0 720,10 740,0 760,10 780,0 800,10"
+      points="0,5 16,0 32,5 48,0 64,5 80,0 96,5 112,0 128,5 144,0 160,5 176,0 192,5 208,0 224,5 240,0 256,5 272,0 288,5 304,0 320,5 336,0 352,5 368,0 384,5 400,0 416,5 432,0 448,5 464,0 480,5 496,0 512,5 528,0 544,5 560,0 576,5 592,0 608,5 624,0 640,5 656,0 672,5 688,0 704,5 720,0 736,5 752,0 768,5 784,0 800,5"
     />
   </svg>
 );
 
-const EyebrowHeader: React.FC<{
+const CompactHeader: React.FC<{
   readonly eyebrow: string;
   readonly title: string;
   readonly accent: string;
-  readonly hudTheme: VisualTheme;
   readonly rightSlot?: React.ReactNode;
-}> = ({ eyebrow, title, accent, hudTheme, rightSlot }) => (
-  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-    <div style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0, flex: 1 }}>
+}> = ({ eyebrow, title, accent, rightSlot }) => (
+  <div
+    style={{
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 10,
+      minHeight: 22,
+    }}
+  >
+    <div style={{ display: "flex", alignItems: "center", gap: 9, minWidth: 0, flex: 1 }}>
       <span
         style={{
           fontFamily: CONDENSED_FONT,
-          fontSize: 16,
+          fontSize: 12,
           fontWeight: 800,
-          letterSpacing: "0.14em",
-          color: HOT_YELLOW,
-          lineHeight: 1,
+          letterSpacing: "0.11em",
+          color: INK_DARK,
+          backgroundColor: accent,
+          padding: "2px 7px",
+          borderRadius: 4,
+          lineHeight: 1.15,
+          whiteSpace: "nowrap",
+          flexShrink: 0,
         }}
       >
         {eyebrow.toUpperCase()}
       </span>
       <span
         style={{
-          fontSize: title.length > 30 ? 22 : 25,
+          fontSize: title.length > 34 ? 16 : 18,
           fontWeight: 800,
-          lineHeight: 1.08,
+          lineHeight: 1.1,
           color: "#FFFFFF",
           whiteSpace: "nowrap",
           overflow: "hidden",
@@ -188,7 +285,6 @@ const EyebrowHeader: React.FC<{
       >
         {title}
       </span>
-      <KineticRule accentColor={accent} theme={hudTheme} startFrame={1} maxWidth={140} />
     </div>
     {rightSlot ? <div style={{ flexShrink: 0 }}>{rightSlot}</div> : null}
   </div>
@@ -197,8 +293,8 @@ const EyebrowHeader: React.FC<{
 const HookSplitDeck: React.FC<{
   readonly data: Record<string, unknown>;
   readonly accent: string;
-  readonly hudTheme: VisualTheme;
-}> = ({ data, accent, hudTheme }) => {
+  readonly ruleTheme: VisualTheme;
+}> = ({ data, accent, ruleTheme }) => {
   const frame = useCurrentFrame();
   const kicker = cleanText(data.kicker || "MONEY MATH").toUpperCase();
   const headline = cleanText(data.headline || "");
@@ -208,7 +304,7 @@ const HookSplitDeck: React.FC<{
   const rightValue = cleanText(data.right_value || "$100");
   const rawDelta = cleanText(data.delta_label || data.callout_badge || "");
 
-  // Zero spring overshoot at frame 0: crisp, grounded hero card from the first pixel
+  // Zero overshoot at frame 0 for a crisp grounded thumbnail
   const revealLine = interpolate(frame, [2, 16], [0, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
@@ -216,36 +312,61 @@ const HookSplitDeck: React.FC<{
   });
 
   const rightFontSize =
-    rightValue.length > 9 ? 44 : rightValue.length > 6 ? 54 : rightValue.length > 4 ? 64 : 72;
-  const leftFontSize =
-    leftValue.length > 9 ? 32 : leftValue.length > 6 ? 38 : 44;
+    rightValue.length > 10 ? 32 : rightValue.length > 7 ? 40 : rightValue.length > 4 ? 46 : 52;
+  const leftFontSize = leftValue.length > 9 ? 24 : leftValue.length > 6 ? 29 : 34;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 7, maxHeight: 270 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 168 }}>
       <div
         style={{
           display: "flex",
           alignItems: "center",
           justifyContent: "space-between",
-          gap: 12,
-          height: 34,
+          gap: 10,
+          height: 24,
         }}
       >
-        <div style={{ transform: "scale(0.8)", transformOrigin: "left center" }}>
-          <StampBadge text={kicker} accentColor={accent} theme={hudTheme} />
-        </div>
+        <span
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 6,
+            padding: "3px 10px",
+            borderRadius: 5,
+            backgroundColor: accent,
+            color: INK_DARK,
+            fontFamily: CONDENSED_FONT,
+            fontSize: 14,
+            fontWeight: 800,
+            letterSpacing: "0.09em",
+            lineHeight: 1,
+            whiteSpace: "nowrap",
+          }}
+        >
+          <span
+            style={{
+              width: 6,
+              height: 6,
+              borderRadius: "50%",
+              backgroundColor: INK_DARK,
+            }}
+          />
+          {kicker}
+        </span>
+
         {rawDelta ? (
           <span
             style={{
-              padding: "5px 12px",
-              borderRadius: 6,
+              padding: "3px 10px",
+              borderRadius: 5,
               backgroundColor: SIGNAL_RED,
               color: "#FFFFFF",
               fontFamily: CONDENSED_FONT,
-              fontSize: 18,
+              fontSize: 14,
               fontWeight: 800,
               letterSpacing: "0.08em",
-              boxShadow: "0 8px 20px rgba(220, 38, 38, 0.45)",
+              lineHeight: 1,
+              boxShadow: "0 4px 14px rgba(220, 38, 38, 0.38)",
               whiteSpace: "nowrap",
             }}
           >
@@ -254,41 +375,35 @@ const HookSplitDeck: React.FC<{
         ) : null}
       </div>
 
-      <ObsidianCard
-        accentColor={accent}
-        theme={hudTheme}
+      <HudGlassPanel
+        accent={accent}
         highlight
-        sheenDelay={4}
+        maxHeight={136}
         style={{
-          padding: "13px 20px 12px 20px",
+          padding: "8px 16px 9px 16px",
           display: "flex",
           flexDirection: "column",
-          gap: 8,
-          maxHeight: 222,
-          overflow: "hidden",
+          gap: 5,
         }}
       >
-        <CornerReticles accentColor={HOT_YELLOW} inset={8} />
-
-        {/* Left -> Right comparison row */}
         <div
           style={{
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            gap: 16,
+            gap: 14,
             flexWrap: "nowrap",
           }}
         >
           <div
             style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: 2,
-              padding: "8px 14px",
-              borderRadius: 10,
-              backgroundColor: "rgba(220, 38, 38, 0.20)",
-              border: "1.5px solid rgba(239, 68, 68, 0.70)",
+              display: "inline-flex",
+              alignItems: "baseline",
+              gap: 9,
+              padding: "5px 12px",
+              borderRadius: 8,
+              backgroundColor: "rgba(220, 38, 38, 0.22)",
+              border: "1px solid rgba(248, 113, 113, 0.65)",
               minWidth: 0,
               flexShrink: 0,
             }}
@@ -296,11 +411,10 @@ const HookSplitDeck: React.FC<{
             <span
               style={{
                 fontFamily: CONDENSED_FONT,
-                fontSize: 17,
-                fontWeight: 700,
-                letterSpacing: "0.09em",
+                fontSize: 13,
+                fontWeight: 800,
+                letterSpacing: "0.08em",
                 color: "#FCA5A5",
-                lineHeight: 1,
                 whiteSpace: "nowrap",
               }}
             >
@@ -314,7 +428,7 @@ const HookSplitDeck: React.FC<{
                 color: "#F1F5F9",
                 textDecoration: "line-through",
                 textDecorationColor: "#EF4444",
-                textDecorationThickness: "3px",
+                textDecorationThickness: "2.5px",
                 whiteSpace: "nowrap",
               }}
             >
@@ -323,29 +437,29 @@ const HookSplitDeck: React.FC<{
           </div>
 
           <svg
-            width="48"
-            height="28"
-            viewBox="0 0 48 28"
-            style={{ flexShrink: 0, opacity: 0.7 + 0.3 * revealLine }}
+            width="36"
+            height="18"
+            viewBox="0 0 36 18"
+            style={{ flexShrink: 0, opacity: 0.72 + 0.28 * revealLine }}
           >
             <line
               x1="2"
-              y1="14"
-              x2="38"
-              y2="14"
+              y1="9"
+              x2="27"
+              y2="9"
               stroke={HOT_YELLOW}
-              strokeWidth="4"
+              strokeWidth="3"
               strokeLinecap="round"
             />
-            <polygon points="34,5 47,14 34,23" fill={HOT_YELLOW} />
+            <polygon points="24,3 35,9 24,15" fill={HOT_YELLOW} />
           </svg>
 
           <div
             style={{
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "flex-end",
-              gap: 2,
+              display: "inline-flex",
+              alignItems: "baseline",
+              justifyContent: "flex-end",
+              gap: 10,
               minWidth: 0,
               flex: 1,
             }}
@@ -353,11 +467,10 @@ const HookSplitDeck: React.FC<{
             <span
               style={{
                 fontFamily: CONDENSED_FONT,
-                fontSize: 17,
+                fontSize: 13,
                 fontWeight: 800,
-                letterSpacing: "0.10em",
+                letterSpacing: "0.09em",
                 color: "#CBD5E1",
-                lineHeight: 1,
                 whiteSpace: "nowrap",
               }}
             >
@@ -370,7 +483,7 @@ const HookSplitDeck: React.FC<{
                 lineHeight: 0.94,
                 letterSpacing: "-0.01em",
                 color: HOT_YELLOW,
-                textShadow: "0 8px 26px rgba(255, 225, 77, 0.32)",
+                textShadow: "0 4px 18px rgba(255, 225, 77, 0.30)",
                 whiteSpace: "nowrap",
               }}
             >
@@ -379,19 +492,19 @@ const HookSplitDeck: React.FC<{
           </div>
         </div>
 
-        <KineticRule accentColor={accent} theme={hudTheme} startFrame={0} maxWidth="100%" />
+        <KineticRule accentColor={accent} theme={ruleTheme} startFrame={0} maxWidth="100%" />
 
         {headline ? (
           <h1
             style={{
               margin: 0,
-              fontSize: headline.length > 36 ? 27 : 31,
+              fontSize: headline.length > 44 ? 19 : 22,
               lineHeight: 1.08,
-              letterSpacing: "-0.02em",
+              letterSpacing: "-0.015em",
               fontWeight: 800,
               color: "#FFFFFF",
               display: "-webkit-box",
-              WebkitLineClamp: 2,
+              WebkitLineClamp: headline.length > 44 ? 2 : 1,
               WebkitBoxOrient: "vertical",
               overflow: "hidden",
             }}
@@ -399,7 +512,7 @@ const HookSplitDeck: React.FC<{
             {headline}
           </h1>
         ) : null}
-      </ObsidianCard>
+      </HudGlassPanel>
     </div>
   );
 };
@@ -414,15 +527,12 @@ const ReceiptDeck: React.FC<{
 
   const title = cleanText(data.receipt_title || "CUSTOMER RECEIPT").toUpperCase();
   const receiptMeta = cleanText(
-    data.receipt_code || scene.propSublabel || scene.calloutMetric || "ITEMIZED AUDIT"
+    data.receipt_code || scene.propSublabel || scene.calloutMetric || "AUDIT"
   ).toUpperCase();
   const rawItems = Array.isArray(data.items) ? (data.items as ReceiptItem[]) : [];
-  // Keep up to 3 items, always guaranteeing highlighted fee line stays visible
-  const highlighted = rawItems.filter((it) => it.highlight);
-  const normals = rawItems.filter((it) => !it.highlight);
-  const items = rawItems.length <= 3 ? rawItems : [...normals.slice(0, 3 - Math.min(2, highlighted.length)), ...highlighted.slice(0, 2)];
+  const items = pickPrioritizedRows(rawItems, 2);
 
-  const totalLabel = cleanText(data.total_label || "TOTAL PAID").toUpperCase();
+  const totalLabel = cleanText(data.total_label || "TOTAL").toUpperCase();
   const totalValue = cleanText(data.total_value || "$0.00");
   const stampText = cleanText(data.stamp_text || "HIDDEN FEE").toUpperCase();
 
@@ -435,50 +545,52 @@ const ReceiptDeck: React.FC<{
   const stampVisible = frame >= stampAt;
   const recoil =
     frame >= stampAt && frame < stampAt + 6
-      ? Math.sin((frame - stampAt) * 2.1) * interpolate(frame, [stampAt, stampAt + 6], [3.5, 0])
+      ? Math.sin((frame - stampAt) * 2.1) * interpolate(frame, [stampAt, stampAt + 6], [2, 0])
       : 0;
 
   return (
     <div
       style={{
         position: "relative",
-        transform: `rotate(-0.8deg) translateY(${recoil}px)`,
-        filter: "drop-shadow(0 18px 34px rgba(2, 6, 20, 0.56))",
-        maxHeight: 256,
+        transform: `translateY(${recoil}px)`,
+        filter: "drop-shadow(0 10px 22px rgba(2, 6, 20, 0.40))",
+        maxHeight: 138,
+        overflow: "hidden",
       }}
     >
-      <SerratedEdge fill={PAPER_BG} />
+      <SerratedEdge fill={PAPER_GLASS_BG} />
       <div
         style={{
           position: "relative",
-          backgroundColor: PAPER_BG,
+          backgroundColor: PAPER_GLASS_BG,
+          backdropFilter: "blur(8px)",
+          WebkitBackdropFilter: "blur(8px)",
           color: INK_DARK,
-          padding: "8px 20px 9px 20px",
-          borderLeft: `6px solid ${SIGNAL_RED}`,
-          borderRight: `2px solid ${INK_DARK}`,
+          padding: "5px 16px 5px 16px",
+          borderLeft: `4px solid ${SIGNAL_RED}`,
+          borderRight: "1.5px solid rgba(11, 18, 32, 0.65)",
           display: "flex",
           flexDirection: "column",
-          gap: 5,
+          gap: 3,
         }}
       >
-        {/* Header */}
         <div
           style={{
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
-            borderBottom: "2px dashed #CBD5E1",
-            paddingBottom: 5,
-            gap: 10,
+            borderBottom: "1.5px dashed #94A3B8",
+            paddingBottom: 3,
+            gap: 8,
           }}
         >
-          <div style={{ display: "flex", alignItems: "baseline", gap: 10, minWidth: 0 }}>
+          <div style={{ display: "flex", alignItems: "baseline", gap: 8, minWidth: 0 }}>
             <span
               style={{
                 fontFamily: CONDENSED_FONT,
-                fontSize: 15,
+                fontSize: 12,
                 fontWeight: 800,
-                letterSpacing: "0.12em",
+                letterSpacing: "0.1em",
                 color: "#64748B",
                 whiteSpace: "nowrap",
               }}
@@ -488,7 +600,7 @@ const ReceiptDeck: React.FC<{
             <span
               style={{
                 fontFamily: CONDENSED_FONT,
-                fontSize: 23,
+                fontSize: 18,
                 fontWeight: 800,
                 letterSpacing: "0.04em",
                 color: INK_DARK,
@@ -502,10 +614,10 @@ const ReceiptDeck: React.FC<{
           </div>
           <span
             style={{
-              fontSize: 14,
+              fontSize: 11,
               fontWeight: 800,
-              padding: "3px 9px",
-              borderRadius: 5,
+              padding: "2px 7px",
+              borderRadius: 4,
               backgroundColor: INK_DARK,
               color: HOT_YELLOW,
               flexShrink: 0,
@@ -515,8 +627,7 @@ const ReceiptDeck: React.FC<{
           </span>
         </div>
 
-        {/* Items */}
-        <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
           {items.map((item, idx) => {
             const delay = 2 + idx * 5;
             const rowProgress = interpolate(frame, [delay, delay + 8], [0, 1], {
@@ -541,11 +652,12 @@ const ReceiptDeck: React.FC<{
                   display: "flex",
                   justifyContent: "space-between",
                   alignItems: "center",
-                  padding: isFee ? "6px 10px" : "3px 6px",
-                  borderRadius: 7,
-                  border: isFee ? "1.5px solid rgba(225, 29, 72, 0.65)" : "none",
+                  padding: isFee ? "2px 8px" : "1px 4px",
+                  borderRadius: 5,
+                  border: isFee ? "1px solid rgba(225, 29, 72, 0.60)" : "none",
                   opacity: rowProgress,
-                  transform: `translateX(${(1 - rowProgress) * -14}px)`,
+                  transform: `translateX(${(1 - rowProgress) * -10}px)`,
+                  minHeight: 24,
                 }}
               >
                 {isFee ? (
@@ -555,14 +667,14 @@ const ReceiptDeck: React.FC<{
                       inset: 0,
                       width: `${wipe}%`,
                       background:
-                        "linear-gradient(90deg, rgba(254, 240, 138, 0.72) 0%, rgba(254, 205, 211, 0.66) 100%)",
+                        "linear-gradient(90deg, rgba(254, 240, 138, 0.78) 0%, rgba(254, 205, 211, 0.70) 100%)",
                     }}
                   />
                 ) : null}
-                <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                <div style={{ position: "relative", display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
                   <span
                     style={{
-                      fontSize: 21,
+                      fontSize: 16,
                       fontWeight: isFee ? 800 : 600,
                       color: isFee ? "#9F1239" : INK_DARK,
                       whiteSpace: "nowrap",
@@ -576,11 +688,11 @@ const ReceiptDeck: React.FC<{
                     <span
                       style={{
                         fontFamily: CONDENSED_FONT,
-                        fontSize: 13,
+                        fontSize: 11,
                         fontWeight: 800,
-                        letterSpacing: "0.08em",
-                        padding: "2px 6px",
-                        borderRadius: 4,
+                        letterSpacing: "0.06em",
+                        padding: "1px 5px",
+                        borderRadius: 3,
                         backgroundColor: isFee ? "#E11D48" : "#E2E8F0",
                         color: isFee ? "#FFFFFF" : "#334155",
                         whiteSpace: "nowrap",
@@ -595,7 +707,7 @@ const ReceiptDeck: React.FC<{
                   style={{
                     position: "relative",
                     fontFamily: CONDENSED_FONT,
-                    fontSize: 26,
+                    fontSize: 20,
                     fontWeight: 800,
                     fontVariantNumeric: "tabular-nums",
                     color: isFee ? "#9F1239" : INK_DARK,
@@ -609,23 +721,22 @@ const ReceiptDeck: React.FC<{
           })}
         </div>
 
-        {/* Total */}
         <div
           style={{
-            borderTop: "2px dashed #94A3B8",
-            paddingTop: 5,
+            borderTop: "1.5px dashed #94A3B8",
+            paddingTop: 3,
             display: "flex",
             justifyContent: "space-between",
             alignItems: "baseline",
           }}
         >
-          <span style={{ fontSize: 18, fontWeight: 800, color: "#334155", letterSpacing: "0.04em" }}>
+          <span style={{ fontSize: 14, fontWeight: 800, color: "#334155", letterSpacing: "0.05em" }}>
             {totalLabel}
           </span>
           <span
             style={{
               fontFamily: DISPLAY_FONT,
-              fontSize: 31,
+              fontSize: 24,
               lineHeight: 1,
               fontVariantNumeric: "tabular-nums",
               color: INK_DARK,
@@ -635,24 +746,23 @@ const ReceiptDeck: React.FC<{
           </span>
         </div>
 
-        {/* Angled red stamp slam */}
         {stampVisible ? (
           <div
             style={{
               position: "absolute",
-              right: 96,
-              top: 4,
-              padding: "4px 12px",
-              borderRadius: 6,
+              right: 68,
+              top: 2,
+              padding: "2px 8px",
+              borderRadius: 4,
               background: "linear-gradient(135deg, #FF2A4B 0%, #BE123C 100%)",
-              border: "2.5px solid #FFF1F2",
+              border: "1.5px solid #FFF1F2",
               color: "#FFFFFF",
               fontFamily: CONDENSED_FONT,
-              fontSize: 19,
+              fontSize: 13,
               fontWeight: 800,
-              letterSpacing: "0.08em",
-              boxShadow: "0 10px 22px rgba(225, 29, 72, 0.50)",
-              transform: `rotate(-7deg) scale(${interpolate(stampSpring, [0, 1], [1.8, 1])})`,
+              letterSpacing: "0.07em",
+              boxShadow: "0 4px 12px rgba(225, 29, 72, 0.42)",
+              transform: `rotate(-5deg) scale(${interpolate(stampSpring, [0, 1], [1.6, 1])})`,
               opacity: interpolate(stampSpring, [0, 0.35, 1], [0, 1, 1]),
               pointerEvents: "none",
             }}
@@ -661,7 +771,7 @@ const ReceiptDeck: React.FC<{
           </div>
         ) : null}
       </div>
-      <SerratedEdge fill={PAPER_BG} flip />
+      <SerratedEdge fill={PAPER_GLASS_BG} flip />
     </div>
   );
 };
@@ -669,8 +779,7 @@ const ReceiptDeck: React.FC<{
 const DollarSplitDeck: React.FC<{
   readonly data: Record<string, unknown>;
   readonly accent: string;
-  readonly hudTheme: VisualTheme;
-}> = ({ data, accent, hudTheme }) => {
+}> = ({ data, accent }) => {
   const frame = useCurrentFrame();
   const title = cleanText(data.split_title || "WHERE YOUR DOLLAR GOES").toUpperCase();
   const totalBill = cleanText(data.total_bill || "$100");
@@ -682,138 +791,91 @@ const DollarSplitDeck: React.FC<{
   const heroSegment = rawSegments.find((s) => s.highlight) ?? rawSegments[0] ?? { share_pct: 50 };
   const heroPct = Math.round(((Number(heroSegment.share_pct) || 0) / totalPct) * 100);
 
-  const barGrow = interpolate(frame, [2, 22], [0, 1], {
+  const barGrow = interpolate(frame, [2, 20], [0, 1], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
     easing: Easing.bezier(0.16, 1, 0.3, 1),
   });
 
-  const ringR = 25;
+  const ringR = 14;
   const ringCirc = 2 * Math.PI * ringR;
   const ringDash = ringCirc * (heroPct / 100) * barGrow;
   const mutedPalette = ["#334155", "#475569", "#64748B", "#1E293B"];
-
-  // Compact 2-row ledger prioritizing highlighted segment
-  const highlightedSegs = rawSegments.filter((s) => s.highlight);
-  const otherSegs = rawSegments.filter((s) => !s.highlight);
-  const ledgerRows =
-    rawSegments.length <= 2
-      ? rawSegments
-      : [...highlightedSegs.slice(0, 1), ...otherSegs.slice(0, 1)];
+  const ledgerRows = pickPrioritizedRows(rawSegments, 2);
 
   return (
-    <ObsidianCard
-      accentColor={accent}
-      theme={hudTheme}
+    <HudGlassPanel
+      accent={accent}
       highlight
-      sheenDelay={10}
       style={{
-        padding: "12px 20px",
+        padding: "8px 16px 9px 16px",
         display: "flex",
         flexDirection: "column",
-        gap: 8,
-        maxHeight: 256,
-        overflow: "hidden",
+        gap: 6,
       }}
     >
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 14 }}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0, flex: 1 }}>
-          <span
-            style={{
-              fontFamily: CONDENSED_FONT,
-              fontSize: 16,
-              fontWeight: 800,
-              letterSpacing: "0.14em",
-              color: HOT_YELLOW,
-              lineHeight: 1,
-            }}
-          >
-            DOLLAR SPLIT
-          </span>
-          <span
-            style={{
-              fontSize: 25,
-              fontWeight: 800,
-              color: "#FFFFFF",
-              lineHeight: 1.08,
-              whiteSpace: "nowrap",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-            }}
-          >
-            {title}
-          </span>
-          <KineticRule accentColor={accent} theme={hudTheme} startFrame={1} maxWidth={140} />
-        </div>
-
-        {/* Signature SVG donut ring + total bill */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 10,
-            padding: "4px 10px 4px 6px",
-            borderRadius: 12,
-            backgroundColor: "rgba(5, 8, 18, 0.90)",
-            border: `2px solid ${accent}`,
-            flexShrink: 0,
-          }}
-        >
-          <svg width="62" height="62" viewBox="0 0 62 62">
-            <circle
-              cx="31"
-              cy="31"
-              r={ringR}
-              fill="none"
-              stroke="rgba(148,163,184,0.28)"
-              strokeWidth="7"
-            />
-            <circle
-              cx="31"
-              cy="31"
-              r={ringR}
-              fill="none"
-              stroke={HOT_YELLOW}
-              strokeWidth="7"
-              strokeLinecap="round"
-              strokeDasharray={`${ringDash} ${ringCirc}`}
-              transform="rotate(-90 31 31)"
-            />
-            <text
-              x="31"
-              y="36"
-              textAnchor="middle"
-              fill="#FFFFFF"
-              fontSize="15"
-              fontWeight="800"
+      <CompactHeader
+        eyebrow="DOLLAR SPLIT"
+        title={title}
+        accent={accent}
+        rightSlot={
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <svg width="34" height="34" viewBox="0 0 36 36">
+              <circle
+                cx="18"
+                cy="18"
+                r={ringR}
+                fill="none"
+                stroke="rgba(148,163,184,0.28)"
+                strokeWidth="4.5"
+              />
+              <circle
+                cx="18"
+                cy="18"
+                r={ringR}
+                fill="none"
+                stroke={HOT_YELLOW}
+                strokeWidth="4.5"
+                strokeLinecap="round"
+                strokeDasharray={`${ringDash} ${ringCirc}`}
+                transform="rotate(-90 18 18)"
+              />
+              <text
+                x="18"
+                y="21.5"
+                textAnchor="middle"
+                fill="#FFFFFF"
+                fontSize="9.5"
+                fontWeight="800"
+              >
+                {Math.round(heroPct * barGrow)}%
+              </text>
+            </svg>
+            <span
+              style={{
+                fontFamily: DISPLAY_FONT,
+                fontSize: 26,
+                color: HOT_YELLOW,
+                lineHeight: 1,
+                fontVariantNumeric: "tabular-nums",
+              }}
             >
-              {Math.round(heroPct * barGrow)}%
-            </text>
-          </svg>
-          <span
-            style={{
-              fontFamily: DISPLAY_FONT,
-              fontSize: 32,
-              color: HOT_YELLOW,
-              lineHeight: 1,
-            }}
-          >
-            {totalBill}
-          </span>
-        </div>
-      </div>
+              {totalBill}
+            </span>
+          </div>
+        }
+      />
 
-      {/* Gradient horizontal split bar */}
       <div
         style={{
           width: "100%",
-          height: 24,
-          borderRadius: 9,
-          backgroundColor: "rgba(5, 8, 18, 0.92)",
-          border: "1.5px solid rgba(255,255,255,0.18)",
-          padding: 3,
+          height: 15,
+          borderRadius: 6,
+          backgroundColor: "rgba(5, 8, 18, 0.85)",
+          border: "1px solid rgba(255,255,255,0.16)",
+          padding: 2,
           display: "flex",
-          gap: 4,
+          gap: 3,
           overflow: "hidden",
         }}
       >
@@ -826,7 +888,7 @@ const DollarSplitDeck: React.FC<{
               style={{
                 width: `${pct}%`,
                 height: "100%",
-                borderRadius: 6,
+                borderRadius: 4,
                 background: isWinner
                   ? `linear-gradient(90deg, ${accent} 0%, ${HOT_YELLOW} 100%)`
                   : mutedPalette[idx % mutedPalette.length],
@@ -836,8 +898,7 @@ const DollarSplitDeck: React.FC<{
         })}
       </div>
 
-      {/* Compact 2-row ledger */}
-      <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
+      <div style={{ display: "grid", gridTemplateColumns: `repeat(${Math.max(1, ledgerRows.length)}, 1fr)`, gap: 8 }}>
         {ledgerRows.map((seg, idx) => {
           const isWinner = Boolean(seg.highlight);
           return (
@@ -847,98 +908,74 @@ const DollarSplitDeck: React.FC<{
                 display: "flex",
                 justifyContent: "space-between",
                 alignItems: "center",
-                padding: "5px 12px",
-                borderRadius: 9,
+                gap: 8,
+                padding: "4px 10px",
+                borderRadius: 7,
                 backgroundColor: isWinner
                   ? "rgba(255, 225, 77, 0.14)"
                   : "rgba(255, 255, 255, 0.06)",
                 border: isWinner
-                  ? `1.5px solid ${HOT_YELLOW}`
+                  ? `1px solid ${HOT_YELLOW}B8`
                   : "1px solid rgba(255,255,255,0.10)",
+                minWidth: 0,
               }}
             >
-              <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-                <span
-                  style={{
-                    width: 11,
-                    height: 11,
-                    borderRadius: 3,
-                    backgroundColor: isWinner ? HOT_YELLOW : mutedPalette[idx % mutedPalette.length],
-                    flexShrink: 0,
-                  }}
-                />
-                <span
-                  style={{
-                    fontSize: 21,
-                    fontWeight: isWinner ? 800 : 600,
-                    color: isWinner ? "#FFFFFF" : "#CBD5E1",
-                    whiteSpace: "nowrap",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                  }}
-                >
-                  {cleanText(seg.label)}
-                </span>
-              </div>
-              <div style={{ display: "flex", alignItems: "baseline", gap: 10, flexShrink: 0 }}>
-                <span
-                  style={{
-                    fontFamily: CONDENSED_FONT,
-                    fontSize: 26,
-                    fontWeight: 800,
-                    fontVariantNumeric: "tabular-nums",
-                    color: isWinner ? HOT_YELLOW : "#FFFFFF",
-                  }}
-                >
-                  {cleanText(seg.display_amount)}
-                </span>
-                <span
-                  style={{
-                    fontSize: 17,
-                    fontWeight: 700,
-                    fontVariantNumeric: "tabular-nums",
-                    color: "#94A3B8",
-                  }}
-                >
-                  {Math.round(Number(seg.share_pct) || 0)}%
-                </span>
-              </div>
+              <span
+                style={{
+                  fontSize: 16,
+                  fontWeight: isWinner ? 800 : 600,
+                  color: isWinner ? "#FFFFFF" : "#CBD5E1",
+                  whiteSpace: "nowrap",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                }}
+              >
+                {cleanText(seg.label)}
+              </span>
+              <span
+                style={{
+                  fontFamily: CONDENSED_FONT,
+                  fontSize: 20,
+                  fontWeight: 800,
+                  fontVariantNumeric: "tabular-nums",
+                  color: isWinner ? HOT_YELLOW : "#FFFFFF",
+                  flexShrink: 0,
+                }}
+              >
+                {cleanText(seg.display_amount)}
+              </span>
             </div>
           );
         })}
       </div>
-    </ObsidianCard>
+    </HudGlassPanel>
   );
 };
 
 const BarChartDeck: React.FC<{
   readonly data: Record<string, unknown>;
   readonly accent: string;
-  readonly hudTheme: VisualTheme;
-}> = ({ data, accent, hudTheme }) => {
+}> = ({ data, accent }) => {
   const frame = useCurrentFrame();
   const title = cleanText(data.chart_title || "DATA BREAKDOWN").toUpperCase();
-  const rawBars = Array.isArray(data.bars) ? (data.bars as BarItem[]).slice(0, 3) : [];
-  const maxVal = Math.max(1, ...rawBars.map((b) => Number(b.value) || 1));
+  const rawBars = Array.isArray(data.bars) ? (data.bars as BarItem[]) : [];
+  const bars = pickPrioritizedRows(rawBars, 2);
+  const maxVal = Math.max(1, ...bars.map((b) => Number(b.value) || 1));
 
   return (
-    <ObsidianCard
-      accentColor={accent}
-      theme={hudTheme}
-      sheenDelay={10}
+    <HudGlassPanel
+      accent={accent}
       style={{
-        padding: "12px 20px",
+        padding: "8px 16px 9px 16px",
         display: "flex",
         flexDirection: "column",
-        gap: 8,
-        maxHeight: 256,
-        overflow: "hidden",
+        gap: 6,
       }}
     >
-      <EyebrowHeader eyebrow="DATA BREAKDOWN" title={title} accent={accent} hudTheme={hudTheme} />
+      <CompactHeader eyebrow="BREAKDOWN" title={title} accent={accent} />
 
-      <div style={{ position: "relative", display: "flex", flexDirection: "column", gap: 7 }}>
-        {rawBars.map((bar, idx) => {
+      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        {bars.map((bar, idx) => {
           const delay = idx * 4;
           const grow = interpolate(frame, [delay, delay + 14], [0, 1], {
             extrapolateLeft: "clamp",
@@ -949,11 +986,14 @@ const BarChartDeck: React.FC<{
           const isWinner = Boolean(bar.highlight);
 
           return (
-            <div key={`${cleanText(bar.label)}-${idx}`} style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 10 }}>
+            <div
+              key={`${cleanText(bar.label)}-${idx}`}
+              style={{ display: "flex", flexDirection: "column", gap: 2 }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
                 <span
                   style={{
-                    fontSize: 20,
+                    fontSize: 16,
                     fontWeight: isWinner ? 800 : 600,
                     color: isWinner ? "#FFFFFF" : "#CBD5E1",
                     whiteSpace: "nowrap",
@@ -966,7 +1006,7 @@ const BarChartDeck: React.FC<{
                 <span
                   style={{
                     fontFamily: DISPLAY_FONT,
-                    fontSize: 26,
+                    fontSize: 21,
                     lineHeight: 1,
                     fontVariantNumeric: "tabular-nums",
                     color: isWinner ? HOT_YELLOW : "#CBD5E1",
@@ -979,8 +1019,8 @@ const BarChartDeck: React.FC<{
               <div
                 style={{
                   width: "100%",
-                  height: rawBars.length <= 2 ? 20 : 15,
-                  borderRadius: 7,
+                  height: 11,
+                  borderRadius: 5,
                   backgroundColor: "rgba(148, 163, 184, 0.16)",
                   overflow: "hidden",
                 }}
@@ -989,11 +1029,11 @@ const BarChartDeck: React.FC<{
                   style={{
                     width: `${widthPct}%`,
                     height: "100%",
-                    borderRadius: 7,
+                    borderRadius: 5,
                     background: isWinner
                       ? `linear-gradient(90deg, ${accent} 0%, ${HOT_YELLOW} 100%)`
                       : "linear-gradient(90deg, #334155 0%, #64748B 100%)",
-                    borderRight: isWinner ? "3px solid #FFFFFF" : "none",
+                    borderRight: isWinner ? "2.5px solid #FFFFFF" : "none",
                   }}
                 />
               </div>
@@ -1001,26 +1041,25 @@ const BarChartDeck: React.FC<{
           );
         })}
       </div>
-    </ObsidianCard>
+    </HudGlassPanel>
   );
 };
 
 const LineChartDeck: React.FC<{
   readonly data: Record<string, unknown>;
   readonly accent: string;
-  readonly hudTheme: VisualTheme;
-}> = ({ data, accent, hudTheme }) => {
+}> = ({ data, accent }) => {
   const frame = useCurrentFrame();
   const title = cleanText(data.chart_title || "TREND OVER TIME").toUpperCase();
   const trendBadge = cleanText(data.trend_badge);
   const rawPoints = Array.isArray(data.points) ? (data.points as TrendPoint[]) : [];
 
-  const vbW = 780;
-  const vbH = 140;
-  const padL = 42;
-  const padR = 42;
-  const padT = 34;
-  const padB = 30;
+  const vbW = 820;
+  const vbH = 82;
+  const padL = 32;
+  const padR = 32;
+  const padT = 22;
+  const padB = 20;
   const plotW = vbW - padL - padR;
   const plotH = vbH - padT - padB;
 
@@ -1028,8 +1067,8 @@ const LineChartDeck: React.FC<{
   const rawMin = vals.length ? Math.min(...vals) : 0;
   const rawMax = vals.length ? Math.max(...vals) : 100;
   const span = rawMax - rawMin || Math.max(1, Math.abs(rawMax));
-  const yMin = rawMin - span * 0.14;
-  const yMax = rawMax + span * 0.16;
+  const yMin = rawMin - span * 0.16;
+  const yMax = rawMax + span * 0.18;
   const ySpan = yMax - yMin || 1;
 
   const coords = rawPoints.map((p, idx) => {
@@ -1066,82 +1105,70 @@ const LineChartDeck: React.FC<{
   const pulse = coords.length > 0 ? 1 + Math.sin(Math.max(0, frame - 20) * 0.25) * 0.15 : 1;
 
   return (
-    <ObsidianCard
-      accentColor={accent}
-      theme={hudTheme}
-      sheenDelay={10}
+    <HudGlassPanel
+      accent={accent}
       style={{
-        padding: "12px 20px",
+        padding: "8px 16px 6px 16px",
         display: "flex",
         flexDirection: "column",
-        gap: 6,
-        maxHeight: 256,
-        overflow: "hidden",
+        gap: 3,
       }}
     >
-      <EyebrowHeader
-        eyebrow="TREND CURVE"
+      <CompactHeader
+        eyebrow="TREND"
         title={title}
         accent={accent}
-        hudTheme={hudTheme}
         rightSlot={
           trendBadge ? (
-            <div
+            <span
               style={{
-                padding: "6px 12px",
-                borderRadius: 7,
+                padding: "2px 8px",
+                borderRadius: 5,
                 backgroundColor: HOT_YELLOW,
                 color: INK_DARK,
                 fontFamily: CONDENSED_FONT,
-                fontSize: 20,
+                fontSize: 13,
                 fontWeight: 800,
                 letterSpacing: "0.06em",
                 whiteSpace: "nowrap",
               }}
             >
               {trendBadge.toUpperCase()}
-            </div>
+            </span>
           ) : null
         }
       />
 
       <svg
         width="100%"
-        height={136}
+        height={82}
         viewBox={`0 0 ${vbW} ${vbH}`}
         style={{ display: "block", overflow: "visible" }}
       >
         <defs>
-          <linearGradient id="amHudLineArea" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={accent} stopOpacity={0.36} />
+          <linearGradient id="amHudLineAreaCompact" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={accent} stopOpacity={0.34} />
             <stop offset="100%" stopColor={accent} stopOpacity={0.0} />
           </linearGradient>
-          <filter id="amHudGlow" x="-20%" y="-20%" width="140%" height="140%">
-            <feGaussianBlur stdDeviation="3.5" result="blur" />
-            <feMerge>
-              <feMergeNode in="blur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
         </defs>
 
-        {[0, 0.5, 1].map((g) => (
+        {[0, 1].map((g) => (
           <line
             key={g}
             x1={padL}
             y1={padT + plotH * g}
             x2={vbW - padR}
             y2={padT + plotH * g}
-            stroke="rgba(226,232,240,0.18)"
-            strokeWidth="1.2"
-            strokeDasharray={g === 1 ? undefined : "5 5"}
+            stroke="rgba(226,232,240,0.16)"
+            strokeWidth="1"
+            strokeDasharray={g === 1 ? undefined : "4 4"}
           />
         ))}
 
         {areaPath ? (
           <path
             d={areaPath}
-            fill="url(#amHudLineArea)"
+            fill="url(#amHudLineAreaCompact)"
             opacity={interpolate(drawProgress, [0.25, 1], [0, 1], {
               extrapolateLeft: "clamp",
               extrapolateRight: "clamp",
@@ -1154,12 +1181,11 @@ const LineChartDeck: React.FC<{
             d={linePath}
             fill="none"
             stroke={accent}
-            strokeWidth={5.5}
+            strokeWidth={4}
             strokeLinecap="round"
             strokeLinejoin="round"
             strokeDasharray={pathLen}
             strokeDashoffset={dashOffset}
-            filter="url(#amHudGlow)"
           />
         ) : null}
 
@@ -1177,23 +1203,23 @@ const LineChartDeck: React.FC<{
           return (
             <g key={`${pt.label}-${idx}`} opacity={dotOp}>
               {isLast ? (
-                <circle cx={pt.x} cy={pt.y} r={14 * pulse} fill={HOT_YELLOW} opacity={0.25} />
+                <circle cx={pt.x} cy={pt.y} r={9 * pulse} fill={HOT_YELLOW} opacity={0.28} />
               ) : null}
               <circle
                 cx={pt.x}
                 cy={pt.y}
-                r={pt.highlight ? 7.5 : 5}
+                r={pt.highlight ? 5.5 : 4}
                 fill={pt.highlight ? HOT_YELLOW : "#FFFFFF"}
                 stroke="#070B18"
-                strokeWidth={2.5}
+                strokeWidth={2}
               />
               {showVal ? (
                 <text
                   x={pt.x}
-                  y={Math.max(18, pt.y - 14)}
+                  y={Math.max(14, pt.y - 9)}
                   textAnchor={idx === 0 ? "start" : isLast ? "end" : "middle"}
                   fontFamily={CONDENSED_FONT}
-                  fontSize={pt.highlight ? 24 : 19}
+                  fontSize={pt.highlight ? 18 : 15}
                   fontWeight={800}
                   fill={pt.highlight ? HOT_YELLOW : "#FFFFFF"}
                 >
@@ -1202,10 +1228,10 @@ const LineChartDeck: React.FC<{
               ) : null}
               <text
                 x={pt.x}
-                y={vbH - 7}
+                y={vbH - 4}
                 textAnchor={idx === 0 ? "start" : isLast ? "end" : "middle"}
                 fontFamily={CONDENSED_FONT}
-                fontSize={18}
+                fontSize={14}
                 fontWeight={700}
                 fill="#94A3B8"
               >
@@ -1215,15 +1241,14 @@ const LineChartDeck: React.FC<{
           );
         })}
       </svg>
-    </ObsidianCard>
+    </HudGlassPanel>
   );
 };
 
 const StatCounterDeck: React.FC<{
   readonly data: Record<string, unknown>;
   readonly accent: string;
-  readonly hudTheme: VisualTheme;
-}> = ({ data, accent, hudTheme }) => {
+}> = ({ data, accent }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
 
@@ -1246,92 +1271,103 @@ const StatCounterDeck: React.FC<{
   });
   const currentVal = currentNum.toFixed(decimals);
   const displayLen = `${prefix}${target.toFixed(decimals)}${suffix}`.length;
-  const counterSize = displayLen > 9 ? 58 : displayLen > 6 ? 74 : 90;
+  const counterSize = displayLen > 9 ? 42 : displayLen > 6 ? 50 : 58;
   const peakPop = spring({
     frame: Math.max(0, frame - 12),
     fps,
     config: { damping: 12, stiffness: 260 },
   });
-  const sparkLen = 280;
+  const sparkLen = 220;
 
   return (
-    <ObsidianCard
-      accentColor={accent}
-      theme={hudTheme}
+    <HudGlassPanel
+      accent={accent}
       highlight
-      sheenDelay={8}
       style={{
-        padding: "12px 22px",
+        padding: "9px 18px",
         display: "flex",
         flexDirection: "column",
         gap: 6,
-        maxHeight: 256,
-        overflow: "hidden",
       }}
     >
-      <CornerReticles accentColor={HOT_YELLOW} inset={8} />
-
-      <span
-        style={{
-          fontFamily: CONDENSED_FONT,
-          fontSize: 16,
-          fontWeight: 800,
-          letterSpacing: "0.14em",
-          color: HOT_YELLOW,
-          lineHeight: 1,
-        }}
-      >
-        {eyebrow}
-      </span>
-
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 18 }}>
-        <div
-          style={{
-            fontFamily: DISPLAY_FONT,
-            fontSize: counterSize,
-            lineHeight: 0.92,
-            letterSpacing: "0.01em",
-            fontVariantNumeric: "tabular-nums",
-            color: "#FFFFFF",
-            whiteSpace: "nowrap",
-            flexShrink: 0,
-          }}
-        >
-          <span style={{ color: accent }}>{prefix}</span>
-          {currentVal}
-          <span style={{ color: HOT_YELLOW }}>{suffix}</span>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16 }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0, flex: 1 }}>
+          <div style={{ display: "flex", alignItems: "baseline", gap: 12, minWidth: 0 }}>
+            <span
+              style={{
+                fontFamily: DISPLAY_FONT,
+                fontSize: counterSize,
+                lineHeight: 0.92,
+                fontVariantNumeric: "tabular-nums",
+                color: "#FFFFFF",
+                whiteSpace: "nowrap",
+                flexShrink: 0,
+              }}
+            >
+              <span style={{ color: accent }}>{prefix}</span>
+              {currentVal}
+              <span style={{ color: HOT_YELLOW }}>{suffix}</span>
+            </span>
+            <span
+              style={{
+                fontFamily: CONDENSED_FONT,
+                fontSize: 13,
+                fontWeight: 800,
+                letterSpacing: "0.1em",
+                color: HOT_YELLOW,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {eyebrow}
+            </span>
+          </div>
+          {caption ? (
+            <span
+              style={{
+                fontSize: 16,
+                fontWeight: 600,
+                lineHeight: 1.15,
+                color: "#E2E8F0",
+                whiteSpace: "nowrap",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+              }}
+            >
+              {caption}
+            </span>
+          ) : null}
         </div>
 
-        <svg width="240" height="84" viewBox="0 0 260 94" style={{ flex: 1, maxWidth: 260, overflow: "visible" }}>
-          {[24, 52, 80].map((y) => (
+        <svg width="190" height="54" viewBox="0 0 210 58" style={{ flexShrink: 0, overflow: "visible" }}>
+          {[14, 34, 52].map((y) => (
             <line
               key={y}
               x1="4"
               y1={y}
-              x2="250"
+              x2="202"
               y2={y}
-              stroke="rgba(255,255,255,0.16)"
-              strokeWidth="1.5"
-              strokeDasharray="5 5"
+              stroke="rgba(255,255,255,0.14)"
+              strokeWidth="1"
+              strokeDasharray="4 4"
             />
           ))}
           <path
-            d="M 8 84 C 62 78, 106 64, 150 48 C 192 34, 222 18, 246 10"
+            d="M 8 52 C 50 48, 86 38, 122 28 C 156 18, 180 12, 198 8"
             fill="none"
             stroke={accent}
-            strokeWidth="6"
+            strokeWidth="4.5"
             strokeLinecap="round"
             strokeDasharray={sparkLen}
             strokeDashoffset={sparkLen * (1 - progress)}
           />
           {frame >= 12 ? (
             <circle
-              cx="246"
-              cy="10"
-              r={8 * peakPop}
+              cx="198"
+              cy="8"
+              r={6 * peakPop}
               fill={HOT_YELLOW}
               stroke="#FFFFFF"
-              strokeWidth="2.5"
+              strokeWidth="2"
             />
           ) : null}
         </svg>
@@ -1340,7 +1376,7 @@ const StatCounterDeck: React.FC<{
       <div
         style={{
           width: "100%",
-          height: 8,
+          height: 5,
           borderRadius: 999,
           backgroundColor: "rgba(148, 163, 184, 0.22)",
           overflow: "hidden",
@@ -1355,32 +1391,14 @@ const StatCounterDeck: React.FC<{
           }}
         />
       </div>
-
-      {caption ? (
-        <span
-          style={{
-            fontSize: 20,
-            fontWeight: 700,
-            lineHeight: 1.18,
-            color: "#E2E8F0",
-            display: "-webkit-box",
-            WebkitLineClamp: 2,
-            WebkitBoxOrient: "vertical",
-            overflow: "hidden",
-          }}
-        >
-          {caption}
-        </span>
-      ) : null}
-    </ObsidianCard>
+    </HudGlassPanel>
   );
 };
 
 const DotGridDeck: React.FC<{
   readonly data: Record<string, unknown>;
   readonly accent: string;
-  readonly hudTheme: VisualTheme;
-}> = ({ data, accent, hudTheme }) => {
+}> = ({ data, accent }) => {
   const frame = useCurrentFrame();
   const title = cleanText(data.grid_title || "OUT OF 100").toUpperCase();
   const highlighted = Math.min(100, Math.max(1, Number(data.highlighted_count ?? 50)));
@@ -1388,7 +1406,6 @@ const DotGridDeck: React.FC<{
   const statLabel = cleanText(data.stat_label);
   const subtext = cleanText(data.subtext);
 
-  // Proportional 20-dot (10x2) crisp matrix
   const litTotal = Math.max(1, Math.min(20, Math.round((highlighted / 100) * 20)));
   const fillProgress = interpolate(frame, [2, 22], [0, 1], {
     extrapolateLeft: "clamp",
@@ -1399,57 +1416,53 @@ const DotGridDeck: React.FC<{
   const cells = Array.from({ length: 20 }, (_, i) => i);
 
   return (
-    <ObsidianCard
-      accentColor={accent}
-      theme={hudTheme}
-      sheenDelay={10}
+    <HudGlassPanel
+      accent={accent}
       style={{
-        padding: "12px 20px",
+        padding: "8px 16px 9px 16px",
         display: "flex",
         flexDirection: "column",
-        gap: 8,
-        maxHeight: 256,
-        overflow: "hidden",
+        gap: 6,
       }}
     >
-      <EyebrowHeader eyebrow="SCALE MATRIX" title={title} accent={accent} hudTheme={hudTheme} />
+      <CompactHeader eyebrow="SCALE" title={title} accent={accent} />
 
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 22 }}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 165, flexShrink: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 18 }}>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 10, minWidth: 0, flex: 1 }}>
           <span
             style={{
               fontFamily: DISPLAY_FONT,
-              fontSize: statHeadline.length > 5 ? 54 : 72,
+              fontSize: statHeadline.length > 5 ? 40 : 48,
               lineHeight: 0.92,
               color: HOT_YELLOW,
               fontVariantNumeric: "tabular-nums",
+              flexShrink: 0,
             }}
           >
             {statHeadline}
           </span>
-          {statLabel ? (
-            <span
-              style={{
-                fontSize: 18,
-                fontWeight: 700,
-                color: "#CBD5E1",
-                lineHeight: 1.15,
-                maxWidth: 210,
-              }}
-            >
-              {statLabel}
-            </span>
-          ) : null}
+          <span
+            style={{
+              fontSize: 15,
+              fontWeight: 600,
+              color: "#CBD5E1",
+              lineHeight: 1.15,
+              whiteSpace: "nowrap",
+              overflow: "hidden",
+              textOverflow: "ellipsis",
+            }}
+          >
+            {statLabel || subtext}
+          </span>
         </div>
 
-        {/* 10x2 proportional matrix */}
         <div
           style={{
-            flex: 1,
             display: "grid",
             gridTemplateColumns: "repeat(10, 1fr)",
-            gap: 9,
-            maxWidth: 420,
+            gap: 6,
+            width: 300,
+            flexShrink: 0,
           }}
         >
           {cells.map((idx) => {
@@ -1458,7 +1471,7 @@ const DotGridDeck: React.FC<{
             const diff = frame - act;
             const pop =
               isLit && diff >= 0 && diff <= 7
-                ? interpolate(diff, [0, 3, 7], [0.75, 1.24, 1], {
+                ? interpolate(diff, [0, 3, 7], [0.78, 1.22, 1], {
                     extrapolateLeft: "clamp",
                     extrapolateRight: "clamp",
                   })
@@ -1471,7 +1484,7 @@ const DotGridDeck: React.FC<{
                   aspectRatio: "1",
                   borderRadius: "50%",
                   backgroundColor: isLit ? HOT_YELLOW : "rgba(255, 255, 255, 0.16)",
-                  boxShadow: isLit ? "0 0 12px rgba(255, 225, 77, 0.45)" : "none",
+                  boxShadow: isLit ? "0 0 8px rgba(255, 225, 77, 0.40)" : "none",
                   transform: `scale(${pop})`,
                 }}
               />
@@ -1480,14 +1493,12 @@ const DotGridDeck: React.FC<{
         </div>
       </div>
 
-      {subtext ? (
+      {subtext && statLabel ? (
         <span
           style={{
-            fontSize: 18,
+            fontSize: 13,
             fontWeight: 600,
             color: "#CBD5E1",
-            borderTop: "1px solid rgba(255,255,255,0.14)",
-            paddingTop: 5,
             whiteSpace: "nowrap",
             overflow: "hidden",
             textOverflow: "ellipsis",
@@ -1496,38 +1507,33 @@ const DotGridDeck: React.FC<{
           {subtext}
         </span>
       ) : null}
-    </ObsidianCard>
+    </HudGlassPanel>
   );
 };
 
 const FlowDiagramDeck: React.FC<{
   readonly data: Record<string, unknown>;
   readonly accent: string;
-  readonly hudTheme: VisualTheme;
-}> = ({ data, accent, hudTheme }) => {
+}> = ({ data, accent }) => {
   const frame = useCurrentFrame();
   const title = cleanText(data.diagram_title || "HOW IT WORKS").toUpperCase();
   const steps = Array.isArray(data.steps) ? (data.steps as FlowStep[]).slice(0, 3) : [];
 
   return (
-    <ObsidianCard
-      accentColor={accent}
-      theme={hudTheme}
-      sheenDelay={10}
+    <HudGlassPanel
+      accent={accent}
       style={{
-        padding: "12px 20px",
+        padding: "8px 16px 9px 16px",
         display: "flex",
         flexDirection: "column",
-        gap: 8,
-        maxHeight: 256,
-        overflow: "hidden",
+        gap: 6,
       }}
     >
-      <EyebrowHeader eyebrow="MECHANISM FLOW" title={title} accent={accent} hudTheme={hudTheme} />
+      <CompactHeader eyebrow="FLOW" title={title} accent={accent} />
 
-      <div style={{ display: "flex", alignItems: "stretch", gap: 8 }}>
+      <div style={{ display: "flex", alignItems: "stretch", gap: 6 }}>
         {steps.map((step, idx) => {
-          const reveal = interpolate(frame, [idx * 5, idx * 5 + 9], [0.25, 1], {
+          const reveal = interpolate(frame, [idx * 5, idx * 5 + 9], [0.28, 1], {
             extrapolateLeft: "clamp",
             extrapolateRight: "clamp",
             easing: Easing.bezier(0.16, 1, 0.3, 1),
@@ -1539,31 +1545,31 @@ const FlowDiagramDeck: React.FC<{
                 style={{
                   flex: 1,
                   minWidth: 0,
-                  padding: "9px 11px",
-                  borderRadius: 11,
+                  padding: "6px 9px",
+                  borderRadius: 8,
                   backgroundColor: isFinal
                     ? "rgba(255, 225, 77, 0.14)"
                     : "rgba(255, 255, 255, 0.06)",
                   border: isFinal
-                    ? `1.5px solid ${HOT_YELLOW}`
+                    ? `1px solid ${HOT_YELLOW}B8`
                     : `1px solid ${accent}66`,
                   display: "flex",
                   flexDirection: "column",
-                  gap: 4,
+                  gap: 2,
                   opacity: reveal,
-                  transform: `translateY(${(1 - reveal) * 10}px)`,
+                  transform: `translateY(${(1 - reveal) * 8}px)`,
                 }}
               >
-                <div style={{ display: "flex", alignItems: "center", gap: 7 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                   <span
                     style={{
-                      width: 24,
-                      height: 24,
-                      borderRadius: 6,
+                      width: 19,
+                      height: 19,
+                      borderRadius: 4,
                       backgroundColor: isFinal ? HOT_YELLOW : accent,
                       color: INK_DARK,
                       fontFamily: CONDENSED_FONT,
-                      fontSize: 15,
+                      fontSize: 12,
                       fontWeight: 800,
                       display: "inline-flex",
                       alignItems: "center",
@@ -1571,11 +1577,11 @@ const FlowDiagramDeck: React.FC<{
                       flexShrink: 0,
                     }}
                   >
-                    {String(idx + 1).padStart(2, "0")}
+                    {idx + 1}
                   </span>
                   <span
                     style={{
-                      fontSize: 19,
+                      fontSize: 16,
                       fontWeight: 800,
                       color: isFinal ? HOT_YELLOW : "#FFFFFF",
                       whiteSpace: "nowrap",
@@ -1588,14 +1594,13 @@ const FlowDiagramDeck: React.FC<{
                 </div>
                 <span
                   style={{
-                    fontSize: 17,
+                    fontSize: 13,
                     fontWeight: 600,
-                    lineHeight: 1.2,
+                    lineHeight: 1.15,
                     color: "#CBD5E1",
-                    display: "-webkit-box",
-                    WebkitLineClamp: 2,
-                    WebkitBoxOrient: "vertical",
+                    whiteSpace: "nowrap",
                     overflow: "hidden",
+                    textOverflow: "ellipsis",
                   }}
                 >
                   {cleanText(step.detail)}
@@ -1603,8 +1608,8 @@ const FlowDiagramDeck: React.FC<{
               </div>
               {!isFinal ? (
                 <div style={{ display: "flex", alignItems: "center", opacity: reveal, flexShrink: 0 }}>
-                  <svg width="16" height="20" viewBox="0 0 16 20">
-                    <polygon points="2,3 14,10 2,17" fill={HOT_YELLOW} />
+                  <svg width="12" height="16" viewBox="0 0 12 16">
+                    <polygon points="1,2 11,8 1,14" fill={HOT_YELLOW} />
                   </svg>
                 </div>
               ) : null}
@@ -1612,15 +1617,14 @@ const FlowDiagramDeck: React.FC<{
           );
         })}
       </div>
-    </ObsidianCard>
+    </HudGlassPanel>
   );
 };
 
 const TimelineDeck: React.FC<{
   readonly data: Record<string, unknown>;
   readonly accent: string;
-  readonly hudTheme: VisualTheme;
-}> = ({ data, accent, hudTheme }) => {
+}> = ({ data, accent }) => {
   const frame = useCurrentFrame();
   const title = cleanText(data.timeline_title || "TIMELINE").toUpperCase();
   const events = Array.isArray(data.events) ? (data.events as TimelineEvent[]).slice(0, 3) : [];
@@ -1631,29 +1635,25 @@ const TimelineDeck: React.FC<{
   });
 
   return (
-    <ObsidianCard
-      accentColor={accent}
-      theme={hudTheme}
-      sheenDelay={10}
+    <HudGlassPanel
+      accent={accent}
       style={{
-        padding: "12px 20px",
+        padding: "8px 16px 9px 16px",
         display: "flex",
         flexDirection: "column",
-        gap: 8,
-        maxHeight: 256,
-        overflow: "hidden",
+        gap: 6,
       }}
     >
-      <EyebrowHeader eyebrow="EVOLUTION" title={title} accent={accent} hudTheme={hudTheme} />
+      <CompactHeader eyebrow="TIMELINE" title={title} accent={accent} />
 
-      <div style={{ position: "relative", paddingTop: 14 }}>
+      <div style={{ position: "relative", paddingTop: 12 }}>
         <div
           style={{
             position: "absolute",
-            top: 6,
-            left: 10,
-            right: 10,
-            height: 3,
+            top: 4,
+            left: 6,
+            right: 6,
+            height: 2.5,
             backgroundColor: "rgba(255,255,255,0.16)",
             borderRadius: 99,
           }}
@@ -1668,7 +1668,13 @@ const TimelineDeck: React.FC<{
           />
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: `repeat(${Math.max(1, events.length)}, 1fr)`, gap: 14 }}>
+        <div
+          style={{
+            display: "grid",
+            gridTemplateColumns: `repeat(${Math.max(1, events.length)}, 1fr)`,
+            gap: 12,
+          }}
+        >
           {events.map((evt, idx) => {
             const isLast = idx === events.length - 1;
             const reveal = interpolate(frame, [idx * 5, idx * 5 + 10], [0, 1], {
@@ -1682,40 +1688,41 @@ const TimelineDeck: React.FC<{
                   position: "relative",
                   display: "flex",
                   flexDirection: "column",
-                  gap: 3,
+                  gap: 2,
                   opacity: reveal,
+                  minWidth: 0,
                 }}
               >
                 <div
                   style={{
                     position: "absolute",
-                    top: -13,
+                    top: -12,
                     left: 0,
-                    width: 12,
-                    height: 12,
+                    width: 10,
+                    height: 10,
                     borderRadius: "50%",
                     backgroundColor: isLast ? HOT_YELLOW : accent,
-                    border: "2.5px solid #070B18",
+                    border: "2px solid #070B18",
                   }}
                 />
                 <span
                   style={{
                     fontFamily: CONDENSED_FONT,
-                    fontSize: 18,
+                    fontSize: 14,
                     fontWeight: 800,
-                    letterSpacing: "0.08em",
+                    letterSpacing: "0.07em",
                     color: isLast ? HOT_YELLOW : accent,
-                    marginTop: 6,
+                    marginTop: 2,
                   }}
                 >
                   {cleanText(evt.year).toUpperCase()}
                 </span>
                 <span
                   style={{
-                    fontSize: 20,
+                    fontSize: 16,
                     fontWeight: 800,
                     color: "#FFFFFF",
-                    lineHeight: 1.12,
+                    lineHeight: 1.1,
                     whiteSpace: "nowrap",
                     overflow: "hidden",
                     textOverflow: "ellipsis",
@@ -1725,14 +1732,13 @@ const TimelineDeck: React.FC<{
                 </span>
                 <span
                   style={{
-                    fontSize: 16,
+                    fontSize: 13,
                     fontWeight: 500,
                     color: "#CBD5E1",
-                    lineHeight: 1.2,
-                    display: "-webkit-box",
-                    WebkitLineClamp: 2,
-                    WebkitBoxOrient: "vertical",
+                    lineHeight: 1.15,
+                    whiteSpace: "nowrap",
                     overflow: "hidden",
+                    textOverflow: "ellipsis",
                   }}
                 >
                   {cleanText(evt.detail)}
@@ -1742,7 +1748,7 @@ const TimelineDeck: React.FC<{
           })}
         </div>
       </div>
-    </ObsidianCard>
+    </HudGlassPanel>
   );
 };
 
@@ -1751,25 +1757,14 @@ const ComparisonTableDeck: React.FC<{ readonly data: Record<string, unknown> }> 
   const title = cleanText(data.table_title || "COMPARISON").toUpperCase();
   const leftHeader = cleanText(data.left_header || "Option A");
   const rightHeader = cleanText(data.right_header || "Option B");
-  const rows = Array.isArray(data.rows) ? (data.rows as TableRow[]).slice(0, 3) : [];
+  const rows = Array.isArray(data.rows) ? (data.rows as TableRow[]).slice(0, 2) : [];
 
   return (
-    <div
-      style={{
-        width: "100%",
-        maxHeight: 256,
-        borderRadius: 14,
-        backgroundColor: PAPER_BG,
-        color: INK_DARK,
-        border: `2.5px solid ${INK_DARK}`,
-        boxShadow: "0 18px 36px rgba(2, 6, 20, 0.56)",
-        overflow: "hidden",
-      }}
-    >
+    <HudPaperStrip accentColor={INK_DARK}>
       <div
         style={{
-          padding: "9px 18px",
-          background: "linear-gradient(135deg, #070C1B 0%, #111B33 100%)",
+          padding: "5px 14px",
+          background: "linear-gradient(135deg, rgba(7,12,27,0.96) 0%, rgba(17,27,51,0.96) 100%)",
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
@@ -1778,7 +1773,7 @@ const ComparisonTableDeck: React.FC<{ readonly data: Record<string, unknown> }> 
         <span
           style={{
             fontFamily: CONDENSED_FONT,
-            fontSize: 23,
+            fontSize: 17,
             fontWeight: 800,
             letterSpacing: "0.05em",
             color: "#FFFFFF",
@@ -1791,11 +1786,11 @@ const ComparisonTableDeck: React.FC<{ readonly data: Record<string, unknown> }> 
         </span>
         <span
           style={{
-            padding: "3px 10px",
+            padding: "2px 8px",
             borderRadius: 999,
             backgroundColor: HOT_YELLOW,
             color: INK_DARK,
-            fontSize: 13,
+            fontSize: 11,
             fontWeight: 800,
             letterSpacing: "0.08em",
             flexShrink: 0,
@@ -1809,10 +1804,10 @@ const ComparisonTableDeck: React.FC<{ readonly data: Record<string, unknown> }> 
         style={{
           display: "grid",
           gridTemplateColumns: "1.15fr 0.9fr 0.9fr",
-          padding: "6px 18px",
-          borderBottom: "2px dashed #CBD5E1",
-          backgroundColor: "#E2E8F0",
-          fontSize: 15,
+          padding: "3px 14px",
+          borderBottom: "1.5px dashed #CBD5E1",
+          backgroundColor: "rgba(226, 232, 240, 0.85)",
+          fontSize: 12,
           fontWeight: 800,
           color: "#334155",
         }}
@@ -1834,19 +1829,22 @@ const ComparisonTableDeck: React.FC<{ readonly data: Record<string, unknown> }> 
               display: "grid",
               gridTemplateColumns: "1.15fr 0.9fr 0.9fr",
               alignItems: "center",
-              padding: "7px 18px",
-              backgroundColor: idx % 2 === 1 ? "#F1F5F9" : PAPER_BG,
+              padding: "5px 14px",
+              backgroundColor: idx % 2 === 1 ? "rgba(241, 245, 249, 0.85)" : "transparent",
               borderBottom: idx < rows.length - 1 ? "1px solid #CBD5E1" : "none",
               opacity: reveal,
-              fontSize: 19,
+              fontSize: 16,
             }}
           >
-            <span style={{ fontWeight: 700, color: INK_DARK }}>{cleanText(row.feature)}</span>
+            <span style={{ fontWeight: 700, color: INK_DARK, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+              {cleanText(row.feature)}
+            </span>
             <span
               style={{
                 textAlign: "center",
                 fontWeight: row.winner === "left" ? 800 : 600,
                 color: row.winner === "left" ? "#047857" : "#64748B",
+                whiteSpace: "nowrap",
               }}
             >
               {cleanText(row.left_value)}
@@ -1856,6 +1854,7 @@ const ComparisonTableDeck: React.FC<{ readonly data: Record<string, unknown> }> 
                 textAlign: "center",
                 fontWeight: row.winner === "right" ? 800 : 600,
                 color: row.winner === "right" ? "#BE123C" : "#475569",
+                whiteSpace: "nowrap",
               }}
             >
               {cleanText(row.right_value)}
@@ -1863,7 +1862,7 @@ const ComparisonTableDeck: React.FC<{ readonly data: Record<string, unknown> }> 
           </div>
         );
       })}
-    </div>
+    </HudPaperStrip>
   );
 };
 
@@ -1880,75 +1879,104 @@ const CalloutDeck: React.FC<{ readonly data: Record<string, unknown> }> = ({ dat
   });
 
   return (
-    <div
+    <HudPaperStrip
+      accentColor={SIGNAL_RED}
       style={{
-        position: "relative",
-        maxHeight: 256,
-        padding: "13px 20px",
-        borderRadius: 14,
-        backgroundColor: PAPER_BG,
-        border: `2.5px solid ${INK_DARK}`,
-        boxShadow: "0 18px 36px rgba(2, 6, 20, 0.56)",
+        padding: "8px 16px 9px 16px",
         display: "flex",
         flexDirection: "column",
-        gap: 8,
-        transform: "rotate(-0.6deg)",
-        overflow: "hidden",
+        gap: 5,
       }}
     >
-      <CornerReticles accentColor={SIGNAL_RED} inset={8} />
-      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
         <span
           style={{
-            padding: "4px 12px",
-            borderRadius: 5,
+            padding: "2px 8px",
+            borderRadius: 4,
             backgroundColor: "#0F172A",
             color: HOT_YELLOW,
             fontFamily: CONDENSED_FONT,
-            fontSize: 18,
+            fontSize: 13,
             fontWeight: 800,
             letterSpacing: "0.08em",
+            whiteSpace: "nowrap",
           }}
         >
           {badge}
         </span>
-        <div style={{ flex: 1, height: 2, backgroundColor: "#CBD5E1", borderRadius: 99 }} />
+        <div style={{ flex: 1, height: 1.5, backgroundColor: "#CBD5E1", borderRadius: 99 }} />
+        {subtext && !highlightPhrase ? (
+          <span
+            style={{
+              fontSize: 13,
+              fontWeight: 700,
+              color: "#475569",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {subtext}
+          </span>
+        ) : null}
       </div>
+
       <span
         style={{
-          fontSize: 28,
+          fontSize: headline.length > 44 ? 19 : 21,
           lineHeight: 1.1,
           fontWeight: 800,
           color: INK_DARK,
-          display: "-webkit-box",
-          WebkitLineClamp: 2,
-          WebkitBoxOrient: "vertical",
+          whiteSpace: "nowrap",
           overflow: "hidden",
+          textOverflow: "ellipsis",
         }}
       >
         {headline}
       </span>
+
       {highlightPhrase ? (
-        <div style={{ position: "relative", alignSelf: "flex-start", padding: "5px 12px" }}>
-          <div
-            style={{
-              position: "absolute",
-              inset: 0,
-              width: `${sweepPct}%`,
-              borderRadius: 6,
-              background: "linear-gradient(90deg, #FEF08A 0%, #FDE047 100%)",
-              borderLeft: `5px solid ${SIGNAL_RED}`,
-            }}
-          />
-          <span style={{ position: "relative", fontSize: 23, fontWeight: 800, color: INK_DARK }}>
-            {highlightPhrase}
-          </span>
+        <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+          <div style={{ position: "relative", padding: "3px 10px", flexShrink: 0, maxWidth: "100%" }}>
+            <div
+              style={{
+                position: "absolute",
+                inset: 0,
+                width: `${sweepPct}%`,
+                borderRadius: 5,
+                background: "linear-gradient(90deg, #FEF08A 0%, #FDE047 100%)",
+                borderLeft: `4px solid ${SIGNAL_RED}`,
+              }}
+            />
+            <span
+              style={{
+                position: "relative",
+                fontSize: 17,
+                fontWeight: 800,
+                color: INK_DARK,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {highlightPhrase}
+            </span>
+          </div>
+          {subtext ? (
+            <span
+              style={{
+                fontSize: 14,
+                fontWeight: 600,
+                color: "#334155",
+                whiteSpace: "nowrap",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+              }}
+            >
+              {subtext}
+            </span>
+          ) : null}
         </div>
-      ) : null}
-      {subtext ? (
+      ) : subtext ? (
         <span
           style={{
-            fontSize: 19,
+            fontSize: 14,
             fontWeight: 600,
             color: "#334155",
             whiteSpace: "nowrap",
@@ -1959,7 +1987,7 @@ const CalloutDeck: React.FC<{ readonly data: Record<string, unknown> }> = ({ dat
           {subtext}
         </span>
       ) : null}
-    </div>
+    </HudPaperStrip>
   );
 };
 
@@ -1985,20 +2013,13 @@ const DocumentZoomDeck: React.FC<{ readonly data: Record<string, unknown> }> = (
   });
 
   return (
-    <div
+    <HudPaperStrip
+      accentColor={SIGNAL_RED}
       style={{
-        position: "relative",
-        maxHeight: 256,
-        padding: "12px 20px",
-        borderRadius: 14,
-        backgroundColor: PAPER_BG,
-        border: `2.5px solid ${INK_DARK}`,
-        boxShadow: "0 18px 36px rgba(2, 6, 20, 0.56)",
+        padding: "7px 16px 8px 16px",
         display: "flex",
         flexDirection: "column",
-        gap: 8,
-        transform: "rotate(-0.6deg)",
-        overflow: "hidden",
+        gap: 5,
       }}
     >
       <div
@@ -2006,16 +2027,16 @@ const DocumentZoomDeck: React.FC<{ readonly data: Record<string, unknown> }> = (
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
-          borderBottom: "2px solid rgba(15,23,42,0.18)",
-          paddingBottom: 6,
+          borderBottom: "1.5px solid rgba(15,23,42,0.16)",
+          paddingBottom: 3,
         }}
       >
         <span
           style={{
             fontFamily: CONDENSED_FONT,
-            fontSize: 18,
+            fontSize: 13,
             fontWeight: 800,
-            letterSpacing: "0.12em",
+            letterSpacing: "0.1em",
             color: SIGNAL_RED,
           }}
         >
@@ -2025,7 +2046,7 @@ const DocumentZoomDeck: React.FC<{ readonly data: Record<string, unknown> }> = (
           <span
             style={{
               fontFamily: CONDENSED_FONT,
-              fontSize: 17,
+              fontSize: 13,
               fontWeight: 700,
               color: "rgba(15, 23, 42, 0.56)",
             }}
@@ -2037,12 +2058,12 @@ const DocumentZoomDeck: React.FC<{ readonly data: Record<string, unknown> }> = (
 
       <div
         style={{
-          fontSize: 22,
-          lineHeight: 1.28,
+          fontSize: 17,
+          lineHeight: 1.24,
           fontWeight: 700,
           color: INK_DARK,
           display: "-webkit-box",
-          WebkitLineClamp: 4,
+          WebkitLineClamp: 3,
           WebkitBoxOrient: "vertical",
           overflow: "hidden",
         }}
@@ -2051,8 +2072,8 @@ const DocumentZoomDeck: React.FC<{ readonly data: Record<string, unknown> }> = (
         <span
           style={{
             display: "inline",
-            padding: "1px 6px",
-            borderRadius: 5,
+            padding: "0px 5px",
+            borderRadius: 4,
             fontWeight: 900,
             color: INK_DARK,
             backgroundImage: `linear-gradient(90deg, ${HOT_YELLOW} 0%, ${HOT_YELLOW} 100%)`,
@@ -2071,24 +2092,24 @@ const DocumentZoomDeck: React.FC<{ readonly data: Record<string, unknown> }> = (
         <div
           style={{
             position: "absolute",
-            right: 16,
-            bottom: 12,
-            padding: "4px 12px",
-            border: `3px solid ${SIGNAL_RED}`,
-            borderRadius: 6,
+            right: 12,
+            bottom: 8,
+            padding: "2px 8px",
+            border: `2px solid ${SIGNAL_RED}`,
+            borderRadius: 4,
             color: SIGNAL_RED,
             fontFamily: DISPLAY_FONT,
-            fontSize: 22,
-            letterSpacing: "0.08em",
-            backgroundColor: "rgba(250,248,242,0.92)",
+            fontSize: 14,
+            letterSpacing: "0.06em",
+            backgroundColor: "rgba(250,248,242,0.94)",
             opacity: interpolate(stampSpring, [0, 1], [0, 0.94]),
-            transform: `rotate(-8deg) scale(${interpolate(stampSpring, [0, 1], [1.6, 1])})`,
+            transform: `rotate(-6deg) scale(${interpolate(stampSpring, [0, 1], [1.5, 1])})`,
           }}
         >
           {stampText}
         </div>
       ) : null}
-    </div>
+    </HudPaperStrip>
   );
 };
 
@@ -2103,20 +2124,14 @@ const QuoteHighlightDeck: React.FC<{ readonly data: Record<string, unknown> }> =
   });
 
   return (
-    <div
+    <HudPaperStrip
+      accentColor="transparent"
       style={{
-        position: "relative",
-        maxHeight: 256,
-        padding: "14px 22px 14px 26px",
-        borderRadius: 14,
-        backgroundColor: PAPER_BG,
-        border: `2.5px solid ${INK_DARK}`,
-        boxShadow: "0 18px 36px rgba(2, 6, 20, 0.56)",
+        padding: "8px 16px 8px 20px",
+        borderLeft: "1.5px solid rgba(11, 18, 32, 0.72)",
         display: "flex",
         flexDirection: "column",
-        gap: 9,
-        overflow: "hidden",
-        transform: "rotate(0.5deg)",
+        gap: 5,
       }}
     >
       <div
@@ -2124,7 +2139,7 @@ const QuoteHighlightDeck: React.FC<{ readonly data: Record<string, unknown> }> =
           position: "absolute",
           left: 0,
           top: 0,
-          width: 8,
+          width: 6,
           height: `${spinePct}%`,
           backgroundColor: SIGNAL_RED,
         }}
@@ -2132,8 +2147,8 @@ const QuoteHighlightDeck: React.FC<{ readonly data: Record<string, unknown> }> =
       <p
         style={{
           margin: 0,
-          fontSize: 25,
-          lineHeight: 1.22,
+          fontSize: 19,
+          lineHeight: 1.18,
           fontWeight: 800,
           fontStyle: "italic",
           color: INK_DARK,
@@ -2146,12 +2161,12 @@ const QuoteHighlightDeck: React.FC<{ readonly data: Record<string, unknown> }> =
         {`"${quote}"`}
       </p>
       {attribution ? (
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <div style={{ width: 28, height: 4, borderRadius: 2, backgroundColor: SIGNAL_RED }} />
-          <span style={{ fontSize: 19, fontWeight: 800, color: INK_DARK }}>{attribution}</span>
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div style={{ width: 20, height: 3, borderRadius: 2, backgroundColor: SIGNAL_RED }} />
+          <span style={{ fontSize: 14, fontWeight: 800, color: INK_DARK }}>{attribution}</span>
         </div>
       ) : null}
-    </div>
+    </HudPaperStrip>
   );
 };
 
@@ -2159,16 +2174,18 @@ const LoopCloserDeck: React.FC<{
   readonly data: Record<string, unknown>;
   readonly durationInFrames: number;
   readonly accent: string;
-  readonly hudTheme: VisualTheme;
-}> = ({ data, durationInFrames, accent, hudTheme }) => {
+  readonly ruleTheme: VisualTheme;
+}> = ({ data, durationInFrames, accent, ruleTheme }) => {
   const frame = useCurrentFrame();
   const headline = cleanText(data.payoff_headline || "");
   const takeawayLabel = cleanText(data.takeaway_label || "").toUpperCase();
   const rawPrompt = cleanText(data.loop_prompt || "FOLLOW THE MONEY").replace(/\s*->\s*$/, "");
+  const displayTakeaway =
+    takeawayLabel && takeawayLabel === rawPrompt.toUpperCase() ? "KEY TAKEAWAY" : takeawayLabel;
   const matchCut = interpolate(
     frame,
     [Math.max(0, durationInFrames - 6), Math.max(1, durationInFrames)],
-    [1.0, 1.035],
+    [1.0, 1.028],
     {
       extrapolateLeft: "clamp",
       extrapolateRight: "clamp",
@@ -2177,50 +2194,45 @@ const LoopCloserDeck: React.FC<{
   );
 
   return (
-    <ObsidianCard
-      accentColor={accent}
-      theme={hudTheme}
+    <HudGlassPanel
+      accent={accent}
       highlight
-      sheenDelay={4}
       style={{
-        padding: "14px 22px",
+        padding: "9px 18px",
         display: "flex",
         flexDirection: "column",
-        gap: 8,
-        maxHeight: 196,
-        overflow: "hidden",
+        gap: 6,
         transform: `scale(${matchCut})`,
       }}
     >
-      <CornerReticles accentColor={HOT_YELLOW} inset={8} />
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
         <span
           style={{
             fontFamily: CONDENSED_FONT,
-            fontSize: 20,
+            fontSize: 14,
             fontWeight: 800,
-            letterSpacing: "0.14em",
+            letterSpacing: "0.12em",
             color: HOT_YELLOW,
             lineHeight: 1,
           }}
         >
           {rawPrompt.toUpperCase()}
         </span>
-        {takeawayLabel ? (
+        {displayTakeaway ? (
           <span
             style={{
-              padding: "3px 10px",
-              borderRadius: 5,
-              backgroundColor: "rgba(255, 255, 255, 0.12)",
+              padding: "2px 8px",
+              borderRadius: 4,
+              backgroundColor: "rgba(255, 255, 255, 0.14)",
               fontFamily: CONDENSED_FONT,
-              fontSize: 15,
+              fontSize: 12,
               fontWeight: 800,
-              letterSpacing: "0.10em",
+              letterSpacing: "0.09em",
               color: "#E2E8F0",
               whiteSpace: "nowrap",
             }}
           >
-            {takeawayLabel}
+            {displayTakeaway}
           </span>
         ) : null}
       </div>
@@ -2228,7 +2240,7 @@ const LoopCloserDeck: React.FC<{
       <h2
         style={{
           margin: 0,
-          fontSize: headline.length > 42 ? 32 : 38,
+          fontSize: headline.length > 48 ? 22 : headline.length > 34 ? 25 : 28,
           lineHeight: 1.08,
           fontWeight: 800,
           color: "#FFFFFF",
@@ -2241,8 +2253,8 @@ const LoopCloserDeck: React.FC<{
         {headline}
       </h2>
 
-      <KineticRule accentColor={accent} theme={hudTheme} startFrame={0} maxWidth={280} />
-    </ObsidianCard>
+      <KineticRule accentColor={accent} theme={ruleTheme} startFrame={0} maxWidth={220} />
+    </HudGlassPanel>
   );
 };
 
@@ -2255,13 +2267,13 @@ export const AmericanMarkupHud: React.FC<Props> = ({
 }) => {
   const frame = useCurrentFrame();
   const hudAccent = resolveHudAccent(theme, accentColor);
-  const hudTheme = buildObsidianTheme(hudAccent);
+  const ruleTheme = buildRuleTheme(hudAccent);
 
   const isHook = sceneIndex === 0 || scene.scene_type === "hook_split";
   const isCloser =
     (totalScenes > 1 && sceneIndex === totalScenes - 1) || scene.scene_type === "loop_closer";
 
-  // Crisp 5-frame slide/fade entrance synced to whip-cut landing; Scene 0 stays 100% opaque & unshifted at frame 0
+  // Crisp 5-frame entrance synced to cut landing; Scene 0 stays 100% opaque & grounded at frame 0
   const enterOpacity =
     sceneIndex === 0
       ? 1
@@ -2273,7 +2285,7 @@ export const AmericanMarkupHud: React.FC<Props> = ({
   const enterY =
     sceneIndex === 0
       ? 0
-      : interpolate(frame, [0, 5], [16, 0], {
+      : interpolate(frame, [0, 5], [12, 0], {
           extrapolateLeft: "clamp",
           extrapolateRight: "clamp",
           easing: Easing.bezier(0.16, 1, 0.3, 1),
@@ -2281,7 +2293,7 @@ export const AmericanMarkupHud: React.FC<Props> = ({
 
   const renderCard = () => {
     if (isHook) {
-      return <HookSplitDeck data={scene.data} accent={hudAccent} hudTheme={hudTheme} />;
+      return <HookSplitDeck data={scene.data} accent={hudAccent} ruleTheme={ruleTheme} />;
     }
     if (isCloser) {
       return (
@@ -2289,7 +2301,7 @@ export const AmericanMarkupHud: React.FC<Props> = ({
           data={scene.data}
           durationInFrames={scene.durationInFrames}
           accent={hudAccent}
-          hudTheme={hudTheme}
+          ruleTheme={ruleTheme}
         />
       );
     }
@@ -2304,19 +2316,19 @@ export const AmericanMarkupHud: React.FC<Props> = ({
           />
         );
       case "dollar_split":
-        return <DollarSplitDeck data={scene.data} accent={hudAccent} hudTheme={hudTheme} />;
+        return <DollarSplitDeck data={scene.data} accent={hudAccent} />;
       case "bar_chart":
-        return <BarChartDeck data={scene.data} accent={hudAccent} hudTheme={hudTheme} />;
+        return <BarChartDeck data={scene.data} accent={hudAccent} />;
       case "line_chart":
-        return <LineChartDeck data={scene.data} accent={hudAccent} hudTheme={hudTheme} />;
+        return <LineChartDeck data={scene.data} accent={hudAccent} />;
       case "stat_counter":
-        return <StatCounterDeck data={scene.data} accent={hudAccent} hudTheme={hudTheme} />;
+        return <StatCounterDeck data={scene.data} accent={hudAccent} />;
       case "dot_grid":
-        return <DotGridDeck data={scene.data} accent={hudAccent} hudTheme={hudTheme} />;
+        return <DotGridDeck data={scene.data} accent={hudAccent} />;
       case "flow_diagram":
-        return <FlowDiagramDeck data={scene.data} accent={hudAccent} hudTheme={hudTheme} />;
+        return <FlowDiagramDeck data={scene.data} accent={hudAccent} />;
       case "timeline_stack":
-        return <TimelineDeck data={scene.data} accent={hudAccent} hudTheme={hudTheme} />;
+        return <TimelineDeck data={scene.data} accent={hudAccent} />;
       case "comparison_table":
         return <ComparisonTableDeck data={scene.data} />;
       case "callout_card":
@@ -2331,14 +2343,14 @@ export const AmericanMarkupHud: React.FC<Props> = ({
   };
 
   return (
-    // Strict upper editorial deck (y: 215..485, left: 64, right: 168), leaving y: 500..1330 completely open for the 3D hero
+    // Compact cinema-first upper band (top: 108, maxHeight: 168 hook / 138 middle), keeping y: 276..1420 completely open for full-screen 3D story action
     <div
       style={{
         position: "absolute",
-        top: isCloser ? 222 : 215,
-        left: 64,
-        right: 168,
-        maxHeight: isCloser ? 198 : 270,
+        top: 108,
+        left: 56,
+        right: 152,
+        maxHeight: isHook ? 168 : 138,
         boxSizing: "border-box",
         display: "flex",
         flexDirection: "column",

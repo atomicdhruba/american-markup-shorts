@@ -8,6 +8,7 @@ import {
   Sequence,
   staticFile,
   useCurrentFrame,
+  useVideoConfig,
 } from "remotion";
 import { AmericanMarkupHud } from "./components/AmericanMarkupHud";
 import { BackgroundGrid } from "./components/BackgroundGrid";
@@ -160,11 +161,120 @@ function buildZackDProgressTheme(theme: VisualTheme): VisualTheme {
     isLight: false,
     accentPrimary: hudAccent,
     accentHot: "#FFE14D",
-    badgeBg: "rgba(7, 11, 24, 0.88)",
+    badgeBg: "rgba(7, 11, 24, 0.80)",
     badgeText: "#F8FAFC",
     badgeBorder: `${hudAccent}88`,
   };
 }
+
+// Compact top progress strip kept strictly inside y: 60..98 so zero overlap with AmericanMarkupHud at top: 108
+const ZackDProgressStrip: React.FC<{
+  readonly accentColor: string;
+  readonly seriesBadge: string;
+  readonly theme: VisualTheme;
+  readonly hideSeriesBadge: boolean;
+}> = ({ accentColor, seriesBadge, theme, hideSeriesBadge }) => {
+  const frame = useCurrentFrame();
+  const { durationInFrames } = useVideoConfig();
+
+  if (hideSeriesBadge) {
+    return null;
+  }
+
+  const pct = interpolate(frame, [0, Math.max(1, durationInFrames - 1)], [0, 100], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+  });
+  const showDot = pct > 1;
+
+  return (
+    <div
+      style={{
+        position: "absolute",
+        top: 60,
+        left: 56,
+        right: 152,
+        maxHeight: 38,
+        display: "flex",
+        flexDirection: "column",
+        gap: 6,
+        pointerEvents: "none",
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", height: 24 }}>
+        <div
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            gap: 7,
+            padding: "4px 12px",
+            borderRadius: 999,
+            backgroundColor: theme.badgeBg,
+            backdropFilter: "blur(8px)",
+            WebkitBackdropFilter: "blur(8px)",
+            border: `1.5px solid ${theme.badgeBorder}`,
+          }}
+        >
+          <span
+            style={{
+              width: 7,
+              height: 7,
+              borderRadius: "50%",
+              backgroundColor: theme.accentHot,
+            }}
+          />
+          <span
+            style={{
+              fontSize: 13,
+              fontWeight: 700,
+              letterSpacing: "0.09em",
+              lineHeight: 1,
+              color: theme.badgeText,
+            }}
+          >
+            {seriesBadge}
+          </span>
+        </div>
+      </div>
+
+      <div
+        style={{
+          position: "relative",
+          width: "100%",
+          height: 4,
+          borderRadius: 999,
+          backgroundColor: "rgba(148, 163, 184, 0.24)",
+        }}
+      >
+        {pct > 0.1 ? (
+          <div
+            style={{
+              width: `${pct}%`,
+              height: "100%",
+              background: `linear-gradient(90deg, ${accentColor} 0%, ${theme.accentHot} 100%)`,
+              borderRadius: 999,
+            }}
+          />
+        ) : null}
+        {showDot ? (
+          <div
+            style={{
+              position: "absolute",
+              left: `${pct}%`,
+              top: "50%",
+              width: 10,
+              height: 10,
+              borderRadius: "50%",
+              backgroundColor: "#FFFFFF",
+              border: `2px solid ${theme.accentHot}`,
+              transform: "translate(-50%, -50%)",
+            }}
+          />
+        ) : null}
+      </div>
+    </div>
+  );
+};
 
 export const ShortComposition: React.FC<ShortProps> = (props) => {
   const frame = useCurrentFrame();
@@ -208,6 +318,11 @@ export const ShortComposition: React.FC<ShortProps> = (props) => {
         characterProp: s.characterProp ?? undefined,
         characterOutfitHex: s.characterOutfitHex ?? undefined,
         transitionIn: s.transitionIn ?? undefined,
+        storyShotMode: s.storyShotMode ?? undefined,
+        actorPose: s.actorPose ?? undefined,
+        counterpartyRole: s.counterpartyRole ?? undefined,
+        povAction: s.povAction ?? undefined,
+        worldPopups: s.worldPopups ?? undefined,
         shotBeats: s.shotBeats,
         captions: s.captions,
         data: s.data,
@@ -263,8 +378,11 @@ export const ShortComposition: React.FC<ShortProps> = (props) => {
 
       {props.scenes.map((scene, idx) => {
         const beatSfx = getBeatSfxFrames(scene);
+        const showXray =
+          scene.storyShotMode === "xray_mechanism_cutaway" ||
+          (scene.storyShotMode == null && idx === 1);
         const continuousXrayPush =
-          idx === 1 && (scene.cameraBeat === "xray" || scene.sfx === "xray_scan");
+          showXray && (scene.cameraBeat === "xray" || scene.sfx === "xray_scan");
 
         return (
           <Sequence
@@ -282,22 +400,39 @@ export const ShortComposition: React.FC<ShortProps> = (props) => {
             ) : null}
 
             {beatSfx.map((b, bIdx) => (
-              <Sequence key={`beat-${idx}-${bIdx}`} from={b.frame} durationInFrames={18}>
+              <Sequence
+                key={`beat-${idx}-${bIdx}`}
+                from={b.frame}
+                durationInFrames={Math.max(1, Math.min(24, scene.durationInFrames - b.frame))}
+              >
                 <Audio src={staticFile(b.file)} volume={b.vol} />
               </Sequence>
             ))}
 
             {isZackD ? (
               <>
-                {idx === 1 ? (
-                  <XrayRevealFX
-                    cameraBeat={scene.cameraBeat}
-                    sfx={scene.sfx}
-                    xrayFocus={props.xrayFocus}
-                    accentColor={progressTheme.accentPrimary}
-                    hotColor="#FFE14D"
-                    theme={progressTheme}
-                  />
+                {showXray ? (
+                  <div
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      transform: "translateY(-86px)",
+                      pointerEvents: "none",
+                    }}
+                  >
+                    <XrayRevealFX
+                      cameraBeat={
+                        scene.storyShotMode === "xray_mechanism_cutaway"
+                          ? "xray"
+                          : scene.cameraBeat
+                      }
+                      sfx={scene.sfx}
+                      xrayFocus={props.xrayFocus}
+                      accentColor={progressTheme.accentPrimary}
+                      hotColor="#FFE14D"
+                      theme={progressTheme}
+                    />
+                  </div>
                 ) : null}
 
                 <AmericanMarkupHud
@@ -382,12 +517,21 @@ export const ShortComposition: React.FC<ShortProps> = (props) => {
         );
       })}
 
-      <ProgressBar
-        accentColor={progressTheme.accentPrimary}
-        seriesBadge={props.seriesBadge}
-        theme={progressTheme}
-        hideSeriesBadge={hideSeriesBadge}
-      />
+      {isZackD ? (
+        <ZackDProgressStrip
+          accentColor={progressTheme.accentPrimary}
+          seriesBadge={props.seriesBadge}
+          theme={progressTheme}
+          hideSeriesBadge={hideSeriesBadge}
+        />
+      ) : (
+        <ProgressBar
+          accentColor={progressTheme.accentPrimary}
+          seriesBadge={props.seriesBadge}
+          theme={progressTheme}
+          hideSeriesBadge={hideSeriesBadge}
+        />
+      )}
     </AbsoluteFill>
   );
 };

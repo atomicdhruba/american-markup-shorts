@@ -92,7 +92,29 @@ export function computeMusicVolume(
     }
   }
   const ratio = speechScore / 5;
-  return 0.21 - ratio * 0.11;
+  // Subtle underscore lifts to 0.22 between breaths and smoothly ducks to 0.08 during active speech
+  const baseVol = 0.22 - ratio * 0.14;
+
+  // Dramatic climax dip (0.04) right across the final scene punchline cut so the twist impact lands hard
+  if (scenes.length > 1) {
+    const finalStart = scenes[scenes.length - 1].startFrame;
+    const dipStart = finalStart - 8;
+    const dipPeakStart = finalStart - 3;
+    const dipPeakEnd = finalStart + 2;
+    const dipEnd = finalStart + 6;
+    if (globalFrame >= dipStart && globalFrame <= dipEnd) {
+      let dipFactor = 1;
+      if (globalFrame < dipPeakStart) {
+        dipFactor = (globalFrame - dipStart) / Math.max(1, dipPeakStart - dipStart);
+      } else if (globalFrame > dipPeakEnd) {
+        dipFactor = 1 - (globalFrame - dipPeakEnd) / Math.max(1, dipEnd - dipPeakEnd);
+      }
+      const climaxVol = baseVol + (0.04 - baseVol) * dipFactor;
+      return Math.max(0.03, Math.min(0.24, climaxVol));
+    }
+  }
+
+  return baseVol;
 }
 
 export function getBeatSfxFrames(
@@ -225,5 +247,66 @@ export function getBeatSfxFrames(
       events.push({ frame: 12, file: "sfx/vault_latch.wav", vol: 0.24 });
     }
   }
-  return events.filter((e) => e.frame > 0 && e.frame < scene.durationInFrames - 1);
+
+  const hasFile = (file: string) => events.some((e) => e.file === file);
+  const hasNear = (frame: number, minGap: number) =>
+    events.some((e) => Math.abs(e.frame - frame) < minGap);
+  const pushCue = (frame: number, file: string, vol: number, minGap = 5) => {
+    if (frame <= 0 || frame >= scene.durationInFrames - 1) {
+      return;
+    }
+    if (hasFile(file) && events.some((e) => e.file === file && Math.abs(e.frame - frame) < 12)) {
+      return;
+    }
+    if (hasNear(frame, minGap)) {
+      return;
+    }
+    events.push({ frame, file, vol });
+  };
+
+  // Story-shot & POV action foley cues (all files confirmed in assets/sfx/)
+  if (scene.storyShotMode === "climax_reveal_push" && scene.durationInFrames > 20) {
+    pushCue(2, "sfx/dramatic_sting.wav", 0.3, 1);
+  } else if (
+    scene.storyShotMode === "over_shoulder_counter" &&
+    scene.counterpartyRole === "clerk" &&
+    scene.scene_type !== "receipt_breakdown" &&
+    scene.durationInFrames > 18
+  ) {
+    pushCue(7, "sfx/bell_ding.wav", 0.14, 4);
+  }
+
+  if (scene.povAction === "write_ledger" && scene.durationInFrames > 18) {
+    pushCue(Math.max(4, Math.min(18, Math.floor(scene.durationInFrames * 0.22))), "sfx/pen_scratch.wav", 0.22, 4);
+  } else if (scene.povAction === "circle_calendar" && scene.durationInFrames > 18) {
+    pushCue(Math.max(4, Math.min(16, Math.floor(scene.durationInFrames * 0.25))), "sfx/pen_scratch.wav", 0.18, 4);
+  } else if (scene.povAction === "count_cash" && !hasFile("sfx/cash.wav") && scene.durationInFrames > 18) {
+    pushCue(Math.max(4, Math.min(16, Math.floor(scene.durationInFrames * 0.22))), "sfx/cash.wav", 0.24, 4);
+  } else if (scene.povAction === "insert_card" && !hasFile("sfx/card_tap.wav") && scene.durationInFrames > 16) {
+    pushCue(Math.max(4, Math.min(14, Math.floor(scene.durationInFrames * 0.2))), "sfx/card_tap.wav", 0.24, 4);
+  } else if (scene.povAction === "tap_phone" && !hasFile("sfx/card_tap.wav") && scene.durationInFrames > 16) {
+    pushCue(Math.max(4, Math.min(14, Math.floor(scene.durationInFrames * 0.22))), "sfx/card_tap.wav", 0.18, 4);
+  } else if (scene.povAction === "hold_invoice" && !hasFile("sfx/printer_zip.wav") && scene.durationInFrames > 16) {
+    pushCue(Math.max(4, Math.min(12, Math.floor(scene.durationInFrames * 0.18))), "sfx/printer_zip.wav", 0.18, 4);
+  }
+
+  if (scene.actorPose === "slam_prop" && scene.durationInFrames > 18) {
+    pushCue(Math.max(4, Math.min(14, Math.floor(scene.durationInFrames * 0.18))), "sfx/slam_thud.wav", 0.28, 3);
+  } else if (scene.actorPose === "celebrate" && !hasFile("sfx/bell_ding.wav") && scene.durationInFrames > 22) {
+    pushCue(Math.max(8, Math.min(20, Math.floor(scene.durationInFrames * 0.3))), "sfx/bell_ding.wav", 0.2, 4);
+  }
+
+  // Subtle world-popup pings aligned with InWorldPopup staggered pop-ins (0.08 / 0.34 / 0.62)
+  const popups = Array.isArray(scene.worldPopups) ? scene.worldPopups.slice(0, 3) : [];
+  if (popups.length > 0 && scene.durationInFrames > 24) {
+    const popupRatios = [0.08, 0.34, 0.62];
+    popups.forEach((_, idx) => {
+      const f = Math.round(scene.durationInFrames * popupRatios[idx]);
+      pushCue(f, idx === 0 ? "sfx/pop.wav" : "sfx/tick.wav", 0.11, 5);
+    });
+  }
+
+  return events
+    .filter((e) => e.frame > 0 && e.frame < scene.durationInFrames - 1)
+    .sort((a, b) => a.frame - b.frame);
 }

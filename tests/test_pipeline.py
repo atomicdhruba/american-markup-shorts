@@ -1261,10 +1261,10 @@ def test_group_sentence_indices_and_flowing_tts_split(tmp_path, monkeypatch) -> 
     assert len(tts_calls) == 2
     assert len(props.scenes) == 3
     assert [c.text.strip() for c in props.scenes[1].captions] == [
-        "Inside", "the", "terminal,", "every", "swipe", "pulls", "three", "dollars",
-        "from", "a", "hundred", "dollar", "sale,",
+        "Until", "the", "register", "prints", "one", "hundred", "dollars", "flat,",
+        "zero", "cash", "discount", "anywhere,",
     ]
-    assert props.scenes[2].captions[0].text.strip() == "sending"
+    assert props.scenes[2].captions[0].text.strip() == "because"
     assert props.scenes[2].captions[0].startMs < 500
 
 
@@ -7429,6 +7429,602 @@ def test_dto_scene_to_dict_recovers_missing_valid_scene_payload_from_metrics() -
     assert recovered_receipt["scene_type"] == "receipt_breakdown"
     assert len(recovered_receipt["items"]) == 2
     assert recovered_receipt["total_value"] == "$4,200"
+
+
+def test_story_direction_fields_serialize_and_demo_story_arc() -> None:
+    """Demo blueprint showcases full 6-mode Zack D character story arc with clean Remotion serialization."""
+    from pipeline.main import _apply_zackd_props, _demo_blueprint, _log_scene_choreography
+    from pipeline.models import (
+        RemotionProps,
+        RenderedSceneProps,
+        _STORY_SHOT_MODES,
+        _VALID_ACTOR_POSES,
+        _VALID_COUNTERPARTY_ROLES,
+        _VALID_POV_ACTION_KINDS,
+    )
+    from pipeline.script_generator import _find_dash_in_obj
+
+    bp = _demo_blueprint()
+    assert _deterministic_policy_check(bp) == []
+    assert _find_dash_in_obj(bp.model_dump()) is None
+    assert bp.scenes[-1].loop_prompt == "FOLLOW THE MATH ->"
+    assert bp.scenes[-1].loop_prompt.rstrip(" ->") != bp.scenes[-1].takeaway_label
+
+    total_words = sum(len(sc.narration.split()) for sc in bp.scenes)
+    assert 68 <= total_words <= 125
+
+    props = _apply_zackd_props(
+        RemotionProps(
+            runId="story-demo-check",
+            fps=30,
+            totalDurationInFrames=len(bp.scenes) * 90,
+            accentColor="#22C55E",
+            seriesBadge="AMERICAN MARKUP",
+            musicFile="sfx/ambient_pulse.wav",
+            scenes=[
+                RenderedSceneProps(
+                    scene_type=sc.scene_type,
+                    durationInFrames=90,
+                    startFrame=i * 90,
+                    audioFile=f"render_audio/scene_{i}.wav",
+                    sfx=sc.sfx,
+                    captions=[],
+                    data=sc.model_dump(exclude={"scene_type", "sfx"}),
+                )
+                for i, sc in enumerate(bp.scenes)
+            ],
+        ),
+        bp,
+        topic_slug="evergreen-credit-card-interchange-fees",
+        topic_title=bp.title,
+    )
+    _log_scene_choreography(props)
+
+    dumped = props.model_dump(mode="json")
+    assert _find_dash_in_obj(dumped) is None
+    roundtripped = RemotionProps.model_validate(dumped)
+    assert len(roundtripped.scenes) == 7
+
+    modes = [sc.storyShotMode for sc in roundtripped.scenes]
+    assert set(modes) == set(_STORY_SHOT_MODES)
+    for i, sc in enumerate(roundtripped.scenes):
+        assert sc.storyShotMode in _STORY_SHOT_MODES
+        assert sc.actorPose in _VALID_ACTOR_POSES
+        assert sc.counterpartyRole in _VALID_COUNTERPARTY_ROLES
+        assert sc.povAction in _VALID_POV_ACTION_KINDS
+        assert sc.worldPopups and 2 <= len(sc.worldPopups) <= 3
+        for wp in sc.worldPopups:
+            assert 1 <= len(wp.text) <= 18
+            assert wp.subtext is None or len(wp.subtext) <= 24
+            assert "\u2014" not in wp.text and "\u2013" not in wp.text
+        if sc.storyShotMode in {"full_world_action", "over_shoulder_counter", "climax_reveal_push"}:
+            assert sc.showCharacter is True
+        if sc.storyShotMode in {"over_shoulder_counter", "climax_reveal_push"}:
+            assert sc.counterpartyRole != "none"
+        if sc.storyShotMode == "pov_hands_closeup":
+            assert sc.showCharacter is False
+            assert sc.povAction != "none"
+        if i > 0:
+            assert sc.storyShotMode != roundtripped.scenes[i - 1].storyShotMode
+
+
+def test_story_blocking_fills_missing_fields_and_breaks_consecutive_pov() -> None:
+    """Choreographer fills omitted story fields, enforces authentic counterparties, and forbids back-to-back POV."""
+    from pipeline.main import _apply_zackd_props
+    from pipeline.models import RemotionProps, RenderedSceneProps, _VALID_ACTOR_POSES
+    from pipeline.script_generator import (
+        BarChartPayload,
+        BarItemPayload,
+        DollarSplitPayload,
+        DollarSplitSegmentPayload,
+        GeminiBlueprintDTO,
+        GeminiSceneDTO,
+        HookSplitPayload,
+        LoopCloserPayload,
+        ReceiptBreakdownPayload,
+        ReceiptLineItemPayload,
+        StatCounterPayload,
+        WorldPopupDTO,
+        _dto_to_blueprint,
+        _resolve_counterparty_role,
+    )
+
+    # Topic-authentic counterparty roles
+    assert _resolve_counterparty_role(title="Why Ozempic Pens Cost $936", sub_niche="consumer_economics") == "doctor"
+    assert _resolve_counterparty_role(title="Why the IRS Audits 401k Refunds", sub_niche="us_business_money") == "official"
+    assert _resolve_counterparty_role(title="Why Starbucks Checkout Adds Float", sub_niche="consumer_economics") == "clerk"
+    assert _resolve_counterparty_role(title="How Visa Splits Swipe Fees", sub_niche="fintech_and_cards") == "banker"
+    assert _resolve_counterparty_role(title="Why Nvidia Charges 75% Margin", sub_niche="ai_business_models") == "executive"
+
+    # Explicit duplicate pov_hands_closeup + >3 dashed popups must be cleaned and broken apart
+    dto = GeminiBlueprintDTO(
+        hook_style="hidden_mechanism",
+        sub_niche="consumer_economics",
+        accent_color="#06B6D4",
+        title="Why Ozempic Pens Cost $936 in the US",
+        description="A pharmacy counter breakdown of US GLP-1 list prices and rebate splits.",
+        tags=["ozempic", "pharmacy", "us prices", "american markup", "health"],
+        pinned_comment="Fair rebate model or broken list pricing?",
+        visual_mode="macro_object",
+        visual_rig="custom_diorama",
+        scenes=[
+            GeminiSceneDTO(
+                scene_type="hook_split",
+                narration="You pick up one pen and owe $936.",
+                sfx="hook_hit",
+                story_shot_mode="full_world_action",
+                show_character=False,  # must be forced True on full_world_action
+                world_popups=[
+                    WorldPopupDTO(text="$936\u2014LIST", subtext="1\u20133x PEER", tone="bad_tone", kind="bad_kind"),
+                    WorldPopupDTO(text="$93 PEER", subtext="OTHER MARKET", tone="cash", kind="check"),
+                    WorldPopupDTO(text="10X GAP", subtext="US STICKER", tone="alert", kind="arrow_up"),
+                    WorldPopupDTO(text="EXTRA 4TH", subtext="DROPPED", tone="info", kind="pill"),
+                ],
+                hook_split=HookSplitPayload(
+                    kicker="PHARMACY BILL",
+                    headline="10X PEN MARKUP",
+                    left_label="Peer Price",
+                    left_value="$93",
+                    right_label="US List",
+                    right_value="$936",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="receipt_breakdown",
+                narration="Until the pharmacist hands you a bill with zero discount shown anywhere,",
+                sfx="xray_scan",
+                story_shot_mode="pov_hands_closeup",
+                show_character=True,  # must be forced False on pov_hands_closeup
+                pov_action="hold_invoice",
+                receipt_breakdown=ReceiptBreakdownPayload(
+                    receipt_title="US RX COUNTER",
+                    items=[
+                        ReceiptLineItemPayload(label="Base Pen", amount="$93", highlight=False, tag="NET"),
+                        ReceiptLineItemPayload(label="Rebate Spread", amount="$843", highlight=True, tag="GAP"),
+                    ],
+                    total_label="List Price",
+                    total_value="$936",
+                    stamp_text="10X LIST",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="dollar_split",
+                narration="because inside the rebate chain middlemen skim most of that list price,",
+                sfx="coin_clink",
+                story_shot_mode="pov_hands_closeup",  # duplicate POV back-to-back must break!
+                dollar_split=DollarSplitPayload(
+                    split_title="WHO TAKES $936",
+                    total_bill="$936",
+                    segments=[
+                        DollarSplitSegmentPayload(label="Rebates", share_pct=60, display_amount="$562", highlight=True),
+                        DollarSplitSegmentPayload(label="Net Drug", share_pct=40, display_amount="$374", highlight=False),
+                    ],
+                    footnote="Gross to net gap",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="stat_counter",
+                narration="you tally the gap on paper: ten times higher than benchmark markets,",
+                sfx="tick",
+                stat_counter=StatCounterPayload(
+                    eyebrow="US MULTIPLE",
+                    number_prefix="",
+                    target_number=10,
+                    number_suffix="X",
+                    decimals=0,
+                    caption="List price vs peer average",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="bar_chart",
+                narration="while insured buyers never see the sticker shock cash patients pay,",
+                sfx="stamp",
+                bar_chart=BarChartPayload(
+                    chart_title="US VS PEER",
+                    bars=[
+                        BarItemPayload(label="Peer", value=93, display_value="$93", highlight=False),
+                        BarItemPayload(label="US List", value=936, display_value="$936", highlight=True),
+                    ],
+                    footnote="Monthly pen list price",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="loop_closer",
+                narration="so the pharmacy counter hides the rebate game which explains why",
+                sfx="whoosh",
+                loop_closer=LoopCloserPayload(
+                    takeaway_label="CHECK NET PRICE",
+                    payoff_headline="Rebates Inflate Cash Bills",
+                    loop_prompt="TRACE THE REBATE ->",
+                ),
+            ),
+        ],
+    )
+    bp = _dto_to_blueprint(dto, topic_slug="ozempic-us-gap")
+    assert bp.scenes[0].show_character is True
+    assert bp.scenes[0].world_popups and len(bp.scenes[0].world_popups) == 3
+    assert all("\u2014" not in wp.text and "\u2013" not in (wp.subtext or "") for wp in bp.scenes[0].world_popups)
+    assert bp.scenes[0].world_popups[0].tone == "neutral"
+    assert bp.scenes[0].world_popups[0].kind == "pill"
+    assert bp.scenes[1].story_shot_mode == "pov_hands_closeup"
+    assert bp.scenes[1].show_character is False
+    assert bp.scenes[1].pov_action == "hold_invoice"
+    assert bp.scenes[2].story_shot_mode != "pov_hands_closeup"
+    assert bp.scenes[-1].story_shot_mode == "climax_reveal_push"
+    assert bp.scenes[-1].show_character is True
+    assert bp.scenes[-1].counterparty_role == "doctor"
+
+    # Unannotated RenderedSceneProps run through _apply_zackd_props gets complete story blocking
+    unannotated = _apply_zackd_props(
+        RemotionProps(
+            runId="story-unannotated",
+            fps=30,
+            totalDurationInFrames=540,
+            accentColor="#06B6D4",
+            seriesBadge="AMERICAN MARKUP",
+            musicFile="sfx/ambient_bed.wav",
+            scenes=[
+                RenderedSceneProps(
+                    scene_type=sc.scene_type,
+                    durationInFrames=90,
+                    startFrame=i * 90,
+                    audioFile=f"render_audio/scene_{i}.wav",
+                    sfx=sc.sfx,
+                    captions=[],
+                    data={},
+                )
+                for i, sc in enumerate(bp.scenes)
+            ],
+        ),
+        bp,
+        topic_slug="ozempic-us-gap",
+        topic_title=bp.title,
+    )
+    for i, sc in enumerate(unannotated.scenes):
+        assert sc.storyShotMode is not None
+        assert sc.actorPose in _VALID_ACTOR_POSES
+        assert sc.worldPopups and 1 <= len(sc.worldPopups) <= 3
+        if sc.storyShotMode == "pov_hands_closeup":
+            assert sc.showCharacter is False
+            assert sc.povAction != "none"
+        if sc.storyShotMode in {"full_world_action", "over_shoulder_counter", "climax_reveal_push"}:
+            assert sc.showCharacter is True
+        if i > 0:
+            assert not (
+                sc.storyShotMode == "pov_hands_closeup"
+                and unannotated.scenes[i - 1].storyShotMode == "pov_hands_closeup"
+            )
+    assert unannotated.scenes[-1].storyShotMode == "climax_reveal_push"
+    assert unannotated.scenes[-1].counterpartyRole == "doctor"
+
+
+def test_dto_scene_to_dict_clamps_story_direction_fields() -> None:
+    """_dto_scene_to_dict validates enums, strips dashes, and caps world_popups at 3."""
+    from pipeline.script_generator import GeminiSceneDTO, StatCounterPayload, WorldPopupDTO, _dto_scene_to_dict
+
+    out = _dto_scene_to_dict(
+        GeminiSceneDTO(
+            scene_type="stat_counter",
+            narration="The IRS adds fifty percent on qualifying retirement savings every tax year.",
+            sfx="stamp",
+            story_shot_mode="over_shoulder_counter",
+            actor_pose="scratch_chin_think",
+            counterparty_role="official",
+            pov_action="write_ledger",
+            world_popups=[
+                WorldPopupDTO(text="+50%\u2014MATCH", subtext="UP TO $1,000\u2013YR", tone="cash", kind="check"),
+                WorldPopupDTO(text="2027 RULE", subtext="NEW CREDIT", tone="info", kind="pill"),
+                WorldPopupDTO(text="MAX $2,000", subtext="DEPOSITED", tone="neutral", kind="arrow_up"),
+                WorldPopupDTO(text="SHOULD DROP", subtext="4TH ITEM", tone="alert", kind="cross"),
+            ],
+            stat_counter=StatCounterPayload(
+                eyebrow="SAVER MATCH",
+                number_prefix="",
+                target_number=50,
+                number_suffix="%",
+                decimals=0,
+                caption="IRS deposit match rate",
+            ),
+        )
+    )
+    assert out["story_shot_mode"] == "over_shoulder_counter"
+    assert out["actor_pose"] == "scratch_chin_think"
+    assert out["counterparty_role"] == "official"
+    assert out["pov_action"] == "write_ledger"
+    assert len(out["world_popups"]) == 3
+    assert "\u2014" not in out["world_popups"][0]["text"]
+    assert "\u2013" not in out["world_popups"][0]["subtext"]
+
+    invalid = _dto_scene_to_dict(
+        GeminiSceneDTO(
+            scene_type="stat_counter",
+            narration="The IRS adds fifty percent on qualifying retirement savings every tax year.",
+            sfx="stamp",
+            story_shot_mode="invalid_mode",
+            actor_pose="invalid_pose",
+            counterparty_role="invalid_cp",
+            pov_action="invalid_pov",
+            stat_counter=StatCounterPayload(
+                eyebrow="SAVER MATCH",
+                number_prefix="",
+                target_number=50,
+                number_suffix="%",
+                decimals=0,
+                caption="IRS deposit match rate",
+            ),
+        )
+    )
+    assert "story_shot_mode" not in invalid
+    assert "actor_pose" not in invalid
+    assert "counterparty_role" not in invalid
+    assert "pov_action" not in invalid
+
+
+def test_six_scene_offline_props_guarantee_xray_and_pov_and_topic_popups() -> None:
+    """6-scene offline blueprints (Ozempic & Starbucks) always include xray + pov_hands_closeup with topic popups."""
+    from pipeline.main import _apply_zackd_props
+    from pipeline.models import RemotionProps, RenderedSceneProps
+    from pipeline.script_generator import (
+        BarChartPayload,
+        BarItemPayload,
+        DollarSplitPayload,
+        DollarSplitSegmentPayload,
+        FlowDiagramPayload,
+        FlowStepPayload,
+        GeminiBlueprintDTO,
+        GeminiSceneDTO,
+        HookSplitPayload,
+        LoopCloserPayload,
+        ReceiptBreakdownPayload,
+        ReceiptLineItemPayload,
+        _dto_to_blueprint,
+        _find_dash_in_obj,
+    )
+
+    def _run_offline(dto: GeminiBlueprintDTO, slug: str) -> RemotionProps:
+        bp = _dto_to_blueprint(dto, topic_slug=slug)
+        return _apply_zackd_props(
+            RemotionProps(
+                runId=f"story-6-{slug}",
+                fps=30,
+                totalDurationInFrames=900,
+                accentColor=dto.accent_color,
+                seriesBadge="AMERICAN MARKUP",
+                musicFile="sfx/ambient_bed.wav",
+                scenes=[
+                    RenderedSceneProps(
+                        scene_type=sc.scene_type,
+                        durationInFrames=150,
+                        startFrame=i * 150,
+                        audioFile=f"render_audio/scene_{i}.wav",
+                        sfx=sc.sfx,
+                        captions=[],
+                        data=sc.model_dump(exclude={"scene_type", "sfx"}),
+                    )
+                    for i, sc in enumerate(bp.scenes)
+                ],
+            ),
+            bp,
+            topic_slug=slug,
+            topic_title=bp.title,
+        )
+
+    oz_dto = GeminiBlueprintDTO(
+        hook_style="shock_metric",
+        sub_niche="consumer_economics",
+        accent_color="#06B6D4",
+        title="Why Ozempic Pens Cost $969 in the US",
+        description="A pharmacy counter breakdown of US GLP-1 list prices and rebate splits.",
+        tags=["ozempic", "pharmacy", "us prices", "american markup", "health"],
+        pinned_comment="Fair rebate model or broken list pricing?",
+        scenes=[
+            GeminiSceneDTO(
+                scene_type="hook_split",
+                narration="Why does the exact same Ozempic pen cost nine hundred sixty nine dollars here?",
+                sfx="hook_hit",
+                callout_metric="10X GAP",
+                hook_split=HookSplitPayload(
+                    kicker="PHARMA MARKUP",
+                    headline="$969 US VS $93 EU",
+                    left_label="Europe Pen",
+                    left_value="$93",
+                    right_label="US List Price",
+                    right_value="$969",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="receipt_breakdown",
+                narration="Inside the invoice, middleman rebate spreads inflate the sticker price far past cost.",
+                sfx="xray_scan",
+                callout_metric="$430 REBATE",
+                receipt_breakdown=ReceiptBreakdownPayload(
+                    receipt_title="US MONTHLY PEN BILL",
+                    items=[
+                        ReceiptLineItemPayload(label="Drug Manufacturing", amount="$5", highlight=False, tag="NET"),
+                        ReceiptLineItemPayload(label="PBM Rebate Spread", amount="$430", highlight=True, tag="GAP"),
+                        ReceiptLineItemPayload(label="Insurer & Margin", amount="$534", highlight=False, tag="FEE"),
+                    ],
+                    total_label="List Price",
+                    total_value="$969",
+                    stamp_text="10X US LIST",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="dollar_split",
+                narration="Each dollar splits between the drugmaker, rebate brokers, and retail pharmacy.",
+                sfx="coin_clink",
+                callout_metric="42% CUT",
+                dollar_split=DollarSplitPayload(
+                    split_title="WHO KEEPS $969",
+                    total_bill="$969 PEN",
+                    segments=[
+                        DollarSplitSegmentPayload(label="Drugmaker Net", share_pct=48, display_amount="$465", highlight=False),
+                        DollarSplitSegmentPayload(label="PBM & Wholesaler", share_pct=42, display_amount="$407", highlight=True),
+                        DollarSplitSegmentPayload(label="Retail Pharmacy", share_pct=10, display_amount="$97", highlight=False),
+                    ],
+                    footnote="Gross to net split",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="bar_chart",
+                narration="US list pricing sits ten times above Germany and the United Kingdom.",
+                sfx="tick",
+                callout_metric="$93 IN UK",
+                bar_chart=BarChartPayload(
+                    chart_title="US VS PEERS",
+                    bars=[
+                        BarItemPayload(label="United States", value=969, display_value="$969", highlight=True),
+                        BarItemPayload(label="Germany", value=103, display_value="$103", highlight=False),
+                        BarItemPayload(label="United Kingdom", value=93, display_value="$93", highlight=False),
+                    ],
+                    footnote="Normalized monthly pen list price",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="flow_diagram",
+                narration="Higher list prices create bigger rebate checks, which keeps sticker prices sky high.",
+                sfx="stamp",
+                callout_metric="LIST HIKE",
+                flow_diagram=FlowDiagramPayload(
+                    diagram_title="THE REBATE FLYWHEEL",
+                    steps=[
+                        FlowStepPayload(title="1. Raise List", detail="Pharma hikes sticker price"),
+                        FlowStepPayload(title="2. Demand Rebate", detail="PBMs pick formulary winners"),
+                        FlowStepPayload(title="3. Patient Pays", detail="Deductibles track full list"),
+                    ],
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="loop_closer",
+                narration="The molecule is identical across borders, only the rebate auction changes which explains",
+                sfx="whoosh",
+                callout_metric="10X PRICE",
+                loop_closer=LoopCloserPayload(
+                    takeaway_label="READ THE FORMULARY",
+                    payoff_headline="Rebates Inflate The Sticker You Actually Pay",
+                    loop_prompt="FOLLOW THE PRESCRIPTION ->",
+                ),
+            ),
+        ],
+    )
+
+    sb_dto = GeminiBlueprintDTO(
+        hook_style="hidden_mechanism",
+        sub_niche="fintech_and_cards",
+        accent_color="#10B981",
+        title="How Starbucks Holds $1.8B in Gift Card Float",
+        description="Unspent gift card balances give Starbucks a massive zero interest cash float.",
+        tags=["starbucks", "gift card", "float", "american markup", "fintech"],
+        pinned_comment="Do you keep cash parked on coffee apps?",
+        scenes=[
+            GeminiSceneDTO(
+                scene_type="hook_split",
+                narration="Why is Starbucks sitting on more customer cash than many small American banks?",
+                sfx="hook_hit",
+                callout_metric="$1.8B CASH",
+                hook_split=HookSplitPayload(
+                    kicker="COFFEE FLOAT",
+                    headline="$1.8B ZERO INTEREST",
+                    left_label="Coffee Chain",
+                    left_value="Latte Sales",
+                    right_label="Hidden Engine",
+                    right_value="$1.8B Float",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="receipt_breakdown",
+                narration="Every time you reload twenty five dollars, Starbucks holds cash interest free.",
+                sfx="xray_scan",
+                callout_metric="0% PAID",
+                receipt_breakdown=ReceiptBreakdownPayload(
+                    receipt_title="INSIDE A $25 APP RELOAD",
+                    items=[
+                        ReceiptLineItemPayload(label="Upfront Cash Deposit", amount="$25.00", highlight=True, tag="CASH"),
+                        ReceiptLineItemPayload(label="Unspent Balance Held", amount="$11.20", highlight=False, tag="FLOAT"),
+                        ReceiptLineItemPayload(label="Forgotten Breakage", amount="$1.50", highlight=True, tag="GAIN"),
+                    ],
+                    total_label="Interest Paid",
+                    total_value="0.00%",
+                    stamp_text="0% INTEREST",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="dollar_split",
+                narration="Most of that float buys future coffee while unspent cards turn pure profit.",
+                sfx="coin_clink",
+                callout_metric="$196M LOST",
+                dollar_split=DollarSplitPayload(
+                    split_title="WHERE $1.8B GOES",
+                    total_bill="$1.8B HELD",
+                    segments=[
+                        DollarSplitSegmentPayload(label="Future Coffee", share_pct=89, display_amount="$1.6B", highlight=False),
+                        DollarSplitSegmentPayload(label="Annual Breakage", share_pct=11, display_amount="$196M", highlight=True),
+                    ],
+                    footnote="Annual stored value split",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="bar_chart",
+                narration="That prepaid pool rivals deposits held by regional American credit unions.",
+                sfx="tick",
+                callout_metric="NO FDIC",
+                bar_chart=BarChartPayload(
+                    chart_title="APP FLOAT VS BANK",
+                    bars=[
+                        BarItemPayload(label="Starbucks App", value=180, display_value="$1.8B", highlight=True),
+                        BarItemPayload(label="Credit Union", value=45, display_value="$0.45B", highlight=False),
+                    ],
+                    footnote="Stored value liabilities",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="flow_diagram",
+                narration="Bonus loyalty stars pull deposits onto the app, funding cafes with zero interest loans.",
+                sfx="card_tap",
+                callout_metric="FREE LOAN",
+                flow_diagram=FlowDiagramPayload(
+                    diagram_title="THE PRELOAD CASH ENGINE",
+                    steps=[
+                        FlowStepPayload(title="1. Auto Reload", detail="Rewards stars hook deposits"),
+                        FlowStepPayload(title="2. Free Cash", detail="Stores & debt funded cheap"),
+                        FlowStepPayload(title="3. Breakage", detail="Lost gift cards turn pure profit"),
+                    ],
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="loop_closer",
+                narration="The espresso machine is only the front door for a giant prepaid cash vault which explains",
+                sfx="whoosh",
+                callout_metric="$1.8B FLOAT",
+                loop_closer=LoopCloserPayload(
+                    takeaway_label="CHECK YOUR BALANCE",
+                    payoff_headline="Your Gift Card Works Like An Interest Free Loan",
+                    loop_prompt="FOLLOW THE FLOAT ->",
+                ),
+            ),
+        ],
+    )
+
+    for slug, dto in (("ozempic-glp1-pricing", oz_dto), ("starbucks-gift-card-float", sb_dto)):
+        props = _run_offline(dto, slug)
+        assert _find_dash_in_obj(props.model_dump(mode="json")) is None
+        modes = [sc.storyShotMode for sc in props.scenes]
+        assert len(modes) == 6
+        assert "xray_mechanism_cutaway" in modes[1:-1], (slug, modes)
+        assert "pov_hands_closeup" in modes[1:-1], (slug, modes)
+        for i, sc in enumerate(props.scenes):
+            if i > 0:
+                assert sc.storyShotMode != modes[i - 1], (slug, modes)
+                assert not (sc.storyShotMode == "pov_hands_closeup" and modes[i - 1] == "pov_hands_closeup"), (slug, modes)
+            if sc.storyShotMode == "pov_hands_closeup":
+                assert sc.showCharacter is False, (slug, i)
+                assert sc.povAction != "none", (slug, i)
+            assert sc.worldPopups and 2 <= len(sc.worldPopups) <= 3, (slug, i, sc.worldPopups)
+            popup_texts = [wp.text.upper() for wp in sc.worldPopups]
+            assert "KEY PROOF" not in popup_texts, (slug, i, sc.worldPopups)
+            for wp in sc.worldPopups:
+                assert "\u2014" not in wp.text and "\u2013" not in wp.text
+                assert "\u2014" not in (wp.subtext or "") and "\u2013" not in (wp.subtext or "")
 
 
 

@@ -25,6 +25,8 @@ SAMPLE_RATE = 24000
 SCENE_TAIL_PAD_MS = 35
 MIN_SCENE_FRAMES = 30  # 1.0s floor at 30fps for rapid 1.5-3s visual cuts
 
+DEFAULT_EDGE_PITCH = "-1Hz"
+
 EDGE_VOICE_MAP: dict[str, str] = {
     "am_michael": "en-US-AndrewMultilingualNeural",
     "af_heart": "en-US-AvaMultilingualNeural",
@@ -32,6 +34,44 @@ EDGE_VOICE_MAP: dict[str, str] = {
     "af_bella": "en-US-EmmaMultilingualNeural",
     "am_fenrir": "en-US-SteffanNeural",
 }
+
+EDGE_VOICE_PITCH_MAP: dict[str, str] = {
+    "en-US-AndrewMultilingualNeural": "-1Hz",
+    "en-US-AvaMultilingualNeural": "+0Hz",
+    "en-US-BrianNeural": "-1Hz",
+    "en-US-EmmaMultilingualNeural": "+0Hz",
+    "en-US-SteffanNeural": "-1Hz",
+}
+
+CORE_SFX_NAMES: tuple[str, ...] = (
+    "whoosh",
+    "pop",
+    "tick",
+    "stamp",
+    "cash",
+    "hook_hit",
+    "riser_snap",
+    "xray_scan",
+    "card_tap",
+    "printer_zip",
+    "coin_clink",
+    "vault_latch",
+)
+EXTRA_FOLEY_SFX_NAMES: tuple[str, ...] = (
+    "pen_scratch",
+    "slam_thud",
+    "bell_ding",
+    "dramatic_sting",
+)
+SUPPORTED_SFX_NAMES: frozenset[str] = frozenset(CORE_SFX_NAMES + EXTRA_FOLEY_SFX_NAMES)
+
+
+def resolve_sfx_file(sfx_name: str, *, fallback: str = "whoosh") -> str:
+    """Map core and optional cinema foley SFX names cleanly to Remotion static asset paths."""
+    clean = str(sfx_name or "").strip().lower()
+    if clean in SUPPORTED_SFX_NAMES:
+        return f"sfx/{clean}.wav"
+    return f"sfx/{fallback}.wav"
 
 _ONES = (
     "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
@@ -374,14 +414,16 @@ def _extract_word_captions(
 
 
 def _normalize_wav_ffmpeg(raw_wav: Path, out_wav: Path) -> None:
-    """Apply broadcast vocal presence EQ + compression and normalize to -14 LUFS."""
+    """Apply warm studio vocal presence EQ + gentle compression and normalize to -14 LUFS."""
     ffmpeg_bin = shutil.which("ffmpeg")
     if not ffmpeg_bin:
         raise RuntimeError("ffmpeg binary not found on PATH")
     af_chain = (
-        "highpass=f=85,"
-        "equalizer=f=3200:t=q:w=1.4:g=2.5,"
-        "acompressor=threshold=-18dB:ratio=3:attack=5:release=60,"
+        "highpass=f=80,"
+        "equalizer=f=190:t=q:w=1.1:g=1.4,"
+        "equalizer=f=3200:t=q:w=1.35:g=2.2,"
+        "equalizer=f=6800:t=q:w=2.0:g=-1.2,"
+        "acompressor=threshold=-19dB:ratio=2.8:attack=6:release=85,"
         "loudnorm=I=-14:TP=-1.5:LRA=7"
     )
     cmd = [
@@ -408,14 +450,30 @@ def _resolve_edge_voice(voice_id: str) -> str:
     return EDGE_VOICE_MAP.get(voice_id, "en-US-AndrewMultilingualNeural")
 
 
+def _resolve_scene_speed(scene_idx: int, total_scenes: int, base_speed: float) -> float:
+    """Keep Zack D conversational pace: crisp +12%..+16% mid/hook, unhurried climax closer."""
+    if scene_idx == 0:
+        return min(1.16, base_speed * 1.03)
+    if total_scenes >= 3 and scene_idx == total_scenes - 1:
+        return min(1.12, max(0.85, base_speed * 0.98)) if base_speed >= 1.12 else base_speed
+    return min(1.16, base_speed) if base_speed > 1.16 else base_speed
+
+
 async def _edge_tts_stream(
     text: str,
     edge_voice: str,
     rate_str: str,
     out_mp3: Path,
+    pitch: str = DEFAULT_EDGE_PITCH,
 ) -> list[tuple[float, float]]:
     assert edge_tts is not None
-    comm = edge_tts.Communicate(text, edge_voice, rate=rate_str, boundary="WordBoundary")
+    comm = edge_tts.Communicate(
+        text,
+        edge_voice,
+        rate=rate_str,
+        pitch=pitch,
+        boundary="WordBoundary",
+    )
     audio_buf = bytearray()
     spans: list[tuple[float, float]] = []
     async for chunk in comm.stream():
@@ -438,6 +496,7 @@ def _try_edge_tts_scene(
     speed: float,
     raw_dir: Path,
     idx: int | str,
+    pitch: str | None = None,
 ) -> tuple[np.ndarray, int, list[tuple[float, float]]] | None:
     if edge_tts is None:
         return None
@@ -446,14 +505,16 @@ def _try_edge_tts_scene(
         return None
 
     edge_voice = _resolve_edge_voice(voice_id)
-    pct = max(-25, min(40, int(round((speed - 1.0) * 100))))
+    resolved_pitch = pitch if pitch is not None else EDGE_VOICE_PITCH_MAP.get(edge_voice, DEFAULT_EDGE_PITCH)
+    # Clamp Edge-TTS rate to crisp conversational range (-20% .. +18%)
+    pct = max(-20, min(18, int(round((speed - 1.0) * 100))))
     rate_str = f"{pct:+d}%"
     mp3_path = raw_dir / f"edge_{idx}.mp3"
     wav_path = raw_dir / f"edge_{idx}.wav"
 
     for attempt in range(2):
         try:
-            spans = asyncio.run(_edge_tts_stream(spoken_text, edge_voice, rate_str, mp3_path))
+            spans = asyncio.run(_edge_tts_stream(spoken_text, edge_voice, rate_str, mp3_path, pitch=resolved_pitch))
             proc = subprocess.run(
                 [ffmpeg_bin, "-y", "-i", str(mp3_path), "-ar", str(SAMPLE_RATE), "-ac", "1", str(wav_path)],
                 capture_output=True,
@@ -602,10 +663,16 @@ def synthesize_short_audio(
     for grp_idx, group in enumerate(groups):
         if len(group) > 1:
             combined_text = " ".join((norm_meta[i][2] or blueprint.scenes[i].narration).strip() for i in group)
+            if 0 in group:
+                group_speed = _resolve_scene_speed(0, total_scenes, speed)
+            elif total_scenes >= 3 and (total_scenes - 1) in group:
+                group_speed = _resolve_scene_speed(total_scenes - 1, total_scenes, speed)
+            else:
+                group_speed = _resolve_scene_speed(group[0], total_scenes, speed)
             audio_f32, sr, timings, word_spans = _synthesize_raw_speech(
                 spoken_text=combined_text,
                 voice_id=voice_id,
-                speed=speed,
+                speed=group_speed,
                 raw_dir=raw_dir,
                 tag=f"grp_{grp_idx}",
                 kokoro_state=kokoro_state,
@@ -651,7 +718,7 @@ def synthesize_short_audio(
 
         for scene_idx in group:
             tts_input = norm_meta[scene_idx][2] or blueprint.scenes[scene_idx].narration
-            scene_speed = min(1.24, speed * 1.05) if scene_idx == 0 else speed
+            scene_speed = _resolve_scene_speed(scene_idx, total_scenes, speed)
             audio_f32, sr, timings, word_spans = _synthesize_raw_speech(
                 spoken_text=tts_input,
                 voice_id=voice_id,

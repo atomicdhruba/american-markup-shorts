@@ -184,6 +184,62 @@ export type CharacterProp =
   | "bag"
   | "dossier";
 
+export type StoryShotMode =
+  | "full_world_action"
+  | "pov_hands_closeup"
+  | "over_shoulder_counter"
+  | "xray_mechanism_cutaway"
+  | "overhead_map_sweep"
+  | "climax_reveal_push";
+
+export type ActorPose =
+  | "stand_idle"
+  | "walk_in"
+  | "slam_prop"
+  | "hand_over_prop"
+  | "count_cash_hands"
+  | "write_notebook"
+  | "tap_keypad"
+  | "scratch_chin_think"
+  | "point_at_board"
+  | "celebrate"
+  | "shock_recoil"
+  | "slump_exhausted";
+
+export type CounterpartyRole =
+  | "none"
+  | "clerk"
+  | "banker"
+  | "executive"
+  | "doctor"
+  | "official"
+  | "friend";
+
+export type PovActionKind =
+  | "none"
+  | "insert_card"
+  | "write_ledger"
+  | "count_cash"
+  | "circle_calendar"
+  | "hold_invoice"
+  | "tap_phone";
+
+export type WorldPopupTone = "neutral" | "cash" | "alert" | "info";
+
+export type WorldPopupKind =
+  | "pill"
+  | "check"
+  | "cross"
+  | "arrow_up"
+  | "arrow_down";
+
+export interface WorldPopupSpec {
+  readonly text: string;
+  readonly subtext?: string | null;
+  readonly tone?: WorldPopupTone | null;
+  readonly kind?: WorldPopupKind | null;
+}
+
 export interface PropItemProps {
   readonly label: string;
   readonly value: string;
@@ -249,6 +305,11 @@ export interface ZackDSceneInput {
   readonly characterProp?: CharacterProp | null;
   readonly characterOutfitHex?: string | null;
   readonly transitionIn?: TransitionKind | null;
+  readonly storyShotMode?: StoryShotMode | null;
+  readonly actorPose?: ActorPose | null;
+  readonly counterpartyRole?: CounterpartyRole | null;
+  readonly povAction?: PovActionKind | null;
+  readonly worldPopups?: readonly WorldPopupSpec[] | null;
   readonly shotBeats?: readonly ShotBeat[];
   readonly captions?: readonly ZackDCaptionWord[];
   readonly data?: Record<string, unknown>;
@@ -309,6 +370,11 @@ export interface SceneStageSlot {
   readonly characterProp: CharacterProp;
   readonly characterOutfitHex: string | null;
   readonly transitionIn: TransitionKind;
+  readonly storyShotMode: StoryShotMode;
+  readonly actorPose: ActorPose;
+  readonly counterpartyRole: CounterpartyRole;
+  readonly povAction: PovActionKind;
+  readonly worldPopups: readonly WorldPopupSpec[];
   readonly custom3dScene?: Custom3DSceneSpec | null;
   readonly propTitle?: string;
   readonly propMetric?: string;
@@ -411,6 +477,73 @@ const VALID_CHARACTER_PROPS: ReadonlySet<string> = new Set<CharacterProp>([
   "bag",
   "dossier",
 ]);
+
+const VALID_STORY_SHOT_MODES: ReadonlySet<string> = new Set<StoryShotMode>([
+  "full_world_action",
+  "pov_hands_closeup",
+  "over_shoulder_counter",
+  "xray_mechanism_cutaway",
+  "overhead_map_sweep",
+  "climax_reveal_push",
+]);
+
+const VALID_ACTOR_POSES: ReadonlySet<string> = new Set<ActorPose>([
+  "stand_idle",
+  "walk_in",
+  "slam_prop",
+  "hand_over_prop",
+  "count_cash_hands",
+  "write_notebook",
+  "tap_keypad",
+  "scratch_chin_think",
+  "point_at_board",
+  "celebrate",
+  "shock_recoil",
+  "slump_exhausted",
+]);
+
+const VALID_COUNTERPARTY_ROLES: ReadonlySet<string> = new Set<CounterpartyRole>([
+  "none",
+  "clerk",
+  "banker",
+  "executive",
+  "doctor",
+  "official",
+  "friend",
+]);
+
+const VALID_POV_ACTION_KINDS: ReadonlySet<string> = new Set<PovActionKind>([
+  "none",
+  "insert_card",
+  "write_ledger",
+  "count_cash",
+  "circle_calendar",
+  "hold_invoice",
+  "tap_phone",
+]);
+
+const VALID_WORLD_POPUP_TONES: ReadonlySet<string> = new Set<WorldPopupTone>([
+  "neutral",
+  "cash",
+  "alert",
+  "info",
+]);
+
+const VALID_WORLD_POPUP_KINDS: ReadonlySet<string> = new Set<WorldPopupKind>([
+  "pill",
+  "check",
+  "cross",
+  "arrow_up",
+  "arrow_down",
+]);
+
+const MIDDLE_STORY_SHOT_CYCLE: readonly StoryShotMode[] = [
+  "over_shoulder_counter",
+  "pov_hands_closeup",
+  "xray_mechanism_cutaway",
+  "overhead_map_sweep",
+  "full_world_action",
+];
 
 const VALID_CUTAWAYS: ReadonlySet<string> = new Set<CutawayStyle>([
   "cross_section",
@@ -708,6 +841,174 @@ function defaultCharacterPropForRig(rig: VisualRigId): CharacterProp {
     default:
       return "wallet";
   }
+}
+
+function resolveDefaultStoryShotMode(
+  beat: CameraBeat,
+  sceneIndex: number,
+  isFinalAftermath: boolean,
+  sceneType: string,
+  prevShotMode: StoryShotMode | null
+): StoryShotMode {
+  if (isFinalAftermath || beat === "aftermath" || sceneType === "loop_closer") {
+    return "climax_reveal_push";
+  }
+  if (sceneIndex === 0 || beat === "establishing") {
+    return "full_world_action";
+  }
+  if (beat === "xray") {
+    return "xray_mechanism_cutaway";
+  }
+  let preferred: StoryShotMode;
+  if (sceneType === "receipt_breakdown" || sceneType === "document_zoom") {
+    preferred = "pov_hands_closeup";
+  } else if (sceneType === "comparison_table" || sceneType === "dollar_split") {
+    preferred = "over_shoulder_counter";
+  } else if (sceneType === "flow_diagram" || sceneType === "timeline_stack") {
+    preferred = "overhead_map_sweep";
+  } else {
+    preferred =
+      MIDDLE_STORY_SHOT_CYCLE[sceneIndex % MIDDLE_STORY_SHOT_CYCLE.length] ??
+      "over_shoulder_counter";
+  }
+  if (preferred !== prevShotMode) {
+    return preferred;
+  }
+  for (let i = 0; i < MIDDLE_STORY_SHOT_CYCLE.length; i++) {
+    const cand = MIDDLE_STORY_SHOT_CYCLE[(sceneIndex + i) % MIDDLE_STORY_SHOT_CYCLE.length];
+    if (cand !== prevShotMode) {
+      return cand;
+    }
+  }
+  return preferred;
+}
+
+function resolveDefaultActorPose(
+  beat: CameraBeat,
+  storyShotMode: StoryShotMode,
+  sceneIndex: number,
+  sceneType: string,
+  characterMood: CharacterMood
+): ActorPose {
+  if (beat === "aftermath" || sceneType === "loop_closer") {
+    if (characterMood === "shock") return "shock_recoil";
+    if (characterMood === "smug") return "celebrate";
+    return "slump_exhausted";
+  }
+  if (storyShotMode === "pov_hands_closeup") {
+    return sceneType === "receipt_breakdown" || sceneType === "document_zoom"
+      ? "write_notebook"
+      : "count_cash_hands";
+  }
+  if (storyShotMode === "over_shoulder_counter") {
+    return sceneIndex % 2 === 0 ? "hand_over_prop" : "tap_keypad";
+  }
+  if (storyShotMode === "xray_mechanism_cutaway") {
+    return "point_at_board";
+  }
+  if (storyShotMode === "overhead_map_sweep") {
+    return "scratch_chin_think";
+  }
+  if (storyShotMode === "climax_reveal_push") {
+    return "shock_recoil";
+  }
+  if (beat === "establishing") {
+    return sceneIndex === 0 ? "walk_in" : "slam_prop";
+  }
+  return "stand_idle";
+}
+
+function resolveDefaultCounterpartyRole(
+  environmentId: EnvironmentId,
+  storyShotMode: StoryShotMode
+): CounterpartyRole {
+  if (
+    storyShotMode === "pov_hands_closeup" ||
+    storyShotMode === "xray_mechanism_cutaway" ||
+    storyShotMode === "overhead_map_sweep"
+  ) {
+    return "none";
+  }
+  switch (environmentId) {
+    case "clinic_pharmacy_counter":
+      return "doctor";
+    case "bank_vault_desk":
+      return "banker";
+    case "treasury_audit_room":
+    case "warehouse_scale_bay":
+    case "port_customs_dock":
+      return "official";
+    case "datacenter_aisle":
+    case "trading_floor_wall":
+    case "subscription_office":
+      return "executive";
+    case "suburban_street_plot":
+      return "friend";
+    case "retail_checkout":
+    case "grocery_aisle":
+    case "airport_gate_desk":
+    default:
+      return "clerk";
+  }
+}
+
+function resolveDefaultPovAction(
+  storyShotMode: StoryShotMode,
+  rig: VisualRigId,
+  sceneType: string,
+  characterProp: CharacterProp
+): PovActionKind {
+  if (storyShotMode !== "pov_hands_closeup") {
+    return "none";
+  }
+  if (sceneType === "receipt_breakdown" || sceneType === "document_zoom") {
+    return "write_ledger";
+  }
+  if (sceneType === "timeline_stack") {
+    return "circle_calendar";
+  }
+  if (rig === "card_terminal" || characterProp === "card") {
+    return "insert_card";
+  }
+  if (characterProp === "phone_bill") {
+    return "tap_phone";
+  }
+  if (rig === "money_flow_scale" || sceneType === "dollar_split") {
+    return "count_cash";
+  }
+  return "hold_invoice";
+}
+
+function sanitizeWorldPopups(
+  raw: readonly WorldPopupSpec[] | null | undefined
+): WorldPopupSpec[] {
+  if (!raw || raw.length === 0) {
+    return [];
+  }
+  const out: WorldPopupSpec[] = [];
+  for (const item of raw.slice(0, 3)) {
+    const text = cleanNoDashes(item.text, 18);
+    if (!text) continue;
+    const subtextClean =
+      item.subtext !== null && item.subtext !== undefined
+        ? cleanNoDashes(item.subtext, 24)
+        : "";
+    const tone =
+      item.tone && VALID_WORLD_POPUP_TONES.has(item.tone)
+        ? (item.tone as WorldPopupTone)
+        : null;
+    const kind =
+      item.kind && VALID_WORLD_POPUP_KINDS.has(item.kind)
+        ? (item.kind as WorldPopupKind)
+        : null;
+    out.push({
+      text,
+      subtext: subtextClean || null,
+      tone,
+      kind,
+    });
+  }
+  return out;
 }
 
 function derivePropDefaultsFromData(
@@ -1346,6 +1647,14 @@ export function resolveSceneStagePlan(
         characterProp: defaultCharacterPropForRig(directive.rig),
         characterOutfitHex: directive.characterOutfitHex,
         transitionIn: resolveTransitionKind(0),
+        storyShotMode: "full_world_action",
+        actorPose: "walk_in",
+        counterpartyRole: resolveDefaultCounterpartyRole(
+          directive.environmentId,
+          "full_world_action"
+        ),
+        povAction: "none",
+        worldPopups: [],
         custom3dScene: null,
         shotBeats: resolveDefaultShotBeats("establishing", directive.rig, directive.cutawayStyle),
         angleVariant: 0,
@@ -1375,6 +1684,11 @@ export function resolveSceneStagePlan(
         characterProp: defaultCharacterPropForRig(secondRig),
         characterOutfitHex: directive.characterOutfitHex,
         transitionIn: resolveTransitionKind(1),
+        storyShotMode: "xray_mechanism_cutaway",
+        actorPose: "point_at_board",
+        counterpartyRole: "none",
+        povAction: "none",
+        worldPopups: [],
         custom3dScene: null,
         shotBeats: resolveDefaultShotBeats("xray", secondRig, "exploded"),
         angleVariant: 1,
@@ -1396,6 +1710,7 @@ export function resolveSceneStagePlan(
   let prevMood: LightingMood | null = null;
   let prevCutaway: CutawayStyle | null = null;
   let prevFraming: CameraFraming | null = null;
+  let prevStoryShotMode: StoryShotMode | null = null;
   let firstRig: VisualRigId = directive.rig;
   let primaryEnv: EnvironmentId = directive.environmentId;
 
@@ -1437,6 +1752,22 @@ export function resolveSceneStagePlan(
     const explicitTransition =
       scene.transitionIn && VALID_TRANSITIONS.has(scene.transitionIn)
         ? scene.transitionIn
+        : null;
+    const explicitStoryShotMode =
+      scene.storyShotMode && VALID_STORY_SHOT_MODES.has(scene.storyShotMode)
+        ? scene.storyShotMode
+        : null;
+    const explicitActorPose =
+      scene.actorPose && VALID_ACTOR_POSES.has(scene.actorPose)
+        ? scene.actorPose
+        : null;
+    const explicitCounterpartyRole =
+      scene.counterpartyRole && VALID_COUNTERPARTY_ROLES.has(scene.counterpartyRole)
+        ? scene.counterpartyRole
+        : null;
+    const explicitPovAction =
+      scene.povAction && VALID_POV_ACTION_KINDS.has(scene.povAction)
+        ? scene.povAction
         : null;
 
     const cutawayStyle: CutawayStyle =
@@ -1543,6 +1874,25 @@ export function resolveSceneStagePlan(
         ? scene.characterOutfitHex
         : directive.characterOutfitHex;
     const transitionIn: TransitionKind = explicitTransition ?? resolveTransitionKind(idx);
+    const storyShotMode: StoryShotMode =
+      explicitStoryShotMode ??
+      resolveDefaultStoryShotMode(
+        beat,
+        idx,
+        isFinalAftermath,
+        scene.scene_type,
+        prevStoryShotMode
+      );
+    const actorPose: ActorPose =
+      explicitActorPose ??
+      resolveDefaultActorPose(beat, storyShotMode, idx, scene.scene_type, characterMood);
+    const counterpartyRole: CounterpartyRole =
+      explicitCounterpartyRole ??
+      resolveDefaultCounterpartyRole(environmentId, storyShotMode);
+    const povAction: PovActionKind =
+      explicitPovAction ??
+      resolveDefaultPovAction(storyShotMode, rig, scene.scene_type, characterProp);
+    const worldPopups: WorldPopupSpec[] = sanitizeWorldPopups(scene.worldPopups);
 
     const derivedProps = derivePropDefaultsFromData(scene);
     const propVariant = scene.propVariant ? cleanNoDashes(scene.propVariant, 24).toLowerCase() : undefined;
@@ -1559,6 +1909,7 @@ export function resolveSceneStagePlan(
     prevMood = lightingMood;
     prevCutaway = cutawayStyle;
     prevFraming = cameraFraming;
+    prevStoryShotMode = storyShotMode;
 
     const shotBeats =
       scene.shotBeats && scene.shotBeats.length > 0
@@ -1583,6 +1934,11 @@ export function resolveSceneStagePlan(
       characterProp,
       characterOutfitHex,
       transitionIn,
+      storyShotMode,
+      actorPose,
+      counterpartyRole,
+      povAction,
+      worldPopups,
       custom3dScene: scene.custom3dScene ?? null,
       propTitle: derivedProps.propTitle,
       propMetric: derivedProps.propMetric,
