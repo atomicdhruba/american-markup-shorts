@@ -7394,6 +7394,43 @@ def test_custom_diorama_topic_env_rotation_and_distinct_part_labels() -> None:
     assert len({p["label"].lower() for p in backfilled["parts"]}) == len(backfilled["parts"])
 
 
+def test_dto_scene_to_dict_recovers_missing_valid_scene_payload_from_metrics() -> None:
+    """When Gemini omits a nested payload like `stat_counter`, recover cleanly instead of crashing Long-Form CI."""
+    from pipeline import script_generator as sg
+
+    omitted_stat = sg.GeminiSceneDTO(
+        scene_type="stat_counter",
+        narration="New tariffs add a fifteen percent import duty across every refined copper shipment entering US ports.",
+        sfx="tick",
+        callout_metric="15% TARIFF",
+        prop_title="REFINED COPPER",
+        prop_metric="15%",
+        prop_sublabel="NEW US IMPORT DUTY",
+    )
+    recovered_stat = sg._dto_scene_to_dict(omitted_stat)
+    assert recovered_stat["scene_type"] == "stat_counter"
+    assert recovered_stat["eyebrow"] == "REFINED COPPER"
+    assert recovered_stat["target_number"] == 15.0
+    assert recovered_stat["number_suffix"] == "%"
+
+    omitted_receipt = sg.GeminiSceneDTO(
+        scene_type="receipt_breakdown",
+        narration="Automakers pass assembly and duty fees directly onto the dealer sticker price.",
+        sfx="printer_zip",
+        prop_title="DEALER IMPORT BILL",
+        prop_metric="$4,200",
+        prop_sublabel="ADDED MARKUP",
+        prop_items=[
+            sg.PropItemDTO(label="Base Car", value="$28,000", highlight=False),
+            sg.PropItemDTO(label="Duty Markup", value="$4,200", highlight=True),
+        ],
+    )
+    recovered_receipt = sg._dto_scene_to_dict(omitted_receipt)
+    assert recovered_receipt["scene_type"] == "receipt_breakdown"
+    assert len(recovered_receipt["items"]) == 2
+    assert recovered_receipt["total_value"] == "$4,200"
+
+
 
 
 

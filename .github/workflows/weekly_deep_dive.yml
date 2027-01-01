@@ -144,6 +144,10 @@ jobs:
       - name: Generate procedural CC0 audio assets
         run: python scripts/generate_audio_assets.py
 
+      - name: Run Remotion TypeScript preflight
+        working-directory: remotion
+        run: npx tsc --noEmit
+
       - name: Run 16:9 Deep Dive pipeline
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}

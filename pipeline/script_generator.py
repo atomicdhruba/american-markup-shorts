@@ -141,7 +141,8 @@ def _should_track_gemini_circuit(clients: list[Any]) -> bool:
 
 RETRIABLE_HTTP_CODES = {403, 404, 429, 500, 503, 504}
 
-SCENE_FIELD_SPECS = """SCENE FIELD ENUM & STRICT LENGTH CONTRACT (every scene sets `scene_type`, `narration`, `sfx`="whoosh"|"pop"|"tick"|"stamp"|"cash"|"hook_hit"|"riser_snap"|"xray_scan"|"card_tap"|"printer_zip"|"coin_clink"|"vault_latch" — pick physical close-up foley matching the beat: `card_tap` card/NFC contact, `printer_zip` thermal receipt feed/tear, `coin_clink` coin/scale drop, `vault_latch` vault/subscription lock, `xray_scan` cutaway reveal, `hook_hit` Frame 0 impact — plus per-scene 3D stage & prop directives:
+SCENE_FIELD_SPECS = """CRITICAL: Every scene MUST ALWAYS populate the nested object matching `scene_type` (e.g. if `scene_type="stat_counter"`, fill the `stat_counter` object — never leave it null!).
+SCENE FIELD ENUM & STRICT LENGTH CONTRACT (every scene sets `scene_type`, `narration`, `sfx`="whoosh"|"pop"|"tick"|"stamp"|"cash"|"hook_hit"|"riser_snap"|"xray_scan"|"card_tap"|"printer_zip"|"coin_clink"|"vault_latch" — pick physical close-up foley matching the beat: `card_tap` card/NFC contact, `printer_zip` thermal receipt feed/tear, `coin_clink` coin/scale drop, `vault_latch` vault/subscription lock, `xray_scan` cutaway reveal, `hook_hit` Frame 0 impact — plus per-scene 3D stage & prop directives:
 - `visual_rig`: PREFER `"custom_diorama"` paired with a bespoke `custom_3d_scene` tailored to THIS exact topic's physical objects across scenes (zero repeating primary hero parts inside a Short!), OR optionally pair 1-2 specialist rigs when directly native: "custom_diorama"|"card_terminal"|"receipt_printer"|"shrink_package"|"subscription_vault"|"money_flow_scale"|"ai_chip_server"|"stock_ticker_tower"|"airline_cabin_seat"|"medical_billing_desk"|"drive_thru_kiosk"|"shipping_container"|"filing_ledger_press"|"tax_match_vault"|"housing_deed_model"|"utility_grid_meter"|"vehicle_dealer_lift"
 - `custom_3d_scene` (REQUIRED when `visual_rig`="custom_diorama"): `{layout, surface_finish, backdrop_style, accent_hex, secondary_hex, prop_group_tag<=32, parts:[2..4 items of {part, role, finish, motion, label<=20, value<=16, fill_ratio 0.05..1.0}]}` — pick topic-real objects from the 28-part catalog (Starbucks/coffee: `coffee_cup_cutaway`+`smartphone_slate`+`siphon_pipe_manifold`; Ozempic/pharma: `pharma_autoinjector_pen`+`pharma_vial_tray`+`prescription_bottle`; Nvidia/data center: `gpu_heatsink_module`+`water_cooling_tower`; gas/oil: `fuel_pump_unit`+`oil_barrel_drum`; streaming/TV: `curved_tv_monitor`; tickets/events: `ticket_kiosk_gate`; student debt: `graduation_cap_scroll`; solar/EV: `solar_panel_array`/`ev_battery_pack`; sneakers: `sneaker_display_box`; groceries/soda: `grocery_carton_pack`/`aluminum_soda_can`; flights: `airplane_tail_fin`; mechanisms/proof: `hydraulic_press_head`, `gear_mechanism_box`, `siphon_pipe_manifold`, `balance_beam_scale`, `led_price_billboard`, `bar_pillar_cluster`, `gauge_dial_console`, `coin_mint_stack`, `cash_bale_palette`, `dossier_stamp_rig`). NEVER repeat `parts[0].part` across scenes or repeat consecutive `layout`, `surface_finish`, or `backdrop_style`!
   * `layout`: "hero_center"|"duo_comparison"|"flow_pipeline"|"cutaway_chamber"|"stack_vs_board"|"scale_fulcrum"
@@ -2244,7 +2245,8 @@ def _generate_structured(
     if nvidia_keys and isinstance(contents, str):
         print(f"[gemini] Flash pool exhausted ({type(last_exc).__name__}); failing over to NVIDIA NIM...")
         field_list = ", ".join(schema.model_fields.keys())
-        is_heavy = schema.__name__ in {"GeminiBlueprintDTO", "LongFormBlueprintDTO", "GeminiLongFormDTO"}
+        is_longform_schema = schema.__name__ in {"LongFormBlueprintDTO", "GeminiLongFormDTO"}
+        is_heavy = is_longform_schema or schema.__name__ == "GeminiBlueprintDTO"
         nim_res = _nvidia_generate_structured(
             nvidia_keys=nvidia_keys,
             primary_model=_NVIDIA_MODEL_CTX.get(),
@@ -2255,7 +2257,7 @@ def _generate_structured(
             user_prompt=contents,
             schema=schema,
             temperature=max(0.05, min(0.5, temperature)),
-            max_tokens=3600 if is_heavy else 1400,
+            max_tokens=7200 if is_longform_schema else (4800 if is_heavy else 1400),
         )
         if nim_res is not None:
             return nim_res
@@ -2320,7 +2322,8 @@ def _nvidia_generate_structured(
 
     dead_keys: set[str] = set()
     now = time.monotonic()
-    with httpx.Client(timeout=15.0) as http:
+    req_timeout = 45.0 if max_tokens >= 3000 else 18.0
+    with httpx.Client(timeout=req_timeout) as http:
         track_circuit = bool(_CIRCUIT_BREAKER_FORCE_CTX.get() or isinstance(http, _REAL_HTTPX_CLIENT))
         active_models = (
             [m for m in models if _DEAD_NVIDIA_MODELS.get(m, 0.0) <= now]
@@ -2689,20 +2692,195 @@ def _clamp_scene_payload_bounds(st: str, payload: dict[str, Any]) -> None:
         payload["points"] = list(payload.get("points") or [])[:6]
 
 
+_METRIC_TOKEN_RE = re.compile(
+    r"(\$?\s*-?\d[\d,]*(?:\.\d+)?\s*(?:%|B|M|K|T|x|X|ms|yr|yrs|years)?)"
+)
+
+
+def _extract_stat_parts(raw_metric: str, narration: str) -> tuple[str, float, str, int]:
+    """Extract prefix, float value, suffix, and decimals from metric or narration text."""
+    for candidate in (raw_metric or "", narration or ""):
+        m = re.search(r"(\$|#)?\s*(-?\d[\d,]*(?:\.\d+)?)\s*(%|B|M|K|T|X|x|ms)?", candidate)
+        if not m:
+            continue
+        num_str = m.group(2).replace(",", "")
+        try:
+            val = float(num_str)
+        except ValueError:
+            continue
+        if abs(val) <= 1e-6:
+            continue
+        prefix = (m.group(1) or "")[:4]
+        suffix = (m.group(3) or "")[:8]
+        decimals = len(num_str.split(".", 1)[1]) if "." in num_str else 0
+        decimals = max(0, min(2, decimals))
+        return prefix, val, suffix, decimals
+    return "", 15.0, "%", 0
+
+
+def _synthesize_missing_scene_payload(sc: GeminiSceneDTO, st: str) -> tuple[str, BaseModel]:
+    """Synthesize a schema-valid nested payload when the LLM omits it on a valid `scene_type`."""
+    narration = _strip_dashes(sc.narration or "")
+    first_clause = _clip_ui_text(re.split(r"[.!?]", narration)[0] or "US Consumer Pricing Fact", 54)
+    title = _clip_ui_text(_strip_dashes(sc.prop_title or ""), 26) or "KEY BREAKDOWN"
+    metric = _clip_ui_text(_strip_dashes(sc.prop_metric or sc.callout_metric or ""), 16)
+    sublabel = _clip_ui_text(_strip_dashes(sc.prop_sublabel or ""), 48) or _clip_ui_text(narration, 70)
+    broll = _clip_ui_text(_strip_dashes(sc.broll_query or ""), 56) or "us dollar bills counter"
+    prop_items = [
+        it for it in (sc.prop_items or [])
+        if _strip_dashes(it.label or "") and _strip_dashes(it.value or "")
+    ]
+
+    if st == "stat_counter":
+        prefix, num, suffix, dec = _extract_stat_parts(metric, narration)
+        return (
+            "stat_counter",
+            StatCounterPayload(
+                eyebrow=_clip_ui_text(title, 30),
+                number_prefix=prefix,
+                target_number=num,
+                number_suffix=suffix,
+                decimals=dec,
+                caption=_clip_ui_text(sublabel or first_clause, 70),
+            ),
+        )
+    if st == "hook_split":
+        l_lbl = _clip_ui_text(prop_items[0].label, 22) if len(prop_items) >= 1 else "LISTED PRICE"
+        l_val = _clip_ui_text(prop_items[0].value, 18) if len(prop_items) >= 1 else (metric or "1X")
+        r_lbl = _clip_ui_text(prop_items[1].label, 22) if len(prop_items) >= 2 else "REAL COST"
+        r_val = _clip_ui_text(prop_items[1].value, 18) if len(prop_items) >= 2 else (metric or "100%")
+        return (
+            "hook_split",
+            HookSplitPayload(
+                hook_variant="spotlight_stat",
+                kicker=_clip_ui_text(title, 28),
+                headline=_clip_ui_text(first_clause, 56),
+                left_label=l_lbl,
+                left_value=l_val,
+                right_label=r_lbl,
+                right_value=r_val,
+            ),
+        )
+    if st == "receipt_breakdown" and len(prop_items) >= 2:
+        items = [
+            ReceiptLineItemPayload(
+                label=_clip_ui_text(_strip_dashes(it.label), 26),
+                amount=_clip_ui_text(_strip_dashes(it.value), 14),
+                highlight=bool(it.highlight),
+                tag="KEY COST" if it.highlight else "ITEM",
+            )
+            for it in prop_items[:4]
+        ]
+        return (
+            "receipt_breakdown",
+            ReceiptBreakdownPayload(
+                receipt_title=_clip_ui_text(title, 34),
+                items=items,
+                total_label="TOTAL IMPACT",
+                total_value=_clip_ui_text(metric or items[-1].amount, 14),
+                stamp_text=_clip_ui_text(sublabel or "VERIFIED", 20) or "VERIFIED",
+            ),
+        )
+    if st == "bar_chart" and len(prop_items) >= 2:
+        bars: list[BarItemPayload] = []
+        for idx, it in enumerate(prop_items[:4]):
+            _, val, _, _ = _extract_stat_parts(it.value, "")
+            bars.append(
+                BarItemPayload(
+                    label=_clip_ui_text(_strip_dashes(it.label), 18),
+                    value=max(1.0, abs(val)),
+                    display_value=_clip_ui_text(_strip_dashes(it.value), 14),
+                    highlight=bool(it.highlight or idx == 0),
+                )
+            )
+        return (
+            "bar_chart",
+            BarChartPayload(
+                chart_title=_clip_ui_text(title, 44),
+                bars=bars,
+                footnote=_clip_ui_text(sublabel, 48),
+            ),
+        )
+    if st == "dollar_split" and len(prop_items) >= 2:
+        n = min(4, len(prop_items))
+        base_pct = round(100.0 / n, 1)
+        segs = [
+            DollarSplitSegmentPayload(
+                label=_clip_ui_text(_strip_dashes(it.label), 20),
+                share_pct=base_pct if idx < n - 1 else round(100.0 - base_pct * (n - 1), 1),
+                display_amount=_clip_ui_text(_strip_dashes(it.value), 14),
+                highlight=bool(it.highlight or idx == 0),
+            )
+            for idx, it in enumerate(prop_items[:n])
+        ]
+        return (
+            "dollar_split",
+            DollarSplitPayload(
+                split_title=_clip_ui_text(title, 40),
+                total_bill=_clip_ui_text(metric or "TOTAL", 18),
+                segments=segs,
+                footnote=_clip_ui_text(sublabel, 48),
+            ),
+        )
+    if st == "dot_grid":
+        _, num, suffix, _ = _extract_stat_parts(metric, narration)
+        hl = max(1, min(100, int(round(num)))) if suffix == "%" else 50
+        return (
+            "dot_grid",
+            DotGridPayload(
+                grid_title=_clip_ui_text(title, 42),
+                highlighted_count=hl,
+                extra_count=0,
+                stat_headline=_clip_ui_text(metric or f"{hl}%", 16),
+                stat_label=_clip_ui_text(sublabel or title, 34),
+                subtext=_clip_ui_text(narration, 72),
+            ),
+        )
+    if st == "loop_closer":
+        return (
+            "loop_closer",
+            LoopCloserPayload(
+                takeaway_label=_clip_ui_text(title, 28),
+                payoff_headline=_clip_ui_text(first_clause, 58),
+                loop_prompt=_clip_ui_text(sublabel or "FOLLOW THE MATH", 48),
+            ),
+        )
+    if st == "quote_highlight" and narration:
+        return (
+            "quote_highlight",
+            QuoteHighlightPayload(
+                quote=_clip_ui_text(narration, 120),
+                attribution=_clip_ui_text(title if title != "KEY BREAKDOWN" else "PRIMARY FILING", 36),
+                context=_clip_ui_text(sublabel or metric or "PUBLIC RECORD", 80),
+            ),
+        )
+    return (
+        "callout_card",
+        CalloutCardPayload(
+            badge=_clip_ui_text(title, 26),
+            headline=_clip_ui_text(first_clause, 54),
+            highlight_phrase=_clip_ui_text(metric or first_clause, 42),
+            subtext=_clip_ui_text(sublabel, 80),
+        ),
+    )
+
+
 def _dto_scene_to_dict(sc: GeminiSceneDTO) -> dict[str, Any]:
     """Convert a single LLM scene DTO into a strict SceneInput dict payload."""
     st = (sc.scene_type or "").strip()
     payload_obj = getattr(sc, st, None) if st in VALID_SCENE_TYPE_SET else None
     if not isinstance(payload_obj, BaseModel):
-        # Recover when the LLM set scene_type to a field name/typo but filled one valid payload.
+        # Recover when the LLM set scene_type to a field name/typo but filled a sibling payload.
         populated = [
             name
             for name in VALID_SCENE_TYPES
             if isinstance(getattr(sc, name, None), BaseModel)
         ]
-        if len(populated) == 1:
+        if populated:
             st = populated[0]
             payload_obj = getattr(sc, st)
+        elif st in VALID_SCENE_TYPE_SET and len((sc.narration or "").strip()) >= 12:
+            st, payload_obj = _synthesize_missing_scene_payload(sc, st)
         else:
             raise ValueError(
                 f"Scene with scene_type='{st}' is missing its '{st}' payload object"
