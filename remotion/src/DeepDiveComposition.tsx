@@ -183,6 +183,7 @@ export const DeepDiveComposition: React.FC<ShortProps> = (props) => {
         visualRig: s.visualRig ?? undefined,
         environmentId: s.environmentId ?? undefined,
         cutawayStyle: s.cutawayStyle ?? undefined,
+        custom3dScene: s.custom3dScene ?? undefined,
         propTitle: s.propTitle ?? undefined,
         propMetric: s.propMetric ?? undefined,
         propSublabel: s.propSublabel ?? undefined,

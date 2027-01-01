@@ -14,15 +14,30 @@ import httpx
 from google import genai
 from google.genai import types
 from google.genai.errors import APIError
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from .discovery import enrich_topic_context, format_topic_brief, is_similar_to_recent, score_us_money_appeal
 from .models import (
     CriticVerdict,
+    Custom3DSceneProps,
     LongFormBlueprint,
     ShortBlueprint,
     TopicCandidate,
+    _DIORAMA_LAYOUTS,
     _HEX_COLOR_RE,
+    _STUDIO_BACKDROP_STYLES,
+    _STUDIO_PART_FINISHES,
+    _STUDIO_PART_KINDS,
+    _STUDIO_PART_MOTIONS,
+    _STUDIO_PART_ROLES,
+    _STUDIO_SURFACE_FINISHES,
+    _VALID_DIORAMA_LAYOUTS,
+    _VALID_STUDIO_BACKDROPS,
+    _VALID_STUDIO_PART_FINISHES,
+    _VALID_STUDIO_PART_KINDS,
+    _VALID_STUDIO_PART_MOTIONS,
+    _VALID_STUDIO_PART_ROLES,
+    _VALID_STUDIO_SURFACES,
     _ZACKD_ALL_ENVIRONMENTS,
     _ZACKD_ALL_RIGS,
     _ZACKD_ANALYTICAL_FALLBACK_RIGS,
@@ -36,7 +51,9 @@ from .models import (
     _ZACKD_VALID_MODES,
     _ZACKD_VALID_TRANSITION_KINDS,
     _clean_youtube_title,
+    _has_keyword,
     resolve_default_environment,
+    resolve_topic_env_rotation,
     resolve_topic_rig_pool,
     resolve_zackd_visual_spec,
 )
@@ -125,7 +142,14 @@ def _should_track_gemini_circuit(clients: list[Any]) -> bool:
 RETRIABLE_HTTP_CODES = {403, 404, 429, 500, 503, 504}
 
 SCENE_FIELD_SPECS = """SCENE FIELD ENUM & STRICT LENGTH CONTRACT (every scene sets `scene_type`, `narration`, `sfx`="whoosh"|"pop"|"tick"|"stamp"|"cash"|"hook_hit"|"riser_snap"|"xray_scan"|"card_tap"|"printer_zip"|"coin_clink"|"vault_latch" — pick physical close-up foley matching the beat: `card_tap` card/NFC contact, `printer_zip` thermal receipt feed/tear, `coin_clink` coin/scale drop, `vault_latch` vault/subscription lock, `xray_scan` cutaway reveal, `hook_hit` Frame 0 impact — plus per-scene 3D stage & prop directives:
-- `visual_rig`: pick distinct topic-relevant rigs from the 16 archetypes (ZERO repeats inside a Short!): "card_terminal"|"receipt_printer"|"shrink_package"|"subscription_vault"|"money_flow_scale"|"ai_chip_server"|"stock_ticker_tower"|"airline_cabin_seat"|"medical_billing_desk"|"drive_thru_kiosk"|"shipping_container"|"filing_ledger_press"|"tax_match_vault"|"housing_deed_model"|"utility_grid_meter"|"vehicle_dealer_lift"
+- `visual_rig`: PREFER `"custom_diorama"` paired with a bespoke `custom_3d_scene` tailored to THIS exact topic's physical objects across scenes (zero repeating primary hero parts inside a Short!), OR optionally pair 1-2 specialist rigs when directly native: "custom_diorama"|"card_terminal"|"receipt_printer"|"shrink_package"|"subscription_vault"|"money_flow_scale"|"ai_chip_server"|"stock_ticker_tower"|"airline_cabin_seat"|"medical_billing_desk"|"drive_thru_kiosk"|"shipping_container"|"filing_ledger_press"|"tax_match_vault"|"housing_deed_model"|"utility_grid_meter"|"vehicle_dealer_lift"
+- `custom_3d_scene` (REQUIRED when `visual_rig`="custom_diorama"): `{layout, surface_finish, backdrop_style, accent_hex, secondary_hex, prop_group_tag<=32, parts:[2..4 items of {part, role, finish, motion, label<=20, value<=16, fill_ratio 0.05..1.0}]}` — pick topic-real objects from the 28-part catalog (Starbucks/coffee: `coffee_cup_cutaway`+`smartphone_slate`+`siphon_pipe_manifold`; Ozempic/pharma: `pharma_autoinjector_pen`+`pharma_vial_tray`+`prescription_bottle`; Nvidia/data center: `gpu_heatsink_module`+`water_cooling_tower`; gas/oil: `fuel_pump_unit`+`oil_barrel_drum`; streaming/TV: `curved_tv_monitor`; tickets/events: `ticket_kiosk_gate`; student debt: `graduation_cap_scroll`; solar/EV: `solar_panel_array`/`ev_battery_pack`; sneakers: `sneaker_display_box`; groceries/soda: `grocery_carton_pack`/`aluminum_soda_can`; flights: `airplane_tail_fin`; mechanisms/proof: `hydraulic_press_head`, `gear_mechanism_box`, `siphon_pipe_manifold`, `balance_beam_scale`, `led_price_billboard`, `bar_pillar_cluster`, `gauge_dial_console`, `coin_mint_stack`, `cash_bale_palette`, `dossier_stamp_rig`). NEVER repeat `parts[0].part` across scenes or repeat consecutive `layout`, `surface_finish`, or `backdrop_style`!
+  * `layout`: "hero_center"|"duo_comparison"|"flow_pipeline"|"cutaway_chamber"|"stack_vs_board"|"scale_fulcrum"
+  * `surface_finish`: "walnut_wood"|"brushed_steel"|"slate_marble"|"matte_concrete"|"obsidian_glass"|"clinical_corian"
+  * `backdrop_style`: "vertical_louvers"|"grid_blueprint"|"vault_ribs"|"tile_wall"|"server_perforated"|"clean_studio"
+  * `role`: "hero"|"left"|"right"|"conduit"|"board"|"accent"
+  * `finish`: "brushed_steel"|"anodized_dark"|"matte_ceramic"|"smoked_glass"|"copper_brass"|"pharma_amber"|"clinical_white"|"cash_green"|"alert_coral"|"ice_cyan"|"gold_alloy"
+  * `motion`: "float_inspect"|"spin_mechanism"|"piston_compress"|"fluid_fill"|"flow_stream"|"needle_surge"|"xray_explode"|"stamp_impact"
 - `environment_id`: one of 12 studio sets (change set on every middle cut; NEVER repeat the same set across all scenes!): "retail_checkout"|"grocery_aisle"|"bank_vault_desk"|"datacenter_aisle"|"subscription_office"|"warehouse_scale_bay"|"trading_floor_wall"|"airport_gate_desk"|"clinic_pharmacy_counter"|"port_customs_dock"|"treasury_audit_room"|"suburban_street_plot"
 - `cutaway_style`: "cross_section"|"exploded"|"xray_shell" (rotate cutaways across consecutive scenes; never stamp the same style on all scenes!)
 - `lighting_mood`: "warm_retail"|"cold_tech"|"noir_vault"|"clinical_white"|"market_neon"|"daylight_terminal"|"amber_industrial" (change mood between consecutive scenes!)
@@ -363,6 +387,54 @@ class PropItemDTO(BaseModel):
     highlight: bool = False
 
 
+class Custom3DPartDTO(BaseModel):
+    part: str
+    role: Optional[str] = None
+    finish: Optional[str] = None
+    motion: Optional[str] = None
+    label: Optional[str] = None
+    value: Optional[str] = None
+    fill_ratio: Optional[float] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_part_aliases(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        out = dict(data)
+        if out.get("fill_ratio") is None and out.get("fillRatio") is not None:
+            out["fill_ratio"] = out.get("fillRatio")
+        return out
+
+
+class Custom3DSceneDTO(BaseModel):
+    layout: str
+    surface_finish: str
+    backdrop_style: str
+    accent_hex: Optional[str] = None
+    secondary_hex: Optional[str] = None
+    prop_group_tag: Optional[str] = None
+    parts: list[Custom3DPartDTO]
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_scene_aliases(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        out = dict(data)
+        alias_map = (
+            ("surface_finish", "surfaceFinish"),
+            ("backdrop_style", "backdropStyle"),
+            ("accent_hex", "accentHex"),
+            ("secondary_hex", "secondaryHex"),
+            ("prop_group_tag", "propGroupTag"),
+        )
+        for snake, camel in alias_map:
+            if out.get(snake) is None and out.get(camel) is not None:
+                out[snake] = out.get(camel)
+        return out
+
+
 class GeminiSceneDTO(BaseModel):
     scene_type: str
     narration: str
@@ -377,6 +449,7 @@ class GeminiSceneDTO(BaseModel):
     prop_sublabel: Optional[str] = None
     prop_variant: Optional[str] = None
     prop_items: Optional[list[PropItemDTO]] = None
+    custom_3d_scene: Optional[Custom3DSceneDTO] = None
     lighting_mood: Optional[str] = None
     camera_framing: Optional[str] = None
     show_character: Optional[bool] = None
@@ -575,7 +648,524 @@ _ZACKD_RIG_CHAR_PROPS: dict[str, str] = {
     "housing_deed_model": "dossier",
     "utility_grid_meter": "phone_bill",
     "vehicle_dealer_lift": "receipt",
+    "custom_diorama": "dossier",
 }
+
+_STUDIO_PART_META: dict[str, tuple[str, str]] = {
+    "coffee_cup_cutaway": ("matte_ceramic", "fluid_fill"),
+    "pharma_autoinjector_pen": ("clinical_white", "piston_compress"),
+    "pharma_vial_tray": ("pharma_amber", "float_inspect"),
+    "gpu_heatsink_module": ("anodized_dark", "xray_explode"),
+    "water_cooling_tower": ("brushed_steel", "flow_stream"),
+    "fuel_pump_unit": ("alert_coral", "needle_surge"),
+    "oil_barrel_drum": ("anodized_dark", "fluid_fill"),
+    "smartphone_slate": ("smoked_glass", "float_inspect"),
+    "curved_tv_monitor": ("anodized_dark", "float_inspect"),
+    "prescription_bottle": ("pharma_amber", "xray_explode"),
+    "grocery_carton_pack": ("matte_ceramic", "piston_compress"),
+    "aluminum_soda_can": ("brushed_steel", "fluid_fill"),
+    "sneaker_display_box": ("smoked_glass", "float_inspect"),
+    "graduation_cap_scroll": ("anodized_dark", "stamp_impact"),
+    "airplane_tail_fin": ("clinical_white", "float_inspect"),
+    "ev_battery_pack": ("ice_cyan", "fluid_fill"),
+    "solar_panel_array": ("ice_cyan", "spin_mechanism"),
+    "ticket_kiosk_gate": ("anodized_dark", "stamp_impact"),
+    "hydraulic_press_head": ("brushed_steel", "piston_compress"),
+    "gear_mechanism_box": ("copper_brass", "spin_mechanism"),
+    "siphon_pipe_manifold": ("copper_brass", "flow_stream"),
+    "balance_beam_scale": ("gold_alloy", "spin_mechanism"),
+    "led_price_billboard": ("anodized_dark", "needle_surge"),
+    "bar_pillar_cluster": ("cash_green", "fluid_fill"),
+    "gauge_dial_console": ("brushed_steel", "needle_surge"),
+    "coin_mint_stack": ("gold_alloy", "stamp_impact"),
+    "cash_bale_palette": ("cash_green", "piston_compress"),
+    "dossier_stamp_rig": ("matte_ceramic", "stamp_impact"),
+}
+
+_LAYOUT_ROLE_PATTERNS: dict[str, tuple[str, ...]] = {
+    "hero_center": ("hero", "conduit", "board", "accent"),
+    "duo_comparison": ("left", "right", "board", "accent"),
+    "flow_pipeline": ("left", "conduit", "right", "accent"),
+    "cutaway_chamber": ("hero", "conduit", "board", "accent"),
+    "stack_vs_board": ("left", "board", "right", "accent"),
+    "scale_fulcrum": ("hero", "left", "right", "accent"),
+}
+
+_SCENE_TYPE_LAYOUT_ORDER: dict[str, tuple[str, ...]] = {
+    "hook_split": ("hero_center", "duo_comparison", "cutaway_chamber", "scale_fulcrum", "stack_vs_board", "flow_pipeline"),
+    "receipt_breakdown": ("cutaway_chamber", "stack_vs_board", "hero_center", "flow_pipeline", "duo_comparison", "scale_fulcrum"),
+    "dollar_split": ("scale_fulcrum", "duo_comparison", "flow_pipeline", "stack_vs_board", "cutaway_chamber", "hero_center"),
+    "bar_chart": ("stack_vs_board", "duo_comparison", "hero_center", "scale_fulcrum", "cutaway_chamber", "flow_pipeline"),
+    "line_chart": ("stack_vs_board", "hero_center", "cutaway_chamber", "duo_comparison", "flow_pipeline", "scale_fulcrum"),
+    "flow_diagram": ("flow_pipeline", "cutaway_chamber", "scale_fulcrum", "hero_center", "stack_vs_board", "duo_comparison"),
+    "comparison_table": ("duo_comparison", "scale_fulcrum", "stack_vs_board", "cutaway_chamber", "hero_center", "flow_pipeline"),
+    "stat_counter": ("hero_center", "cutaway_chamber", "stack_vs_board", "scale_fulcrum", "duo_comparison", "flow_pipeline"),
+    "dot_grid": ("stack_vs_board", "hero_center", "duo_comparison", "cutaway_chamber", "scale_fulcrum", "flow_pipeline"),
+    "document_zoom": ("cutaway_chamber", "stack_vs_board", "hero_center", "duo_comparison", "scale_fulcrum", "flow_pipeline"),
+    "timeline_stack": ("flow_pipeline", "stack_vs_board", "hero_center", "cutaway_chamber", "duo_comparison", "scale_fulcrum"),
+    "callout_card": ("hero_center", "scale_fulcrum", "cutaway_chamber", "duo_comparison", "stack_vs_board", "flow_pipeline"),
+    "quote_highlight": ("cutaway_chamber", "hero_center", "stack_vs_board", "duo_comparison", "scale_fulcrum", "flow_pipeline"),
+    "loop_closer": ("hero_center", "scale_fulcrum", "duo_comparison", "cutaway_chamber", "stack_vs_board", "flow_pipeline"),
+}
+
+_TOPIC_3D_KITBANK: tuple[dict[str, Any], ...] = (
+    {
+        "tag": "pharma_glp1_lab",
+        "keywords": ("ozempic", "wegovy", "glp-1", "glp1", "mounjaro", "zepbound", "insulin", "pharma", "pharmacy", "pbm", "prescription", "medication", "drug", "drugs", "pill", "hospital", "clinic", "medical", "healthcare", "er bill", "copay", "deductible", "novo nordisk", "eli lilly", "pfizer", "autoinjector", "injection"),
+        "parts": ("pharma_autoinjector_pen", "pharma_vial_tray", "prescription_bottle", "siphon_pipe_manifold", "balance_beam_scale", "gauge_dial_console", "dossier_stamp_rig", "bar_pillar_cluster", "coin_mint_stack", "hydraulic_press_head", "led_price_billboard", "cash_bale_palette"),
+        "surfaces": ("clinical_corian", "obsidian_glass", "brushed_steel", "slate_marble", "matte_concrete", "walnut_wood"),
+        "backdrops": ("tile_wall", "grid_blueprint", "clean_studio", "vertical_louvers", "vault_ribs", "server_perforated"),
+        "accent": "#06B6D4",
+        "secondary": "#F43F5E",
+        "finishes": ("clinical_white", "pharma_amber", "ice_cyan", "brushed_steel", "alert_coral", "anodized_dark"),
+    },
+    {
+        "tag": "coffee_stored_float",
+        "keywords": ("starbucks", "coffee", "cafe", "latte", "espresso", "dunkin", "frappuccino", "beverage", "tea", "stored value"),
+        "parts": ("coffee_cup_cutaway", "smartphone_slate", "cash_bale_palette", "siphon_pipe_manifold", "coin_mint_stack", "led_price_billboard", "balance_beam_scale", "gear_mechanism_box", "bar_pillar_cluster", "gauge_dial_console", "dossier_stamp_rig", "aluminum_soda_can"),
+        "surfaces": ("walnut_wood", "slate_marble", "brushed_steel", "obsidian_glass", "clinical_corian", "matte_concrete"),
+        "backdrops": ("tile_wall", "vertical_louvers", "clean_studio", "vault_ribs", "grid_blueprint", "server_perforated"),
+        "accent": "#10B981",
+        "secondary": "#F59E0B",
+        "finishes": ("matte_ceramic", "cash_green", "copper_brass", "gold_alloy", "smoked_glass", "anodized_dark"),
+    },
+    {
+        "tag": "ai_datacenter_cooling",
+        "keywords": ("nvidia", "gpu", "gpus", "h100", "h200", "blackwell", "cuda", "chip", "chips", "semiconductor", "tsmc", "amd", "intel", "data center", "datacenter", "cooling water", "cooling", "openai", "chatgpt", "anthropic", "claude", "ai", "cloud", "server", "compute", "token", "tokens", "inference", "llm"),
+        "parts": ("gpu_heatsink_module", "water_cooling_tower", "gauge_dial_console", "siphon_pipe_manifold", "ev_battery_pack", "solar_panel_array", "gear_mechanism_box", "bar_pillar_cluster", "led_price_billboard", "hydraulic_press_head", "balance_beam_scale", "coin_mint_stack"),
+        "surfaces": ("obsidian_glass", "brushed_steel", "matte_concrete", "slate_marble", "clinical_corian", "walnut_wood"),
+        "backdrops": ("server_perforated", "grid_blueprint", "vertical_louvers", "vault_ribs", "tile_wall", "clean_studio"),
+        "accent": "#22D3EE",
+        "secondary": "#22C55E",
+        "finishes": ("anodized_dark", "ice_cyan", "brushed_steel", "copper_brass", "cash_green", "smoked_glass"),
+    },
+    {
+        "tag": "energy_ev_solar_fuel",
+        "keywords": ("gas", "gasoline", "oil", "crude", "opec", "fuel", "refinery", "diesel", "petrol", "barrel", "solar", "rooftop", "ev", "electric vehicle", "tesla", "battery", "charging", "power grid", "utility", "utilities", "electric", "electricity", "power bill", "water bill"),
+        "parts": ("fuel_pump_unit", "oil_barrel_drum", "ev_battery_pack", "solar_panel_array", "gauge_dial_console", "siphon_pipe_manifold", "water_cooling_tower", "balance_beam_scale", "hydraulic_press_head", "bar_pillar_cluster", "led_price_billboard", "cash_bale_palette"),
+        "surfaces": ("matte_concrete", "brushed_steel", "obsidian_glass", "slate_marble", "walnut_wood", "clinical_corian"),
+        "backdrops": ("grid_blueprint", "server_perforated", "vault_ribs", "vertical_louvers", "clean_studio", "tile_wall"),
+        "accent": "#F59E0B",
+        "secondary": "#22C55E",
+        "finishes": ("alert_coral", "anodized_dark", "copper_brass", "ice_cyan", "brushed_steel", "gold_alloy"),
+    },
+    {
+        "tag": "streaming_tv_media",
+        "keywords": ("netflix", "disney", "hulu", "youtube tv", "streaming", "tv", "television", "cable", "spotify", "ad tier", "cord cutting", "broadcast", "bundle", "subscription", "subscriptions", "churn"),
+        "parts": ("curved_tv_monitor", "smartphone_slate", "led_price_billboard", "gear_mechanism_box", "bar_pillar_cluster", "siphon_pipe_manifold", "coin_mint_stack", "balance_beam_scale", "gauge_dial_console", "dossier_stamp_rig", "cash_bale_palette"),
+        "surfaces": ("obsidian_glass", "slate_marble", "walnut_wood", "brushed_steel", "matte_concrete", "clinical_corian"),
+        "backdrops": ("vertical_louvers", "server_perforated", "grid_blueprint", "clean_studio", "vault_ribs", "tile_wall"),
+        "accent": "#EF4444",
+        "secondary": "#38BDF8",
+        "finishes": ("anodized_dark", "smoked_glass", "alert_coral", "ice_cyan", "brushed_steel", "gold_alloy"),
+    },
+    {
+        "tag": "airlines_gate_fees",
+        "keywords": ("airline", "airlines", "flight", "flights", "airport", "tsa", "boeing", "plane", "baggage", "carry-on", "delta", "united", "spirit", "frontier", "overbooking", "hotel", "resort fee", "airbnb"),
+        "parts": ("airplane_tail_fin", "ticket_kiosk_gate", "gauge_dial_console", "balance_beam_scale", "led_price_billboard", "hydraulic_press_head", "dossier_stamp_rig", "bar_pillar_cluster", "coin_mint_stack", "gear_mechanism_box", "siphon_pipe_manifold"),
+        "surfaces": ("brushed_steel", "obsidian_glass", "clinical_corian", "matte_concrete", "slate_marble", "walnut_wood"),
+        "backdrops": ("vertical_louvers", "grid_blueprint", "clean_studio", "tile_wall", "vault_ribs", "server_perforated"),
+        "accent": "#38BDF8",
+        "secondary": "#F59E0B",
+        "finishes": ("clinical_white", "brushed_steel", "ice_cyan", "gold_alloy", "anodized_dark", "alert_coral"),
+    },
+    {
+        "tag": "tickets_events_apps",
+        "keywords": ("ticketmaster", "live nation", "concert", "concerts", "ticket", "tickets", "stadium", "service fee", "app store", "ios", "uber", "lyft", "surge", "doordash", "ubereats", "grubhub", "mcdonald", "mcdonalds", "fast food", "drive-thru", "burger", "restaurant", "tipping", "tip screen"),
+        "parts": ("ticket_kiosk_gate", "smartphone_slate", "led_price_billboard", "aluminum_soda_can", "gear_mechanism_box", "siphon_pipe_manifold", "balance_beam_scale", "bar_pillar_cluster", "coin_mint_stack", "hydraulic_press_head", "dossier_stamp_rig", "gauge_dial_console"),
+        "surfaces": ("obsidian_glass", "matte_concrete", "brushed_steel", "walnut_wood", "slate_marble", "clinical_corian"),
+        "backdrops": ("grid_blueprint", "vertical_louvers", "tile_wall", "clean_studio", "vault_ribs", "server_perforated"),
+        "accent": "#A855F7",
+        "secondary": "#F43F5E",
+        "finishes": ("anodized_dark", "smoked_glass", "alert_coral", "copper_brass", "gold_alloy", "brushed_steel"),
+    },
+    {
+        "tag": "education_student_debt",
+        "keywords": ("student loan", "student loans", "student debt", "college", "tuition", "university", "degree", "diploma", "fafsa", "campus", "education", "textbook", "scholarship", "grad school"),
+        "parts": ("graduation_cap_scroll", "dossier_stamp_rig", "hydraulic_press_head", "bar_pillar_cluster", "balance_beam_scale", "coin_mint_stack", "gauge_dial_console", "siphon_pipe_manifold", "led_price_billboard", "cash_bale_palette", "gear_mechanism_box"),
+        "surfaces": ("walnut_wood", "slate_marble", "clinical_corian", "brushed_steel", "matte_concrete", "obsidian_glass"),
+        "backdrops": ("vault_ribs", "vertical_louvers", "clean_studio", "grid_blueprint", "tile_wall", "server_perforated"),
+        "accent": "#3B82F6",
+        "secondary": "#F59E0B",
+        "finishes": ("anodized_dark", "matte_ceramic", "gold_alloy", "copper_brass", "alert_coral", "brushed_steel"),
+    },
+    {
+        "tag": "retail_sneakers_grocery",
+        "keywords": ("sneaker", "sneakers", "nike", "jordan", "shoe", "shoes", "stockx", "apparel", "grocery", "groceries", "supermarket", "cereal", "shrinkflation", "shrink", "ounce", "ounces", "oz", "chip bag", "soda", "cola", "pepsi", "coke", "costco", "walmart", "target", "carton", "milk", "egg", "eggs", "printer ink", "ink", "toner", "cartridge"),
+        "parts": ("sneaker_display_box", "grocery_carton_pack", "aluminum_soda_can", "hydraulic_press_head", "led_price_billboard", "balance_beam_scale", "bar_pillar_cluster", "coin_mint_stack", "gear_mechanism_box", "dossier_stamp_rig", "cash_bale_palette", "siphon_pipe_manifold"),
+        "surfaces": ("slate_marble", "walnut_wood", "brushed_steel", "clinical_corian", "matte_concrete", "obsidian_glass"),
+        "backdrops": ("clean_studio", "tile_wall", "vertical_louvers", "grid_blueprint", "vault_ribs", "server_perforated"),
+        "accent": "#F43F5E",
+        "secondary": "#F59E0B",
+        "finishes": ("matte_ceramic", "alert_coral", "brushed_steel", "smoked_glass", "gold_alloy", "cash_green"),
+    },
+    {
+        "tag": "irs_retirement_tax",
+        "keywords": ("irs", "retirement", "401k", "401(k)", "roth", "saver", "savers", "pension", "social security", "medicare", "treasury", "paycheck", "refund", "payroll", "ira", "tax", "taxes", "tax return", "tax credit", "tax bracket", "income tax", "capital gains"),
+        "parts": ("dossier_stamp_rig", "coin_mint_stack", "cash_bale_palette", "bar_pillar_cluster", "gear_mechanism_box", "balance_beam_scale", "gauge_dial_console", "siphon_pipe_manifold", "led_price_billboard", "hydraulic_press_head"),
+        "surfaces": ("slate_marble", "walnut_wood", "brushed_steel", "clinical_corian", "obsidian_glass", "matte_concrete"),
+        "backdrops": ("vault_ribs", "grid_blueprint", "vertical_louvers", "clean_studio", "tile_wall", "server_perforated"),
+        "accent": "#22C55E",
+        "secondary": "#F59E0B",
+        "finishes": ("cash_green", "gold_alloy", "matte_ceramic", "copper_brass", "brushed_steel", "anodized_dark"),
+    },
+    {
+        "tag": "housing_mortgage_rent",
+        "keywords": ("housing", "rent", "mortgage", "real estate", "property tax", "home insurance", "homeowner", "homeowners", "landlord", "apartment", "lease"),
+        "parts": ("hydraulic_press_head", "bar_pillar_cluster", "led_price_billboard", "balance_beam_scale", "dossier_stamp_rig", "gauge_dial_console", "cash_bale_palette", "coin_mint_stack", "siphon_pipe_manifold", "gear_mechanism_box"),
+        "surfaces": ("walnut_wood", "matte_concrete", "slate_marble", "brushed_steel", "clinical_corian", "obsidian_glass"),
+        "backdrops": ("vertical_louvers", "clean_studio", "grid_blueprint", "vault_ribs", "tile_wall", "server_perforated"),
+        "accent": "#F59E0B",
+        "secondary": "#3B82F6",
+        "finishes": ("copper_brass", "gold_alloy", "anodized_dark", "matte_ceramic", "brushed_steel", "alert_coral"),
+    },
+    {
+        "tag": "banking_fintech_cards",
+        "keywords": ("credit card", "debit card", "card", "swipe", "interchange", "visa", "mastercard", "amex", "chase", "sapphire", "bnpl", "klarna", "affirm", "gift card", "float", "stripe", "fintech", "bank", "banking", "cash back", "cashback", "insurance", "buffett", "lawyer", "attorney", "sec", "10-k", "ftc", "stock", "stocks", "bond", "yield", "tariff", "shipping", "car loan", "dealership"),
+        "parts": ("smartphone_slate", "siphon_pipe_manifold", "cash_bale_palette", "coin_mint_stack", "bar_pillar_cluster", "balance_beam_scale", "gear_mechanism_box", "gauge_dial_console", "led_price_billboard", "dossier_stamp_rig", "hydraulic_press_head"),
+        "surfaces": ("obsidian_glass", "slate_marble", "brushed_steel", "walnut_wood", "matte_concrete", "clinical_corian"),
+        "backdrops": ("vault_ribs", "vertical_louvers", "grid_blueprint", "clean_studio", "server_perforated", "tile_wall"),
+        "accent": "#22C55E",
+        "secondary": "#38BDF8",
+        "finishes": ("cash_green", "brushed_steel", "gold_alloy", "copper_brass", "smoked_glass", "anodized_dark"),
+    },
+)
+
+
+def _resolve_topic_3d_kit(
+    title: str,
+    topic_slug: str = "",
+    sub_niche: str = "consumer_economics",
+    narration: str = "",
+) -> dict[str, Any]:
+    """Select a domain-grounded 3D part kitbank matching the exact story subject."""
+    blob = f" {title or ''} {(topic_slug or '').replace('-', ' ')} {narration or ''} ".lower()
+    chosen: dict[str, Any] | None = None
+    for kit in _TOPIC_3D_KITBANK:
+        if any(_has_keyword(blob, kw) for kw in kit["keywords"]):
+            chosen = dict(kit)
+            break
+
+    if chosen is None:
+        niche = (sub_niche or "").strip().lower()
+        if niche in {"ai_business_models", "big_tech_money", "ai_architecture", "internet_infrastructure", "chip_hardware"}:
+            chosen = dict(_TOPIC_3D_KITBANK[2])  # ai_datacenter_cooling
+        elif niche in {"fintech_and_cards", "us_business_money"}:
+            chosen = dict(_TOPIC_3D_KITBANK[-1])  # banking_fintech_cards
+        else:
+            chosen = dict(_TOPIC_3D_KITBANK[8])  # retail_sneakers_grocery
+
+    parts = list(chosen["parts"])
+    # Fine-grained hero ordering within broad multi-object kits so sibling topics diverge immediately
+    if chosen["tag"] == "energy_ev_solar_fuel":
+        if any(_has_keyword(blob, kw) for kw in ("solar", "rooftop")):
+            parts = ["solar_panel_array", *[p for p in parts if p != "solar_panel_array"]]
+        elif any(_has_keyword(blob, kw) for kw in ("ev", "electric vehicle", "tesla", "battery", "charging")):
+            parts = ["ev_battery_pack", *[p for p in parts if p != "ev_battery_pack"]]
+        elif any(_has_keyword(blob, kw) for kw in ("gas", "gasoline", "oil", "fuel", "barrel", "crude", "diesel")):
+            parts = ["fuel_pump_unit", "oil_barrel_drum", *[p for p in parts if p not in {"fuel_pump_unit", "oil_barrel_drum"}]]
+    elif chosen["tag"] == "retail_sneakers_grocery":
+        if any(_has_keyword(blob, kw) for kw in ("soda", "cola", "pepsi", "coke")):
+            parts = ["aluminum_soda_can", *[p for p in parts if p != "aluminum_soda_can"]]
+        elif any(_has_keyword(blob, kw) for kw in ("grocery", "groceries", "cereal", "shrinkflation", "shrink", "ounce", "oz", "milk", "carton", "egg", "eggs")):
+            parts = ["grocery_carton_pack", *[p for p in parts if p != "grocery_carton_pack"]]
+        elif any(_has_keyword(blob, kw) for kw in ("sneaker", "sneakers", "nike", "jordan", "shoe", "shoes", "stockx")):
+            parts = ["sneaker_display_box", *[p for p in parts if p != "sneaker_display_box"]]
+    elif chosen["tag"] == "ai_datacenter_cooling":
+        if any(_has_keyword(blob, kw) for kw in ("water", "cooling")):
+            parts = ["gpu_heatsink_module", "water_cooling_tower", *[p for p in parts if p not in {"gpu_heatsink_module", "water_cooling_tower"}]]
+
+    chosen["parts"] = tuple(parts)
+    return chosen
+
+
+def _pick_distinct_cycle(
+    options: tuple[str, ...],
+    *,
+    preferred: str | None,
+    valid_set: frozenset[str],
+    prev_value: str | None,
+    scene_index: int,
+) -> str:
+    if preferred and preferred in valid_set and preferred != prev_value:
+        return preferred
+    for offset in range(len(options)):
+        cand = options[(scene_index + offset) % len(options)]
+        if cand != prev_value:
+            return cand
+    return options[0]
+
+
+def synthesize_custom_3d_scene(
+    *,
+    title: str = "",
+    topic_slug: str = "",
+    sub_niche: str = "consumer_economics",
+    scene_type: str = "stat_counter",
+    narration: str = "",
+    data: dict[str, Any] | None = None,
+    scene_index: int = 0,
+    total_scenes: int = 7,
+    existing: dict[str, Any] | Custom3DSceneProps | None = None,
+    used_hero_parts: set[str] | None = None,
+    prev_layout: str | None = None,
+    prev_surface: str | None = None,
+    prev_backdrop: str | None = None,
+) -> dict[str, Any]:
+    """Build or sanitize a bespoke topic-grounded Custom3DSceneProps dict (camelCase, dash-free)."""
+    d = dict(data or {})
+    kit = _resolve_topic_3d_kit(title=title, topic_slug=topic_slug, sub_niche=sub_niche, narration=narration)
+    raw: dict[str, Any] = (
+        existing.model_dump()
+        if isinstance(existing, BaseModel)
+        else (dict(existing) if isinstance(existing, dict) else {})
+    )
+
+    raw_layout = str(raw.get("layout") or "").strip().lower()
+    raw_surface = str(raw.get("surfaceFinish") or raw.get("surface_finish") or "").strip().lower()
+    raw_backdrop = str(raw.get("backdropStyle") or raw.get("backdrop_style") or "").strip().lower()
+    raw_accent = str(raw.get("accentHex") or raw.get("accent_hex") or "").strip()
+    raw_secondary = str(raw.get("secondaryHex") or raw.get("secondary_hex") or "").strip()
+    raw_group = _clip_ui_text(_strip_dashes(raw.get("propGroupTag") or raw.get("prop_group_tag") or kit["tag"]), 32)
+
+    layout_order = _SCENE_TYPE_LAYOUT_ORDER.get(scene_type, _DIORAMA_LAYOUTS)
+    layout = _pick_distinct_cycle(
+        layout_order,
+        preferred=raw_layout,
+        valid_set=_VALID_DIORAMA_LAYOUTS,
+        prev_value=prev_layout,
+        scene_index=scene_index,
+    )
+    surface_finish = _pick_distinct_cycle(
+        kit["surfaces"],
+        preferred=raw_surface,
+        valid_set=_VALID_STUDIO_SURFACES,
+        prev_value=prev_surface,
+        scene_index=scene_index,
+    )
+    backdrop_style = _pick_distinct_cycle(
+        kit["backdrops"],
+        preferred=raw_backdrop,
+        valid_set=_VALID_STUDIO_BACKDROPS,
+        prev_value=prev_backdrop,
+        scene_index=scene_index,
+    )
+    accent_hex = raw_accent if _HEX_COLOR_RE.match(raw_accent) else kit["accent"]
+    secondary_hex = raw_secondary if _HEX_COLOR_RE.match(raw_secondary) else kit["secondary"]
+
+    derived = synthesize_scene_prop_fields(scene_type, d)
+    label_candidates: list[tuple[str, str]] = []
+    seen_cand_pairs: set[tuple[str, str]] = set()
+
+    def _add_candidate(raw_l: Any, raw_v: Any) -> None:
+        lbl = _clip_ui_text(_strip_dashes(raw_l or ""), 20)
+        val = _clip_ui_text(_strip_dashes(raw_v or ""), 16)
+        if not lbl and not val:
+            return
+        pair_key = (lbl.lower(), val.lower())
+        if pair_key not in seen_cand_pairs:
+            seen_cand_pairs.add(pair_key)
+            label_candidates.append((lbl, val))
+
+    title_lbl = _clip_ui_text(_strip_dashes(d.get("prop_title") or d.get("propTitle") or derived.get("prop_title") or ""), 20)
+    metric_val = _clip_ui_text(_strip_dashes(d.get("prop_metric") or d.get("propMetric") or derived.get("prop_metric") or ""), 16)
+    sub_lbl = _clip_ui_text(_strip_dashes(d.get("prop_sublabel") or d.get("propSublabel") or derived.get("prop_sublabel") or ""), 20)
+    if title_lbl or metric_val:
+        _add_candidate(title_lbl, metric_val)
+    raw_prop_items = d.get("prop_items") or d.get("propItems") or derived.get("prop_items") or []
+    if isinstance(raw_prop_items, list):
+        for it in raw_prop_items[:4]:
+            if isinstance(it, dict):
+                _add_candidate(it.get("label"), it.get("value"))
+    if sub_lbl:
+        _add_candidate(sub_lbl, metric_val)
+    for extra_l_key, extra_v_key in (
+        ("left_label", "left_value"),
+        ("right_label", "right_value"),
+        ("total_label", "total_value"),
+        ("kicker", "right_value"),
+        ("eyebrow", "callout_metric"),
+        ("badge", "highlight_phrase"),
+        ("takeaway_label", "callout_metric"),
+        ("stat_label", "stat_headline"),
+        ("stamp_text", "total_value"),
+        ("trend_badge", "callout_metric"),
+        ("footnote", "callout_metric"),
+    ):
+        el = d.get(extra_l_key)
+        ev = d.get(extra_v_key)
+        if el:
+            _add_candidate(el, ev or metric_val)
+
+    distinct_values: list[str] = []
+    for _, cand_v in label_candidates:
+        if cand_v and cand_v.lower() not in {v.lower() for v in distinct_values}:
+            distinct_values.append(cand_v)
+    callout_val = _clip_ui_text(_strip_dashes(d.get("callout_metric") or ""), 16)
+    if callout_val and callout_val.lower() not in {v.lower() for v in distinct_values}:
+        distinct_values.append(callout_val)
+
+    full_part_pool: list[str] = list(kit["parts"])
+    for p in _STUDIO_PART_KINDS:
+        if p not in full_part_pool:
+            full_part_pool.append(p)
+
+    # Rotate hero start deterministically across kit parts so consecutive scenes always highlight fresh topic objects
+    rotated_kit = [kit["parts"][(scene_index + i) % len(kit["parts"])] for i in range(len(kit["parts"]))]
+    for p in full_part_pool:
+        if p not in rotated_kit:
+            rotated_kit.append(p)
+
+    blocked_heroes = used_hero_parts if used_hero_parts is not None else set()
+    raw_parts = raw.get("parts") if isinstance(raw.get("parts"), list) else []
+    target_count = 3 if (scene_index == 0 or scene_index == max(0, total_scenes - 1)) else 3
+    if 2 <= len(raw_parts) <= 4:
+        target_count = len(raw_parts)
+
+    role_pattern = _LAYOUT_ROLE_PATTERNS.get(layout, ("hero", "conduit", "board", "accent"))
+    cleaned_parts: list[dict[str, Any]] = []
+    seen_in_scene: set[str] = set()
+    used_labels: set[str] = set()
+    used_values: set[str] = set()
+    role_fallback_labels = ("KEY FACTOR", "PROOF POINT", "COST DRIVER", "IMPACT")
+    role_fallback_values = ("DETAIL", "BREAKDOWN", "COMPARE", "SHARE")
+
+    def _pick_part_text(raw_lbl: str, raw_val: str) -> tuple[str, str]:
+        best_pair: tuple[str, str] | None = None
+        for cand_l, cand_v in label_candidates:
+            if cand_l and cand_l.lower() not in used_labels and cand_v and cand_v.lower() not in used_values:
+                best_pair = (cand_l, cand_v)
+                break
+        if best_pair is None:
+            for cand_l, cand_v in label_candidates:
+                if cand_l and cand_l.lower() not in used_labels:
+                    best_pair = (cand_l, cand_v)
+                    break
+        fb_lbl, fb_val = best_pair if best_pair is not None else ("", "")
+
+        replaced_label = False
+        if raw_lbl and raw_lbl.lower() not in used_labels:
+            p_lbl = raw_lbl
+        elif fb_lbl:
+            p_lbl = fb_lbl
+            replaced_label = bool(raw_lbl)
+        else:
+            p_lbl = next(
+                (rl for rl in role_fallback_labels if rl.lower() not in used_labels),
+                raw_lbl or role_fallback_labels[0],
+            )
+            replaced_label = bool(raw_lbl and p_lbl.lower() != raw_lbl.lower())
+
+        unused_val = next((v for v in distinct_values if v.lower() not in used_values), "")
+        if not replaced_label and raw_val and raw_val.lower() not in used_values:
+            p_val = raw_val
+        elif fb_val and fb_val.lower() not in used_values:
+            p_val = fb_val
+        elif unused_val:
+            p_val = unused_val
+        elif raw_val and not replaced_label:
+            p_val = raw_val
+        else:
+            p_val = (
+                fb_val
+                or next((v for v in distinct_values if v), "")
+                or metric_val
+                or next((rv for rv in role_fallback_values if rv.lower() not in used_values), role_fallback_values[0])
+            )
+
+        used_labels.add(p_lbl.lower())
+        used_values.add(p_val.lower())
+        return p_lbl, p_val
+
+    for p_idx in range(max(len(raw_parts), target_count)):
+        if len(cleaned_parts) >= 4:
+            break
+        raw_item = raw_parts[p_idx] if p_idx < len(raw_parts) and isinstance(raw_parts[p_idx], dict) else {}
+        cand_part = str(raw_item.get("part") or "").strip().lower()
+        is_hero_slot = len(cleaned_parts) == 0
+
+        if cand_part not in _VALID_STUDIO_PART_KINDS or cand_part in seen_in_scene or (is_hero_slot and cand_part in blocked_heroes):
+            if is_hero_slot:
+                cand_part = next(
+                    (p for p in rotated_kit if p not in blocked_heroes and p not in seen_in_scene),
+                    rotated_kit[0],
+                )
+            else:
+                cand_part = next(
+                    (p for p in rotated_kit if p not in seen_in_scene),
+                    full_part_pool[0],
+                )
+        if cand_part in seen_in_scene:
+            continue
+        seen_in_scene.add(cand_part)
+
+        default_finish, default_motion = _STUDIO_PART_META.get(cand_part, ("brushed_steel", "float_inspect"))
+        kit_finishes: tuple[str, ...] = kit["finishes"]
+        raw_role = str(raw_item.get("role") or "").strip().lower()
+        role = raw_role if raw_role in _VALID_STUDIO_PART_ROLES else role_pattern[len(cleaned_parts) % len(role_pattern)]
+        raw_finish = str(raw_item.get("finish") or "").strip().lower()
+        finish = raw_finish if raw_finish in _VALID_STUDIO_PART_FINISHES else (
+            default_finish if len(cleaned_parts) == 0 else kit_finishes[(scene_index + len(cleaned_parts)) % len(kit_finishes)]
+        )
+        raw_motion = str(raw_item.get("motion") or "").strip().lower()
+        motion = raw_motion if raw_motion in _VALID_STUDIO_PART_MOTIONS else default_motion
+
+        p_label, p_value = _pick_part_text(
+            _clip_ui_text(_strip_dashes(raw_item.get("label") or ""), 20),
+            _clip_ui_text(_strip_dashes(raw_item.get("value") or ""), 16),
+        )
+
+        raw_fill = raw_item.get("fillRatio") if raw_item.get("fillRatio") is not None else raw_item.get("fill_ratio")
+        fill_ratio: float | None = None
+        if raw_fill is not None and raw_fill != "":
+            try:
+                fill_ratio = max(0.05, min(1.0, float(raw_fill)))
+            except (TypeError, ValueError):
+                fill_ratio = None
+        elif motion == "fluid_fill" or cand_part in {"coffee_cup_cutaway", "oil_barrel_drum", "ev_battery_pack", "bar_pillar_cluster", "aluminum_soda_can"}:
+            fill_ratio = round(0.45 + 0.1 * ((scene_index + len(cleaned_parts)) % 5), 2)
+
+        cleaned_parts.append(
+            {
+                "part": cand_part,
+                "role": role,
+                "finish": finish,
+                "motion": motion,
+                "label": p_label,
+                "value": p_value,
+                "fillRatio": fill_ratio,
+            }
+        )
+        if len(cleaned_parts) >= target_count:
+            break
+
+    while len(cleaned_parts) < 2:
+        cand_part = next((p for p in rotated_kit if p not in seen_in_scene), full_part_pool[0])
+        seen_in_scene.add(cand_part)
+        default_finish, default_motion = _STUDIO_PART_META.get(cand_part, ("brushed_steel", "float_inspect"))
+        p_label, p_value = _pick_part_text("", "")
+        cleaned_parts.append(
+            {
+                "part": cand_part,
+                "role": role_pattern[len(cleaned_parts) % len(role_pattern)],
+                "finish": default_finish,
+                "motion": default_motion,
+                "label": p_label,
+                "value": p_value,
+                "fillRatio": None,
+            }
+        )
+
+    validated = Custom3DSceneProps(
+        layout=layout,  # type: ignore[arg-type]
+        surfaceFinish=surface_finish,  # type: ignore[arg-type]
+        backdropStyle=backdrop_style,  # type: ignore[arg-type]
+        accentHex=accent_hex,
+        secondaryHex=secondary_hex,
+        propGroupTag=raw_group or None,
+        parts=cleaned_parts,  # type: ignore[arg-type]
+    )
+    return validated.model_dump()
 _ZACKD_BEAT_PROP_VARIANTS: tuple[str, ...] = (
     "opening_bill",
     "xray_cutaway",
@@ -859,25 +1449,48 @@ def _select_distinct_environment(
     total_scenes: int,
     is_opener: bool,
     is_closer: bool,
+    env_rotation: tuple[str, ...] | None = None,
 ) -> str:
     """Guarantee distinct studio sets across middle cuts (max 2 uses) even if LLM repeats one env."""
+    allowed_envs: frozenset[str] = (
+        frozenset(e for e in env_rotation if e in _ZACKD_ALL_ENVIRONMENTS)
+        if env_rotation
+        else _ZACKD_ALL_ENVIRONMENTS
+    )
+    rotation_order: tuple[str, ...] = (
+        tuple(e for e in env_rotation if e in _ZACKD_ALL_ENVIRONMENTS)
+        if env_rotation
+        else _ZACKD_ENV_ROTATION_ORDER
+    ) or _ZACKD_ENV_ROTATION_ORDER
+
     if is_opener:
-        return explicit_env if explicit_env in _ZACKD_ALL_ENVIRONMENTS else primary_env
+        if explicit_env in allowed_envs and not (
+            env_rotation and explicit_env == "bank_vault_desk" and rotation_order[0] != "bank_vault_desk"
+        ):
+            return explicit_env  # type: ignore[return-value]
+        return primary_env
 
     if is_closer:
-        if primary_env != prev_env:
+        if primary_env in allowed_envs and primary_env != prev_env:
             return primary_env
-        if explicit_env in _ZACKD_ALL_ENVIRONMENTS and explicit_env != prev_env:
-            return explicit_env
-        default_env = resolve_default_environment(rig)  # type: ignore[arg-type]
-        if default_env != prev_env:
-            return default_env
-        return next((e for e in _ZACKD_ENV_ROTATION_ORDER if e != prev_env), primary_env)
+        if (
+            explicit_env in allowed_envs
+            and explicit_env != prev_env
+            and not (
+                env_rotation and explicit_env == "bank_vault_desk" and rotation_order[0] != "bank_vault_desk"
+            )
+        ):
+            return explicit_env  # type: ignore[return-value]
+        if not env_rotation:
+            default_env = resolve_default_environment(rig)  # type: ignore[arg-type]
+            if default_env != prev_env:
+                return default_env
+        return next((e for e in rotation_order if e != prev_env), primary_env)
 
     avoid_primary = total_scenes > 2 and scene_index == total_scenes - 2
 
     def _ok(env: str | None, *, strict_cap: bool = True, strict_primary: bool = True) -> bool:
-        if not env or env not in _ZACKD_ALL_ENVIRONMENTS:
+        if not env or env not in allowed_envs:
             return False
         if env == prev_env:
             return False
@@ -890,19 +1503,20 @@ def _select_distinct_environment(
     if _ok(explicit_env):
         return explicit_env  # type: ignore[return-value]
 
-    default_env = resolve_default_environment(rig)  # type: ignore[arg-type]
-    if _ok(default_env):
-        return default_env
+    if not env_rotation:
+        default_env = resolve_default_environment(rig)  # type: ignore[arg-type]
+        if _ok(default_env):
+            return default_env
 
     rotated = [
-        _ZACKD_ENV_ROTATION_ORDER[(scene_index + i) % len(_ZACKD_ENV_ROTATION_ORDER)]
-        for i in range(len(_ZACKD_ENV_ROTATION_ORDER))
+        rotation_order[(scene_index + i) % len(rotation_order)]
+        for i in range(len(rotation_order))
     ]
     for strict_cap, strict_primary in ((True, True), (True, False), (False, False)):
         cands = [e for e in rotated if _ok(e, strict_cap=strict_cap, strict_primary=strict_primary)]
         if cands:
             return min(cands, key=lambda e: middle_env_counts.get(e, 0))
-    return default_env
+    return rotation_order[0]
 
 
 def _select_distinct_mood(
@@ -1052,7 +1666,9 @@ def _assign_scene_visual_diversity(
 
     raw_pool = list(resolve_topic_rig_pool(title=title, slug=topic_slug, sub_niche=sub_niche))
     is_evergreen = (topic_slug or "").strip().lower() in _ZACKD_EVERGREEN_SPECS
-    if primary_rig in _ZACKD_ALL_RIGS and (primary_rig in raw_pool or is_evergreen or not (title or topic_slug)):
+    if primary_rig in _ZACKD_ALL_RIGS and (
+        primary_rig == "custom_diorama" or primary_rig in raw_pool or is_evergreen or not (title or topic_slug)
+    ):
         resolved_primary_rig = primary_rig
     else:
         resolved_primary_rig = raw_pool[0] if raw_pool else "receipt_printer"
@@ -1062,11 +1678,24 @@ def _assign_scene_visual_diversity(
         if cand not in topic_pool:
             topic_pool.append(cand)
 
-    resolved_primary_env = (
-        primary_env
-        if primary_env in _ZACKD_ALL_ENVIRONMENTS
-        else resolve_default_environment(resolved_primary_rig)  # type: ignore[arg-type]
+    custom_env_rotation: tuple[str, ...] | None = (
+        resolve_topic_env_rotation(title, topic_slug, sub_niche, resolved_primary_rig)
+        if resolved_primary_rig == "custom_diorama"
+        else None
     )
+    if custom_env_rotation is not None:
+        if primary_env in custom_env_rotation and (
+            primary_env != "bank_vault_desk" or custom_env_rotation[0] == "bank_vault_desk"
+        ):
+            resolved_primary_env = primary_env
+        else:
+            resolved_primary_env = custom_env_rotation[0]
+    else:
+        resolved_primary_env = (
+            primary_env
+            if primary_env in _ZACKD_ALL_ENVIRONMENTS
+            else resolve_default_environment(resolved_primary_rig)  # type: ignore[arg-type]
+        )
     resolved_primary_cutaway = (
         primary_cutaway if primary_cutaway in _ZACKD_VALID_CUTAWAYS else _ZACKD_CUTAWAY_ROTATION[0]
     )
@@ -1082,7 +1711,7 @@ def _assign_scene_visual_diversity(
     forbid_hard_match = (
         sum(
             1
-            for s in scenes[1:]
+            for s in scenes
             if str(s.get("transition_in") or "").strip().lower() == "hard_match"
         )
         > 1
@@ -1090,6 +1719,7 @@ def _assign_scene_visual_diversity(
 
     used_counts: dict[str, int] = {}
     last_used_idx: dict[str, int] = {}
+    used_hero_parts: set[str] = set()
     middle_env_counts: dict[str, int] = {}
     mood_counts: dict[str, int] = {}
     cutaway_counts: dict[str, int] = {}
@@ -1100,6 +1730,9 @@ def _assign_scene_visual_diversity(
     prev_mood: str | None = None
     prev_cutaway: str | None = None
     prev_trans: str | None = None
+    prev_layout: str | None = None
+    prev_surface: str | None = None
+    prev_backdrop: str | None = None
 
     for idx, sc in enumerate(scenes):
         raw_rig = str(sc.get("visual_rig") or "").strip().lower()
@@ -1123,29 +1756,42 @@ def _assign_scene_visual_diversity(
 
         is_opener = idx == 0
         is_closer = total > 1 and idx == total - 1
-        relevant_explicit_rig = (
-            explicit_rig if (explicit_rig is not None and (explicit_rig in topic_pool or not (title or topic_slug))) else None
+        wants_custom = (
+            explicit_rig == "custom_diorama"
+            or (explicit_rig is None and isinstance(sc.get("custom_3d_scene"), dict))
+            or (explicit_rig is None and resolved_primary_rig == "custom_diorama")
         )
-
-        if is_opener:
-            rig = relevant_explicit_rig or resolved_primary_rig
+        if wants_custom:
+            rig = "custom_diorama"
         else:
-            rig = _select_choreographed_rig(
-                explicit_rig=relevant_explicit_rig,
-                topic_pool=topic_pool,
-                used_counts=used_counts,
-                last_used_idx=last_used_idx,
-                prev_rig=prev_rig,
-                scene_index=idx,
-                total_scenes=total,
-                avoid_rig=resolved_primary_rig if (is_closer and len(topic_pool) > 2) else None,
+            relevant_explicit_rig = (
+                explicit_rig if (explicit_rig is not None and (explicit_rig in topic_pool or not (title or topic_slug))) else None
             )
+            if is_opener:
+                rig = relevant_explicit_rig or resolved_primary_rig
+            else:
+                rig = _select_choreographed_rig(
+                    explicit_rig=relevant_explicit_rig,
+                    topic_pool=topic_pool,
+                    used_counts=used_counts,
+                    last_used_idx=last_used_idx,
+                    prev_rig=prev_rig,
+                    scene_index=idx,
+                    total_scenes=total,
+                    avoid_rig=resolved_primary_rig if (is_closer and len(topic_pool) > 2) else None,
+                )
 
-        reused_rig = used_counts.get(rig, 0) > 0
+        reused_rig = (rig != "custom_diorama") and (used_counts.get(rig, 0) > 0)
         sc["visual_rig"] = rig
-        used_counts[rig] = used_counts.get(rig, 0) + 1
-        last_used_idx[rig] = idx
+        if rig != "custom_diorama":
+            used_counts[rig] = used_counts.get(rig, 0) + 1
+            last_used_idx[rig] = idx
 
+        sc_env_rotation = (
+            custom_env_rotation or resolve_topic_env_rotation(title, topic_slug, sub_niche, rig)
+            if rig == "custom_diorama"
+            else None
+        )
         sc_env = _select_distinct_environment(
             explicit_env=explicit_env,
             rig=rig,
@@ -1156,6 +1802,7 @@ def _assign_scene_visual_diversity(
             total_scenes=total,
             is_opener=is_opener,
             is_closer=is_closer,
+            env_rotation=sc_env_rotation,
         )
         sc["environment_id"] = sc_env
         if not is_opener and not is_closer:
@@ -1227,6 +1874,29 @@ def _assign_scene_visual_diversity(
             sc["prop_items"] = cleaned_items
         elif derived_props.get("prop_items"):
             sc["prop_items"] = derived_props["prop_items"]
+
+        if rig == "custom_diorama" or isinstance(sc.get("custom_3d_scene"), dict):
+            built_3d = synthesize_custom_3d_scene(
+                title=title,
+                topic_slug=topic_slug,
+                sub_niche=sub_niche,
+                scene_type=str(sc.get("scene_type") or "stat_counter"),
+                narration=str(sc.get("narration") or ""),
+                data=sc,
+                scene_index=idx,
+                total_scenes=total,
+                existing=sc.get("custom_3d_scene"),
+                used_hero_parts=used_hero_parts,
+                prev_layout=prev_layout,
+                prev_surface=prev_surface,
+                prev_backdrop=prev_backdrop,
+            )
+            sc["custom_3d_scene"] = built_3d
+            hero_part = built_3d["parts"][0]["part"]
+            used_hero_parts.add(hero_part)
+            prev_layout = built_3d["layout"]
+            prev_surface = built_3d["surfaceFinish"]
+            prev_backdrop = built_3d["backdropStyle"]
 
         if isinstance(sc.get("show_character"), bool):
             show_char = sc["show_character"]
@@ -1304,25 +1974,36 @@ def _resolve_zackd_fields(
     cand_outfit = (raw_outfit_hex or "").strip()
     cand_focus = _strip_dashes(raw_focus or "")[:64]
 
-    if cand_rig in _ZACKD_ALL_RIGS and (cand_rig in topic_pool or is_evergreen or not (title or topic_slug)):
+    if cand_rig in _ZACKD_ALL_RIGS and (
+        cand_rig == "custom_diorama" or cand_rig in topic_pool or is_evergreen or not (title or topic_slug)
+    ):
         rig = cand_rig
     elif fallback["visual_rig"] in topic_pool or is_evergreen:
         rig = fallback["visual_rig"]
     else:
         rig = topic_pool[0] if topic_pool else fallback["visual_rig"]
 
-    default_env = (
-        fallback.get("environment_id")
-        if rig == fallback["visual_rig"] and fallback.get("environment_id") in _ZACKD_ALL_ENVIRONMENTS
-        else resolve_default_environment(rig)  # type: ignore[arg-type]
-    )
-    rerouted_or_specialist = (cand_rig != rig) or (rig in _DOMAIN_SPECIALIST_RIGS)
-    if rerouted_or_specialist and cand_env != default_env:
-        resolved_env = default_env
-    elif cand_env in _ZACKD_ALL_ENVIRONMENTS:
-        resolved_env = cand_env
+    if rig == "custom_diorama":
+        env_rotation = resolve_topic_env_rotation(title, topic_slug, sub_niche, rig)
+        if cand_env in env_rotation and (
+            cand_env != "bank_vault_desk" or env_rotation[0] == "bank_vault_desk"
+        ):
+            resolved_env = cand_env
+        else:
+            resolved_env = env_rotation[0]
     else:
-        resolved_env = default_env
+        default_env = (
+            fallback.get("environment_id")
+            if rig == fallback["visual_rig"] and fallback.get("environment_id") in _ZACKD_ALL_ENVIRONMENTS
+            else resolve_default_environment(rig)  # type: ignore[arg-type]
+        )
+        rerouted_or_specialist = (cand_rig != rig) or (rig in _DOMAIN_SPECIALIST_RIGS)
+        if rerouted_or_specialist and cand_env != default_env:
+            resolved_env = default_env
+        elif cand_env in _ZACKD_ALL_ENVIRONMENTS:
+            resolved_env = cand_env
+        else:
+            resolved_env = default_env
     resolved_mood = (
         cand_mood
         if cand_mood in _ZACKD_VALID_LIGHTING_MOODS
@@ -2051,6 +2732,8 @@ def _dto_scene_to_dict(sc: GeminiSceneDTO) -> dict[str, Any]:
     sc_rig = (sc.visual_rig or "").strip().lower()
     if sc_rig in _ZACKD_ALL_RIGS:
         payload["visual_rig"] = sc_rig
+    elif sc.custom_3d_scene is not None:
+        payload["visual_rig"] = "custom_diorama"
     sc_env = (sc.environment_id or "").strip().lower()
     if sc_env in _ZACKD_ALL_ENVIRONMENTS:
         payload["environment_id"] = sc_env
@@ -2097,6 +2780,32 @@ def _dto_scene_to_dict(sc: GeminiSceneDTO) -> dict[str, Any]:
     for p_key in ("prop_title", "prop_metric", "prop_sublabel", "prop_items"):
         if not payload.get(p_key) and derived_props.get(p_key):
             payload[p_key] = derived_props[p_key]
+    if sc.custom_3d_scene is not None:
+        raw_3d = sc.custom_3d_scene.model_dump()
+        parts_converted = []
+        for p in raw_3d.get("parts") or []:
+            if not isinstance(p, dict):
+                continue
+            parts_converted.append(
+                {
+                    "part": p.get("part"),
+                    "role": p.get("role"),
+                    "finish": p.get("finish"),
+                    "motion": p.get("motion"),
+                    "label": _clip_ui_text(_strip_dashes(p.get("label") or ""), 20) or None,
+                    "value": _clip_ui_text(_strip_dashes(p.get("value") or ""), 16) or None,
+                    "fillRatio": p.get("fill_ratio"),
+                }
+            )
+        payload["custom_3d_scene"] = {
+            "layout": raw_3d.get("layout"),
+            "surfaceFinish": raw_3d.get("surface_finish"),
+            "backdropStyle": raw_3d.get("backdrop_style"),
+            "accentHex": raw_3d.get("accent_hex"),
+            "secondaryHex": raw_3d.get("secondary_hex"),
+            "propGroupTag": _clip_ui_text(_strip_dashes(raw_3d.get("prop_group_tag") or ""), 32) or None,
+            "parts": parts_converted,
+        }
     if sc.broll_query and sc.broll_query.strip():
         payload["broll_query"] = _strip_dashes(sc.broll_query.strip())[:60]
     clean_sfx = (sc.sfx or "").strip().lower()
@@ -2330,7 +3039,7 @@ STORYTELLING & RETENTION ARCHITECTURE (CRITICAL — 4-BEAT STORY LOOP):
 4. DEADPAN @ZACKDFILMS 3D CUTAWAY SETS + UPPER AMERICAN MARKUP PROOF CARDS (6 to 8 snappy scenes, 7 ideal, 55 to 155 words total, sweet spot ~75-115 words, ~20-30 seconds):
    - DUAL-LAYER SYNC: Every frame pairs an **upper American Markup proof card** (crisp numbers, receipts, splits, charts, `callout_metric` <=24 chars, zero em/en-dashes) with a **lower grounded 3D cutaway set** acting out the physical cause-and-effect named in your spoken voiceover.
    - Write calm, confident, deadpan voiceover (zero hype filler, zero dead air) following ONE physical-to-economic chain across 1.5 to 2.5s visual cuts: `"what happens when..."` / immediate consumer action (Scene 0) -> hidden internal cross-section cutaway reveal (`sfx="xray_scan"` on Scene 1!) -> exact dollar/percentage flow (`A -> B` twist) -> visible real economic result -> clean seamless loop closer matching Scene 0's lighting & set.
-   - PER-SCENE 3D METADATA: Set explicit `scene_type`, `visual_rig`, `environment_id`, `cutaway_style`, `lighting_mood`, `camera_framing`, `transition_in`, `show_character`, `character_mood`, `character_prop`, `prop_title`, `prop_metric`, `prop_sublabel`, `prop_variant`, `prop_items`, and close-up foley `sfx` on EVERY scene. Pick **6 to 8 DISTINCT topic-relevant rigs (ZERO repeated `visual_rig`s inside any Short!)** from the 16 archetypes matching this story's real domain (`tax_match_vault` for IRS/retirement/401k/taxes/Social Security, `housing_deed_model` for rent/mortgage/real estate/property tax, `utility_grid_meter` for electric/power grid/EV/telecom bills, `vehicle_dealer_lift` for car dealers/auto loans/rideshare, `filing_ledger_press` / `medical_billing_desk` for legal/SEC/medical, `airline_cabin_seat` for flights/travel, `stock_ticker_tower` for markets, `shipping_container` for tariffs/freight, `drive_thru_kiosk` for fast food/delivery, `ai_chip_server` for AI/chips, `card_terminal` for cards/banks, `subscription_vault` for memberships, `shrink_package` ONLY for grocery/packaging/shrinkflation, `receipt_printer` / `money_flow_scale` for billing/splits). Change `environment_id`, `lighting_mood`, AND `cutaway_style` across consecutive middle scenes (never stamp identical values across all scenes!), never repeat the same `(visual_rig, camera_framing)` pair back-to-back, and NEVER spam `"hard_match"` transitions (use kinetic `"dolly_through"`, `"whip_left"`, `"crane_tilt"`, `"whip_right"`, `"iris_reveal"`, `"light_leak_warm"`). Ground EVERY `prop_title`/`prop_metric`/`prop_sublabel`/`prop_items` row in THIS scene's real numbers (zero placeholders like "CRUNCH 18 OZ" or "$100" when the topic is an $800/hr legal bill). Match `environment_id` across all 12 sets (keeping Scene 0 & final closer matched for replay loop), and pair physical beats with close-up foley `sfx` (`hook_hit` S0, `xray_scan` S1 cutaway reveal, `card_tap`, `printer_zip`, `coin_clink`, `vault_latch`, `stamp`, `tick`, `whoosh` on closer).
+   - PER-SCENE 3D METADATA: Set explicit `scene_type`, `visual_rig`, `custom_3d_scene` (when `visual_rig="custom_diorama"`), `environment_id`, `cutaway_style`, `lighting_mood`, `camera_framing`, `transition_in`, `show_character`, `character_mood`, `character_prop`, `prop_title`, `prop_metric`, `prop_sublabel`, `prop_variant`, `prop_items`, and close-up foley `sfx` on EVERY scene. **PREFER bespoke `visual_rig="custom_diorama"` + `custom_3d_scene` assemblies tailored to this topic's exact physical objects** across scenes (e.g. Starbucks: `coffee_cup_cutaway`+`smartphone_slate`+`siphon_pipe_manifold`; Ozempic/pharma: `pharma_autoinjector_pen`+`pharma_vial_tray`+`prescription_bottle`; Nvidia/data center: `gpu_heatsink_module`+`water_cooling_tower`; gas/oil: `fuel_pump_unit`+`oil_barrel_drum`; streaming/TV: `curved_tv_monitor`; tickets/concerts: `ticket_kiosk_gate`; student debt: `graduation_cap_scroll`; solar/EV: `solar_panel_array`/`ev_battery_pack`; sneakers: `sneaker_display_box`; groceries/soda: `grocery_carton_pack`/`aluminum_soda_can`), optionally pairing 1-2 specialist rigs when directly native (`tax_match_vault`, `housing_deed_model`, `airline_cabin_seat`, `vehicle_dealer_lift`, `utility_grid_meter`, `medical_billing_desk`). NEVER repeat the primary hero part (`parts[0].part`) across a Short! Change `layout`, `surface_finish`, `backdrop_style`, `environment_id`, `lighting_mood`, AND `cutaway_style` across consecutive middle scenes (never stamp identical values across all scenes!), never repeat the same `(visual_rig, camera_framing)` pair back-to-back on non-custom rigs, and NEVER spam `"hard_match"` transitions (use kinetic `"dolly_through"`, `"whip_left"`, `"crane_tilt"`, `"whip_right"`, `"iris_reveal"`, `"light_leak_warm"`). Ground EVERY `prop_title`/`prop_metric`/`prop_sublabel`/`prop_items` row and every `custom_3d_scene.parts[*].label`/`value` in THIS scene's real numbers (zero placeholders like "CRUNCH 18 OZ" or "$100" when the topic is an $800/hr legal bill). Match `environment_id` across all 12 sets (keeping Scene 0 & final closer matched for replay loop), and pair physical beats with close-up foley `sfx` (`hook_hit` S0, `xray_scan` S1 cutaway reveal, `card_tap`, `printer_zip`, `coin_clink`, `vault_latch`, `stamp`, `tick`, `whoosh` on closer).
    - COMMA-BRIDGED CONTINUITY: Split flowing spoken sentences across 1.5-2.5s visual whip-cuts by ending a scene's narration on a comma "," and continuing seamlessly in the next scene so audio never pauses while the 3D rig and card swap!
    - EXACT NUMERIC PARITY: Every spoken dollar/percent/count MUST match the upper card stats digit-for-digit ("$1.6 billion" spoken = "$1.6B" on screen).
    - Scene 0 (`hook_split`): 5 to 9 spoken words (~1.6-2.1s) in punchy 2nd-person cause-and-effect shock ("What happens when you pay cash?", "You're paying $38 extra...") sparking Stakes + Big Question immediately — NEVER close the curiosity gap early with "because", "which means", or "therefore", NEVER echo `headline` words (Show X on screen, Say Y in audio), and NEVER use calm 3rd-person corporate statements ("Amazon removes friction..."). Set `sfx="hook_hit"`, pick matching `hook_variant` (`price_shock`, `receipt_zoom`, `split_stack`, `spotlight_stat`), and keep `broll_query` populated with a vivid physical US object/retail action for compatibility (NEVER "phone", "app", "screen", or "analytics").
@@ -2350,7 +3059,7 @@ FIELD ENUM & LENGTH CONTRACT:
 - `hook_style`: one of "contrarian_myth", "shock_metric", "hidden_mechanism", "costly_mistake"
 - `sub_niche`: one of "us_business_money", "consumer_economics", "fintech_and_cards", "ai_business_models", "big_tech_money"
 - `visual_mode`: `"clay_cartoon"` (human shopper/everyday habit topics) or `"macro_object"` (machines, cards, packaging, chips, ledgers, flows)
-- `visual_rig`: choose from all 16 domain archetypes: `"card_terminal"`, `"receipt_printer"`, `"shrink_package"`, `"subscription_vault"`, `"money_flow_scale"`, `"ai_chip_server"`, `"stock_ticker_tower"`, `"airline_cabin_seat"`, `"medical_billing_desk"`, `"drive_thru_kiosk"`, `"shipping_container"`, `"filing_ledger_press"`, `"tax_match_vault"`, `"housing_deed_model"`, `"utility_grid_meter"`, `"vehicle_dealer_lift"`
+- `visual_rig`: PREFER `"custom_diorama"` paired with `custom_3d_scene` (unique per-scene hero part from the 28-part catalog tailored to THIS topic!), or pair 1-2 directly native specialist rigs from the 16 archetypes: `"card_terminal"`, `"receipt_printer"`, `"shrink_package"`, `"subscription_vault"`, `"money_flow_scale"`, `"ai_chip_server"`, `"stock_ticker_tower"`, `"airline_cabin_seat"`, `"medical_billing_desk"`, `"drive_thru_kiosk"`, `"shipping_container"`, `"filing_ledger_press"`, `"tax_match_vault"`, `"housing_deed_model"`, `"utility_grid_meter"`, `"vehicle_dealer_lift"`
 - `environment_id`: grounded US set matching the story, one of `"retail_checkout"`, `"grocery_aisle"`, `"bank_vault_desk"`, `"datacenter_aisle"`, `"subscription_office"`, `"warehouse_scale_bay"`, `"trading_floor_wall"`, `"airport_gate_desk"`, `"clinic_pharmacy_counter"`, `"port_customs_dock"`, `"treasury_audit_room"`, `"suburban_street_plot"`
 - `lighting_mood`: `"warm_retail"`, `"cold_tech"`, `"noir_vault"`, `"clinical_white"`, `"market_neon"`, `"daylight_terminal"`, or `"amber_industrial"` (rotate across consecutive scenes!)
 - `character_outfit_hex`: curated hex outfit color like `"#2B6CB0"`, `"#B45309"`, `"#0F766E"`, `"#6D28D9"`, `"#BE123C"`, or `"#334155"`

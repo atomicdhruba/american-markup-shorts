@@ -60,6 +60,92 @@ VisualRigId = Literal[
     "housing_deed_model",
     "utility_grid_meter",
     "vehicle_dealer_lift",
+    "custom_diorama",
+]
+DioramaLayout = Literal[
+    "hero_center",
+    "duo_comparison",
+    "flow_pipeline",
+    "cutaway_chamber",
+    "stack_vs_board",
+    "scale_fulcrum",
+]
+StudioSurfaceFinish = Literal[
+    "walnut_wood",
+    "brushed_steel",
+    "slate_marble",
+    "matte_concrete",
+    "obsidian_glass",
+    "clinical_corian",
+]
+StudioBackdropStyle = Literal[
+    "vertical_louvers",
+    "grid_blueprint",
+    "vault_ribs",
+    "tile_wall",
+    "server_perforated",
+    "clean_studio",
+]
+StudioPartFinish = Literal[
+    "brushed_steel",
+    "anodized_dark",
+    "matte_ceramic",
+    "smoked_glass",
+    "copper_brass",
+    "pharma_amber",
+    "clinical_white",
+    "cash_green",
+    "alert_coral",
+    "ice_cyan",
+    "gold_alloy",
+]
+StudioPartMotion = Literal[
+    "float_inspect",
+    "spin_mechanism",
+    "piston_compress",
+    "fluid_fill",
+    "flow_stream",
+    "needle_surge",
+    "xray_explode",
+    "stamp_impact",
+]
+StudioPartRole = Literal[
+    "hero",
+    "left",
+    "right",
+    "conduit",
+    "board",
+    "accent",
+]
+StudioPartKind = Literal[
+    "coffee_cup_cutaway",
+    "pharma_autoinjector_pen",
+    "pharma_vial_tray",
+    "gpu_heatsink_module",
+    "water_cooling_tower",
+    "fuel_pump_unit",
+    "oil_barrel_drum",
+    "smartphone_slate",
+    "curved_tv_monitor",
+    "prescription_bottle",
+    "grocery_carton_pack",
+    "aluminum_soda_can",
+    "sneaker_display_box",
+    "graduation_cap_scroll",
+    "airplane_tail_fin",
+    "ev_battery_pack",
+    "solar_panel_array",
+    "ticket_kiosk_gate",
+    "hydraulic_press_head",
+    "gear_mechanism_box",
+    "siphon_pipe_manifold",
+    "balance_beam_scale",
+    "led_price_billboard",
+    "bar_pillar_cluster",
+    "gauge_dial_console",
+    "coin_mint_stack",
+    "cash_bale_palette",
+    "dossier_stamp_rig",
 ]
 EnvironmentId = Literal[
     "retail_checkout",
@@ -135,7 +221,7 @@ _ZACKD_VALID_RIGS: frozenset[str] = frozenset(
         "money_flow_scale",
     }
 )
-# Full 16-archetype schema contract accepted by Pydantic models & validators.
+# Full 16 specialist rigs + custom_diorama schema contract accepted by Pydantic models & validators.
 _ZACKD_ALL_RIGS: frozenset[str] = _ZACKD_VALID_RIGS | frozenset(
     {
         "stock_ticker_tower",
@@ -148,8 +234,101 @@ _ZACKD_ALL_RIGS: frozenset[str] = _ZACKD_VALID_RIGS | frozenset(
         "housing_deed_model",
         "utility_grid_meter",
         "vehicle_dealer_lift",
+        "custom_diorama",
     }
 )
+_DIORAMA_LAYOUTS: tuple[DioramaLayout, ...] = (
+    "hero_center",
+    "duo_comparison",
+    "flow_pipeline",
+    "cutaway_chamber",
+    "stack_vs_board",
+    "scale_fulcrum",
+)
+_STUDIO_SURFACE_FINISHES: tuple[StudioSurfaceFinish, ...] = (
+    "walnut_wood",
+    "brushed_steel",
+    "slate_marble",
+    "matte_concrete",
+    "obsidian_glass",
+    "clinical_corian",
+)
+_STUDIO_BACKDROP_STYLES: tuple[StudioBackdropStyle, ...] = (
+    "vertical_louvers",
+    "grid_blueprint",
+    "vault_ribs",
+    "tile_wall",
+    "server_perforated",
+    "clean_studio",
+)
+_STUDIO_PART_FINISHES: tuple[StudioPartFinish, ...] = (
+    "brushed_steel",
+    "anodized_dark",
+    "matte_ceramic",
+    "smoked_glass",
+    "copper_brass",
+    "pharma_amber",
+    "clinical_white",
+    "cash_green",
+    "alert_coral",
+    "ice_cyan",
+    "gold_alloy",
+)
+_STUDIO_PART_MOTIONS: tuple[StudioPartMotion, ...] = (
+    "float_inspect",
+    "spin_mechanism",
+    "piston_compress",
+    "fluid_fill",
+    "flow_stream",
+    "needle_surge",
+    "xray_explode",
+    "stamp_impact",
+)
+_STUDIO_PART_ROLES: tuple[StudioPartRole, ...] = (
+    "hero",
+    "left",
+    "right",
+    "conduit",
+    "board",
+    "accent",
+)
+_STUDIO_PART_KINDS: tuple[StudioPartKind, ...] = (
+    "coffee_cup_cutaway",
+    "pharma_autoinjector_pen",
+    "pharma_vial_tray",
+    "gpu_heatsink_module",
+    "water_cooling_tower",
+    "fuel_pump_unit",
+    "oil_barrel_drum",
+    "smartphone_slate",
+    "curved_tv_monitor",
+    "prescription_bottle",
+    "grocery_carton_pack",
+    "aluminum_soda_can",
+    "sneaker_display_box",
+    "graduation_cap_scroll",
+    "airplane_tail_fin",
+    "ev_battery_pack",
+    "solar_panel_array",
+    "ticket_kiosk_gate",
+    "hydraulic_press_head",
+    "gear_mechanism_box",
+    "siphon_pipe_manifold",
+    "balance_beam_scale",
+    "led_price_billboard",
+    "bar_pillar_cluster",
+    "gauge_dial_console",
+    "coin_mint_stack",
+    "cash_bale_palette",
+    "dossier_stamp_rig",
+)
+_VALID_DIORAMA_LAYOUTS: frozenset[str] = frozenset(_DIORAMA_LAYOUTS)
+_VALID_STUDIO_SURFACES: frozenset[str] = frozenset(_STUDIO_SURFACE_FINISHES)
+_VALID_STUDIO_BACKDROPS: frozenset[str] = frozenset(_STUDIO_BACKDROP_STYLES)
+_VALID_STUDIO_PART_FINISHES: frozenset[str] = frozenset(_STUDIO_PART_FINISHES)
+_VALID_STUDIO_PART_MOTIONS: frozenset[str] = frozenset(_STUDIO_PART_MOTIONS)
+_VALID_STUDIO_PART_ROLES: frozenset[str] = frozenset(_STUDIO_PART_ROLES)
+_VALID_STUDIO_PART_KINDS: frozenset[str] = frozenset(_STUDIO_PART_KINDS)
 _ZACKD_VALID_ENVIRONMENTS: frozenset[str] = frozenset(
     {
         "retail_checkout",
@@ -239,6 +418,7 @@ _ZACKD_DEFAULT_ENV_BY_RIG: dict[VisualRigId, EnvironmentId] = {
     "housing_deed_model": "suburban_street_plot",
     "utility_grid_meter": "warehouse_scale_bay",
     "vehicle_dealer_lift": "port_customs_dock",
+    "custom_diorama": "bank_vault_desk",
 }
 # Broad non-grocery analytical fallback rigs used only when a Short exceeds its 6-rig domain pool
 # or Long-Form cooldown needs extra distinct sets without leaking cereal boxes into finance/IRS topics.
@@ -327,6 +507,336 @@ _ZACKD_TOPIC_RIG_POOLS: tuple[tuple[tuple[str, ...], tuple[VisualRigId, ...]], .
     (
         ("tax", "taxes"),
         ("tax_match_vault", "filing_ledger_press", "subscription_vault", "money_flow_scale", "stock_ticker_tower", "receipt_printer"),
+    ),
+)
+
+_ZACKD_TOPIC_ENV_ROTATIONS: tuple[tuple[tuple[str, ...], tuple[EnvironmentId, ...]], ...] = (
+    (
+        (
+            "housing",
+            "rent",
+            "mortgage",
+            "real estate",
+            "property tax",
+            "home insurance",
+            "homeowner",
+            "homeowners",
+            "landlord",
+            "apartment",
+            "lease",
+        ),
+        ("suburban_street_plot", "bank_vault_desk", "treasury_audit_room", "subscription_office"),
+    ),
+    (
+        (
+            "ozempic",
+            "wegovy",
+            "glp-1",
+            "glp1",
+            "mounjaro",
+            "zepbound",
+            "insulin",
+            "pharma",
+            "pharmacy",
+            "pbm",
+            "prescription",
+            "medication",
+            "drug",
+            "drugs",
+            "pill",
+            "hospital",
+            "hospitals",
+            "clinic",
+            "doctor",
+            "medical",
+            "healthcare",
+            "er bill",
+            "copay",
+            "deductible",
+            "health insurance",
+            "novo nordisk",
+            "eli lilly",
+            "pfizer",
+            "autoinjector",
+            "injection",
+        ),
+        (
+            "clinic_pharmacy_counter",
+            "treasury_audit_room",
+            "datacenter_aisle",
+            "warehouse_scale_bay",
+            "subscription_office",
+        ),
+    ),
+    (
+        (
+            "irs",
+            "retirement",
+            "401k",
+            "401(k)",
+            "roth",
+            "saver",
+            "savers",
+            "pension",
+            "social security",
+            "medicare",
+            "treasury",
+            "paycheck",
+            "refund",
+            "payroll",
+            "ira",
+            "tax return",
+            "tax refund",
+            "tax credit",
+            "tax bracket",
+            "income tax",
+            "capital gains",
+        ),
+        ("treasury_audit_room", "bank_vault_desk", "subscription_office", "trading_floor_wall"),
+    ),
+    (
+        (
+            "airline",
+            "airlines",
+            "flight",
+            "flights",
+            "airport",
+            "tsa",
+            "boeing",
+            "plane",
+            "baggage",
+            "carry-on",
+            "delta",
+            "united",
+            "american airlines",
+            "spirit",
+            "frontier",
+            "overbooking",
+            "hotel",
+            "resort fee",
+            "airbnb",
+            "ticket",
+            "tickets",
+            "ticketmaster",
+            "live nation",
+            "concert",
+            "concerts",
+            "stadium",
+            "travel",
+        ),
+        ("airport_gate_desk", "retail_checkout", "trading_floor_wall", "subscription_office"),
+    ),
+    (
+        (
+            "nvidia",
+            "gpu",
+            "gpus",
+            "h100",
+            "h200",
+            "blackwell",
+            "cuda",
+            "chip",
+            "chips",
+            "semiconductor",
+            "tsmc",
+            "amd",
+            "intel",
+            "data center",
+            "datacenter",
+            "cooling water",
+            "cooling",
+            "openai",
+            "chatgpt",
+            "anthropic",
+            "claude",
+            "ai",
+            "cloud",
+            "server",
+            "compute",
+            "token",
+            "tokens",
+            "inference",
+            "llm",
+            "water bill",
+            "internet",
+            "broadband",
+            "microsoft",
+            "apple",
+        ),
+        (
+            "datacenter_aisle",
+            "warehouse_scale_bay",
+            "trading_floor_wall",
+            "port_customs_dock",
+            "treasury_audit_room",
+        ),
+    ),
+    (
+        (
+            "gas",
+            "gasoline",
+            "oil",
+            "crude",
+            "opec",
+            "fuel",
+            "refinery",
+            "diesel",
+            "petrol",
+            "barrel",
+            "solar",
+            "rooftop",
+            "ev",
+            "electric vehicle",
+            "ev charging",
+            "tesla",
+            "battery",
+            "charging",
+            "power grid",
+            "utility",
+            "utilities",
+            "electric",
+            "electricity",
+            "power bill",
+            "energy",
+            "car",
+            "cars",
+            "vehicle",
+            "vehicles",
+            "auto",
+            "auto insurance",
+            "car insurance",
+            "dealer",
+            "dealership",
+            "dealerships",
+            "car loan",
+            "auto loan",
+            "automobile",
+            "uber",
+            "lyft",
+            "rideshare",
+        ),
+        (
+            "port_customs_dock",
+            "warehouse_scale_bay",
+            "suburban_street_plot",
+            "trading_floor_wall",
+            "retail_checkout",
+        ),
+    ),
+    (
+        ("insurance",),
+        (
+            "clinic_pharmacy_counter",
+            "treasury_audit_room",
+            "datacenter_aisle",
+            "warehouse_scale_bay",
+            "subscription_office",
+        ),
+    ),
+    (
+        (
+            "starbucks",
+            "coffee",
+            "cafe",
+            "latte",
+            "espresso",
+            "dunkin",
+            "frappuccino",
+            "beverage",
+            "tea",
+            "stored value",
+            "mcdonald",
+            "mcdonalds",
+            "fast food",
+            "drive-thru",
+            "burger",
+            "doordash",
+            "ubereats",
+            "grubhub",
+            "delivery",
+            "restaurant",
+            "diner",
+            "tipping",
+            "tip screen",
+            "tip screens",
+            "self checkout",
+            "grocery",
+            "groceries",
+            "supermarket",
+            "cereal",
+            "shrinkflation",
+            "shrink",
+            "ounce",
+            "ounces",
+            "oz",
+            "chip bag",
+            "snack bag",
+            "soda",
+            "cola",
+            "pepsi",
+            "coke",
+            "costco",
+            "walmart",
+            "target",
+            "carton",
+            "milk",
+            "egg",
+            "eggs",
+            "retail",
+            "sneaker",
+            "sneakers",
+            "nike",
+            "shoe",
+            "shoes",
+            "printer ink",
+            "ink",
+            "toner",
+            "cartridge",
+            "coffee pod",
+            "keurig",
+            "razor",
+        ),
+        (
+            "retail_checkout",
+            "grocery_aisle",
+            "subscription_office",
+            "warehouse_scale_bay",
+            "bank_vault_desk",
+        ),
+    ),
+    (
+        (
+            "credit card",
+            "debit card",
+            "interchange",
+            "visa",
+            "mastercard",
+            "amex",
+            "chase",
+            "sapphire",
+            "bnpl",
+            "pay-in-4",
+            "klarna",
+            "affirm",
+            "cash back",
+            "cashback",
+            "cash purchase",
+            "swipe",
+            "stripe",
+            "fintech",
+        ),
+        (
+            "retail_checkout",
+            "subscription_office",
+            "warehouse_scale_bay",
+            "bank_vault_desk",
+            "treasury_audit_room",
+            "trading_floor_wall",
+        ),
+    ),
+    (
+        ("tax", "taxes"),
+        ("treasury_audit_room", "bank_vault_desk", "subscription_office", "trading_floor_wall"),
     ),
 )
 
@@ -434,6 +944,64 @@ _ZACKD_EVERGREEN_ENVS: dict[str, EnvironmentId] = {
 def resolve_default_environment(rig: VisualRigId) -> EnvironmentId:
     """Map a visual rig deterministically to its grounded real-world US set."""
     return _ZACKD_DEFAULT_ENV_BY_RIG.get(rig, "retail_checkout")
+
+
+def resolve_topic_env_rotation(
+    title: str,
+    topic_slug: str = "",
+    sub_niche: str = "consumer_economics",
+    rig: str = "custom_diorama",
+) -> tuple[EnvironmentId, ...]:
+    """Return a story-coherent ordered studio environment rotation for a topic domain."""
+    blob = f" {title or ''} {(topic_slug or '').replace('-', ' ')} ".lower()
+    for keywords, envs in _ZACKD_TOPIC_ENV_ROTATIONS:
+        if any(_has_keyword(blob, kw) for kw in keywords):
+            return envs
+
+    niche = (sub_niche or "").strip().lower()
+    if niche in {
+        "ai_business_models",
+        "big_tech_money",
+        "ai_architecture",
+        "internet_infrastructure",
+        "chip_hardware",
+    }:
+        return (
+            "datacenter_aisle",
+            "warehouse_scale_bay",
+            "trading_floor_wall",
+            "port_customs_dock",
+            "treasury_audit_room",
+        )
+    if niche == "fintech_and_cards":
+        return (
+            "retail_checkout",
+            "subscription_office",
+            "warehouse_scale_bay",
+            "bank_vault_desk",
+            "treasury_audit_room",
+            "trading_floor_wall",
+        )
+    if niche == "us_business_money":
+        return (
+            "treasury_audit_room",
+            "bank_vault_desk",
+            "subscription_office",
+            "trading_floor_wall",
+        )
+    if rig and rig != "custom_diorama":
+        default_env = resolve_default_environment(rig)  # type: ignore[arg-type]
+        return (default_env, *(e for e in _ZACKD_ENV_ROTATION_ORDER if e != default_env))
+    return (
+        "retail_checkout",
+        "grocery_aisle",
+        "subscription_office",
+        "warehouse_scale_bay",
+        "bank_vault_desk",
+    )
+
+
+_resolve_topic_env_rotation = resolve_topic_env_rotation
 
 
 def resolve_topic_rig_pool(
@@ -590,6 +1158,94 @@ def _clamp_hex_color(v: object) -> str | None:
     return clean if _HEX_COLOR_RE.match(clean) else None
 
 
+class Custom3DPartProps(BaseModel):
+    """Single procedural 3D studio assembly part mirroring Remotion Custom3DPartSchema."""
+
+    part: StudioPartKind
+    role: StudioPartRole | None = None
+    finish: StudioPartFinish | None = None
+    motion: StudioPartMotion | None = None
+    label: str | None = Field(default=None, max_length=20)
+    value: str | None = Field(default=None, max_length=16)
+    fillRatio: float | None = Field(default=None, ge=0.05, le=1.0)
+
+    @field_validator("role", mode="before")
+    @classmethod
+    def clamp_part_role(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = str(v).strip().lower()
+        return clean if clean in _VALID_STUDIO_PART_ROLES else None
+
+    @field_validator("finish", mode="before")
+    @classmethod
+    def clamp_part_finish(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = str(v).strip().lower()
+        return clean if clean in _VALID_STUDIO_PART_FINISHES else None
+
+    @field_validator("motion", mode="before")
+    @classmethod
+    def clamp_part_motion(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = str(v).strip().lower()
+        return clean if clean in _VALID_STUDIO_PART_MOTIONS else None
+
+    @field_validator("label", mode="before")
+    @classmethod
+    def clamp_part_label(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = _clean_no_dashes(v, 20)
+        return clean or None
+
+    @field_validator("value", mode="before")
+    @classmethod
+    def clamp_part_value(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = _clean_no_dashes(v, 16)
+        return clean or None
+
+    @field_validator("fillRatio", mode="before")
+    @classmethod
+    def clamp_part_fill_ratio(cls, v: object) -> float | None:
+        if v is None or v == "":
+            return None
+        try:
+            num = float(v)
+        except (TypeError, ValueError):
+            return None
+        return max(0.05, min(1.0, num))
+
+
+class Custom3DSceneProps(BaseModel):
+    """Per-scene bespoke procedural 3D diorama mirroring Remotion Custom3DSceneSchema."""
+
+    layout: DioramaLayout
+    surfaceFinish: StudioSurfaceFinish
+    backdropStyle: StudioBackdropStyle
+    accentHex: str | None = None
+    secondaryHex: str | None = None
+    propGroupTag: str | None = Field(default=None, max_length=32)
+    parts: list[Custom3DPartProps] = Field(..., min_length=2, max_length=4)
+
+    @field_validator("accentHex", "secondaryHex", mode="before")
+    @classmethod
+    def clamp_scene_hex(cls, v: object) -> str | None:
+        return _clamp_hex_color(v)
+
+    @field_validator("propGroupTag", mode="before")
+    @classmethod
+    def clamp_prop_group_tag(cls, v: object) -> str | None:
+        if v is None:
+            return None
+        clean = _clean_no_dashes(v, 32)
+        return clean or None
+
+
 class _SceneBase(BaseModel):
     """Common optional Zack D 3D & X-ray metadata shared across all scene templates."""
 
@@ -603,6 +1259,7 @@ class _SceneBase(BaseModel):
     prop_sublabel: str | None = Field(default=None, max_length=28)
     prop_variant: str | None = Field(default=None, max_length=24)
     prop_items: list[PropItemProps] | None = Field(default=None, max_length=4)
+    custom_3d_scene: Custom3DSceneProps | None = None
     lighting_mood: LightingMood | None = None
     camera_framing: CameraFraming | None = None
     show_character: bool | None = None
@@ -1178,6 +1835,7 @@ class RenderedSceneProps(BaseModel):
     propSublabel: str | None = None
     propVariant: str | None = None
     propItems: list[PropItemProps] | None = None
+    custom3dScene: Custom3DSceneProps | None = None
     lightingMood: LightingMood | None = None
     cameraFraming: CameraFraming | None = None
     showCharacter: bool | None = None

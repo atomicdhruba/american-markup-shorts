@@ -16,7 +16,113 @@ export type VisualRigId =
   | "tax_match_vault"
   | "housing_deed_model"
   | "utility_grid_meter"
-  | "vehicle_dealer_lift";
+  | "vehicle_dealer_lift"
+  | "custom_diorama";
+
+export type DioramaLayout =
+  | "hero_center"
+  | "duo_comparison"
+  | "flow_pipeline"
+  | "cutaway_chamber"
+  | "stack_vs_board"
+  | "scale_fulcrum";
+
+export type StudioSurfaceFinish =
+  | "walnut_wood"
+  | "brushed_steel"
+  | "slate_marble"
+  | "matte_concrete"
+  | "obsidian_glass"
+  | "clinical_corian";
+
+export type StudioBackdropStyle =
+  | "vertical_louvers"
+  | "grid_blueprint"
+  | "vault_ribs"
+  | "tile_wall"
+  | "server_perforated"
+  | "clean_studio";
+
+export type StudioPartFinish =
+  | "brushed_steel"
+  | "anodized_dark"
+  | "matte_ceramic"
+  | "smoked_glass"
+  | "copper_brass"
+  | "pharma_amber"
+  | "clinical_white"
+  | "cash_green"
+  | "alert_coral"
+  | "ice_cyan"
+  | "gold_alloy";
+
+export type StudioPartMotion =
+  | "float_inspect"
+  | "spin_mechanism"
+  | "piston_compress"
+  | "fluid_fill"
+  | "flow_stream"
+  | "needle_surge"
+  | "xray_explode"
+  | "stamp_impact";
+
+export type StudioPartRole =
+  | "hero"
+  | "left"
+  | "right"
+  | "conduit"
+  | "board"
+  | "accent";
+
+export type StudioPartKind =
+  | "coffee_cup_cutaway"
+  | "pharma_autoinjector_pen"
+  | "pharma_vial_tray"
+  | "gpu_heatsink_module"
+  | "water_cooling_tower"
+  | "fuel_pump_unit"
+  | "oil_barrel_drum"
+  | "smartphone_slate"
+  | "curved_tv_monitor"
+  | "prescription_bottle"
+  | "grocery_carton_pack"
+  | "aluminum_soda_can"
+  | "sneaker_display_box"
+  | "graduation_cap_scroll"
+  | "airplane_tail_fin"
+  | "ev_battery_pack"
+  | "solar_panel_array"
+  | "ticket_kiosk_gate"
+  | "hydraulic_press_head"
+  | "gear_mechanism_box"
+  | "siphon_pipe_manifold"
+  | "balance_beam_scale"
+  | "led_price_billboard"
+  | "bar_pillar_cluster"
+  | "gauge_dial_console"
+  | "coin_mint_stack"
+  | "cash_bale_palette"
+  | "dossier_stamp_rig";
+
+export interface Custom3DPartSpec {
+  readonly part: StudioPartKind;
+  readonly role?: StudioPartRole | null;
+  readonly finish?: StudioPartFinish | null;
+  readonly motion?: StudioPartMotion | null;
+  readonly label?: string | null;
+  readonly value?: string | null;
+  readonly fillRatio?: number | null;
+}
+
+export interface Custom3DSceneSpec {
+  readonly layout: DioramaLayout;
+  readonly surfaceFinish: StudioSurfaceFinish;
+  readonly backdropStyle: StudioBackdropStyle;
+  readonly accentHex?: string | null;
+  readonly secondaryHex?: string | null;
+  readonly propGroupTag?: string | null;
+  readonly parts: readonly Custom3DPartSpec[];
+}
 
 export type CameraBeat = "establishing" | "xray" | "result" | "aftermath";
 
@@ -130,6 +236,7 @@ export interface ZackDSceneInput {
   readonly visualRig?: VisualRigId | null;
   readonly environmentId?: EnvironmentId | null;
   readonly cutawayStyle?: CutawayStyle | null;
+  readonly custom3dScene?: Custom3DSceneSpec | null;
   readonly propTitle?: string | null;
   readonly propMetric?: string | null;
   readonly propSublabel?: string | null;
@@ -202,6 +309,7 @@ export interface SceneStageSlot {
   readonly characterProp: CharacterProp;
   readonly characterOutfitHex: string | null;
   readonly transitionIn: TransitionKind;
+  readonly custom3dScene?: Custom3DSceneSpec | null;
   readonly propTitle?: string;
   readonly propMetric?: string;
   readonly propSublabel?: string;
@@ -237,6 +345,7 @@ const VALID_RIGS: ReadonlySet<string> = new Set<VisualRigId>([
   "housing_deed_model",
   "utility_grid_meter",
   "vehicle_dealer_lift",
+  "custom_diorama",
 ]);
 
 const VALID_ENVIRONMENTS: ReadonlySet<string> = new Set<EnvironmentId>([
@@ -565,6 +674,8 @@ export function resolveDefaultEnvironment(rig: VisualRigId): EnvironmentId {
       return "warehouse_scale_bay";
     case "vehicle_dealer_lift":
       return "port_customs_dock";
+    case "custom_diorama":
+      return "bank_vault_desk";
     default:
       return "retail_checkout";
   }
@@ -586,6 +697,7 @@ function defaultCharacterPropForRig(rig: VisualRigId): CharacterProp {
     case "filing_ledger_press":
     case "tax_match_vault":
     case "housing_deed_model":
+    case "custom_diorama":
       return "dossier";
     case "medical_billing_desk":
     case "utility_grid_meter":
@@ -1206,10 +1318,13 @@ export function resolveSceneStagePlan(
     directive.topicRigPool && directive.topicRigPool.length > 0
       ? directive.topicRigPool
       : [directive.rig, fallbackSecondRig];
+  const autoPoolBase = pool.filter((r) => r !== "custom_diorama");
+  const autoPool: readonly VisualRigId[] =
+    autoPoolBase.length > 0 ? autoPoolBase : FALLBACK_NON_GROCERY_RIGS;
 
   if (!scenes.length) {
     const secondRig: VisualRigId =
-      pool.find((r) => r !== directive.rig) ??
+      autoPool.find((r) => r !== directive.rig) ??
       (directive.rig === "receipt_printer" ? "money_flow_scale" : "receipt_printer");
     const secondEnv = resolveDefaultEnvironment(secondRig);
     return [
@@ -1231,6 +1346,7 @@ export function resolveSceneStagePlan(
         characterProp: defaultCharacterPropForRig(directive.rig),
         characterOutfitHex: directive.characterOutfitHex,
         transitionIn: resolveTransitionKind(0),
+        custom3dScene: null,
         shotBeats: resolveDefaultShotBeats("establishing", directive.rig, directive.cutawayStyle),
         angleVariant: 0,
         showClayOverlay: directive.mode === "clay_cartoon",
@@ -1259,6 +1375,7 @@ export function resolveSceneStagePlan(
         characterProp: defaultCharacterPropForRig(secondRig),
         characterOutfitHex: directive.characterOutfitHex,
         transitionIn: resolveTransitionKind(1),
+        custom3dScene: null,
         shotBeats: resolveDefaultShotBeats("xray", secondRig, "exploded"),
         angleVariant: 1,
         showClayOverlay: false,
@@ -1350,14 +1467,14 @@ export function resolveSceneStagePlan(
         explicitRig ??
         pickPoolRig(
           null,
-          pool,
+          autoPool,
           rigCounts,
           usedRigs,
           recentRigs,
           prevRig,
           idx,
           enforceUniqueRigs,
-          pool.length > 2 ? firstRig : null
+          autoPool.length > 2 && firstRig !== "custom_diorama" ? firstRig : null
         );
       environmentId =
         explicitEnv ??
@@ -1377,7 +1494,7 @@ export function resolveSceneStagePlan(
         explicitRig ??
         pickPoolRig(
           null,
-          pool,
+          autoPool,
           rigCounts,
           usedRigs,
           recentRigs,
@@ -1429,12 +1546,15 @@ export function resolveSceneStagePlan(
 
     const derivedProps = derivePropDefaultsFromData(scene);
     const propVariant = scene.propVariant ? cleanNoDashes(scene.propVariant, 24).toLowerCase() : undefined;
+    const isCustomWithSpec = rig === "custom_diorama" && Boolean(scene.custom3dScene);
 
-    rigCounts[rig] = (rigCounts[rig] ?? 0) + 1;
+    if (!isCustomWithSpec) {
+      rigCounts[rig] = (rigCounts[rig] ?? 0) + 1;
+      usedRigs.add(rig);
+      recentRigs.push(rig);
+    }
     envCounts[environmentId] = (envCounts[environmentId] ?? 0) + 1;
-    usedRigs.add(rig);
-    recentRigs.push(rig);
-    prevRig = rig;
+    prevRig = isCustomWithSpec ? null : rig;
     prevEnv = environmentId;
     prevMood = lightingMood;
     prevCutaway = cutawayStyle;
@@ -1463,6 +1583,7 @@ export function resolveSceneStagePlan(
       characterProp,
       characterOutfitHex,
       transitionIn,
+      custom3dScene: scene.custom3dScene ?? null,
       propTitle: derivedProps.propTitle,
       propMetric: derivedProps.propMetric,
       propSublabel: derivedProps.propSublabel,

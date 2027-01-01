@@ -4561,7 +4561,8 @@ def test_zackd_visual_resolver_dto_and_xray_sfx(tmp_path) -> None:
     from scripts.generate_audio_assets import make_xray_scan
 
     assert len(_ZACKD_VALID_RIGS) == 6
-    assert len(_ZACKD_ALL_RIGS) == 16
+    assert len(_ZACKD_ALL_RIGS) == 17
+    assert "custom_diorama" in _ZACKD_ALL_RIGS
     assert len(_ZACKD_ALL_ENVIRONMENTS) == 12
     assert {
         "tax_match_vault",
@@ -4621,7 +4622,40 @@ def test_zackd_visual_resolver_dto_and_xray_sfx(tmp_path) -> None:
     assert fallback["visual_rig"] == "shrink_package"
     assert fallback["xray_focus"] == "locked refill margin"
 
-    bp = _demo_blueprint()
+    demo_bp = _demo_blueprint()
+    assert demo_bp.visual_mode == "macro_object"
+    assert demo_bp.visual_rig == "custom_diorama"
+    assert demo_bp.xray_focus == "3% hidden swipe toll"
+    assert demo_bp.scenes[1].sfx == "xray_scan"
+    assert len(demo_bp.scenes) == 7
+    assert len({sc.custom_3d_scene.parts[0].part for sc in demo_bp.scenes if sc.custom_3d_scene}) == 7
+
+    # Specialist-rig fintech blueprint copy preserving full legacy 16-rig choreography test coverage
+    bp = demo_bp.model_copy(
+        update={
+            "visual_rig": "card_terminal",
+            "scenes": [
+                sc.model_copy(
+                    update={
+                        "visual_rig": spec_rig,
+                        "custom_3d_scene": None,
+                    }
+                )
+                for sc, spec_rig in zip(
+                    demo_bp.scenes,
+                    (
+                        "card_terminal",
+                        "receipt_printer",
+                        "money_flow_scale",
+                        "subscription_vault",
+                        "filing_ledger_press",
+                        "stock_ticker_tower",
+                        "shipping_container",
+                    ),
+                )
+            ],
+        }
+    )
     assert bp.visual_mode == "macro_object"
     assert bp.visual_rig == "card_terminal"
     assert bp.xray_focus == "3% hidden swipe toll"
@@ -4841,7 +4875,27 @@ def test_zackd_non_repeating_middle_rigs_environments_shot_beats_and_foley() -> 
         assert len(set(routed_rigs)) >= 5
 
     # Explicit duplicate visual_rig overrides in middle scenes must still be broken cleanly
-    bp = _demo_blueprint()
+    raw_demo = _demo_blueprint()
+    bp = raw_demo.model_copy(
+        update={
+            "visual_rig": "card_terminal",
+            "scenes": [
+                sc.model_copy(update={"visual_rig": spec_rig, "custom_3d_scene": None})
+                for sc, spec_rig in zip(
+                    raw_demo.scenes,
+                    (
+                        "card_terminal",
+                        "receipt_printer",
+                        "money_flow_scale",
+                        "subscription_vault",
+                        "filing_ledger_press",
+                        "stock_ticker_tower",
+                        "shipping_container",
+                    ),
+                )
+            ],
+        }
+    )
     forced_dup_scenes = []
     for i, s in enumerate(bp.scenes):
         data = s.model_dump(exclude={"scene_type", "sfx"})
@@ -6476,7 +6530,868 @@ def test_ensure_telegram_size_mp4_skips_small_and_squeezes_oversized(tmp_path, m
     assert big.exists()  # Original master file kept untouched for YouTube upload
 
 
+def test_custom_diorama_schema_aliases_and_remotion_json_contract() -> None:
+    import re
+    from pipeline.models import (
+        Custom3DSceneProps,
+        _DIORAMA_LAYOUTS,
+        _STUDIO_BACKDROP_STYLES,
+        _STUDIO_PART_FINISHES,
+        _STUDIO_PART_KINDS,
+        _STUDIO_PART_MOTIONS,
+        _STUDIO_PART_ROLES,
+        _STUDIO_SURFACE_FINISHES,
+        _ZACKD_ALL_RIGS,
+    )
+    from pipeline.script_generator import (
+        Custom3DPartDTO,
+        Custom3DSceneDTO,
+        GeminiBlueprintDTO,
+        GeminiSceneDTO,
+        HookSplitPayload,
+        LoopCloserPayload,
+        ReceiptBreakdownPayload,
+        ReceiptLineItemPayload,
+        StatCounterPayload,
+        DollarSplitPayload,
+        DollarSplitSegmentPayload,
+        _dto_to_blueprint,
+    )
+    from pipeline.main import _apply_zackd_props
+    from pipeline.models import RemotionProps, RenderedSceneProps
 
+    assert "custom_diorama" in _ZACKD_ALL_RIGS
+    assert len(_STUDIO_PART_KINDS) == 28
+    assert len(_DIORAMA_LAYOUTS) == 6
+    assert len(_STUDIO_SURFACE_FINISHES) == 6
+    assert len(_STUDIO_BACKDROP_STYLES) == 6
+    assert len(_STUDIO_PART_FINISHES) == 11
+    assert len(_STUDIO_PART_MOTIONS) == 8
+    assert len(_STUDIO_PART_ROLES) == 6
+
+    # Both snake_case and camelCase accepted on DTOs
+    snake_dto = Custom3DSceneDTO.model_validate(
+        {
+            "layout": "hero_center",
+            "surface_finish": "walnut_wood",
+            "backdrop_style": "tile_wall",
+            "accent_hex": "#10B981",
+            "secondary_hex": "#F59E0B",
+            "prop_group_tag": "starbucks\u2014float",
+            "parts": [
+                {"part": "coffee_cup_cutaway", "role": "hero", "label": "Float\u2014Pool", "value": "$1.8B\u20130%", "fill_ratio": 0.8},
+                {"part": "smartphone_slate", "role": "conduit", "label": "App Balance", "value": "$1.8B", "fill_ratio": 1.5},
+            ],
+        }
+    )
+    assert snake_dto.surface_finish == "walnut_wood"
+    assert snake_dto.backdrop_style == "tile_wall"
+    assert snake_dto.parts[0].fill_ratio == 0.8
+
+    camel_dto = Custom3DSceneDTO.model_validate(
+        {
+            "layout": "duo_comparison",
+            "surfaceFinish": "clinical_corian",
+            "backdropStyle": "grid_blueprint",
+            "accentHex": "#06B6D4",
+            "secondaryHex": "#F43F5E",
+            "propGroupTag": "ozempic_glp1",
+            "parts": [
+                {"part": "pharma_autoinjector_pen", "role": "left", "label": "US Price", "value": "$936", "fillRatio": 0.9},
+                {"part": "pharma_vial_tray", "role": "right", "label": "EU Price", "value": "$93", "fillRatio": 0.2},
+            ],
+        }
+    )
+    assert camel_dto.surface_finish == "clinical_corian"
+    assert camel_dto.backdrop_style == "grid_blueprint"
+    assert camel_dto.parts[1].fill_ratio == 0.2
+
+    # Custom3DSceneProps strips em/en-dashes and clamps fillRatio/lengths cleanly
+    clean_model = Custom3DSceneProps.model_validate(
+        {
+            "layout": "hero_center",
+            "surfaceFinish": "walnut_wood",
+            "backdropStyle": "tile_wall",
+            "accentHex": "#10B981",
+            "secondaryHex": "#F59E0B",
+            "propGroupTag": "long\u2014tag\u2013" + ("x" * 40),
+            "parts": [
+                {"part": "coffee_cup_cutaway", "label": "A\u2014B " + ("L" * 30), "value": "5\u201315% " + ("9" * 20), "fillRatio": 0.01},
+                {"part": "smartphone_slate", "label": "App", "value": "$1.8B", "fillRatio": 2.4},
+            ],
+        }
+    )
+    assert len(clean_model.propGroupTag or "") <= 32
+    assert "\u2014" not in (clean_model.propGroupTag or "")
+    assert "\u2013" not in (clean_model.propGroupTag or "")
+    assert len(clean_model.parts[0].label or "") <= 20
+    assert len(clean_model.parts[0].value or "") <= 16
+    assert "\u2014" not in (clean_model.parts[0].label or "")
+    assert "\u2013" not in (clean_model.parts[0].value or "")
+    assert clean_model.parts[0].fillRatio == 0.05
+    assert clean_model.parts[1].fillRatio == 1.0
+
+    # Gemini DTO omitting visual_rig while supplying custom_3d_scene defaults to custom_diorama
+    # and _apply_zackd_props preserves custom_diorama + lifts camelCase custom3dScene JSON contract
+    dto = GeminiBlueprintDTO(
+        hook_style="hidden_mechanism",
+        sub_niche="consumer_economics",
+        accent_color="#10B981",
+        title="How Starbucks Holds $1.8B in Gift Card Float",
+        description="Starbucks collects billions in prepaid app deposits before serving a latte.",
+        tags=["starbucks", "coffee", "float", "gift card", "business"],
+        pinned_comment="Smart bank model or free loan from coffee fans?",
+        visual_mode="macro_object",
+        visual_rig="custom_diorama",
+        scenes=[
+            GeminiSceneDTO(
+                scene_type="hook_split",
+                narration="What happens when you load fifty dollars onto Starbucks?",
+                sfx="hook_hit",
+                custom_3d_scene=snake_dto,
+                hook_split=HookSplitPayload(
+                    kicker="COFFEE BANK",
+                    headline="PREPAID $1.8B FLOAT",
+                    left_label="You See",
+                    left_value="$50 App",
+                    right_label="Starbucks",
+                    right_value="$1.8B Cash",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="receipt_breakdown",
+                narration="Every prepaid reload pools inside corporate cash reserves before one cup pours,",
+                sfx="xray_scan",
+                visual_rig="custom_diorama",
+                custom_3d_scene=Custom3DSceneDTO(
+                    layout="hero_center",
+                    surface_finish="walnut_wood",
+                    backdrop_style="tile_wall",
+                    parts=[
+                        Custom3DPartDTO(part="coffee_cup_cutaway", label="DUP HERO", value="$1.8B"),
+                        Custom3DPartDTO(part="cash_bale_palette", label="Cash Float", value="$1.8B"),
+                    ],
+                ),
+                receipt_breakdown=ReceiptBreakdownPayload(
+                    receipt_title="APP DEPOSIT LEDGER",
+                    items=[
+                        ReceiptLineItemPayload(label="Active Cards", amount="$1.6B", highlight=True, tag="FLOAT"),
+                        ReceiptLineItemPayload(label="Unredeemed", amount="$0.2B", highlight=False, tag="BREAKAGE"),
+                    ],
+                    total_label="Stored Cash",
+                    total_value="$1.8B",
+                    stamp_text="ZERO INTEREST",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="dollar_split",
+                narration="leaving zero percent interest owed to shoppers while funding store growth,",
+                sfx="coin_clink",
+                visual_rig="custom_diorama",
+                dollar_split=DollarSplitPayload(
+                    split_title="STORED VALUE SPLIT",
+                    total_bill="$1.8B",
+                    segments=[
+                        DollarSplitSegmentPayload(label="Active Load", share_pct=89, display_amount="$1.6B", highlight=True),
+                        DollarSplitSegmentPayload(label="Breakage", share_pct=11, display_amount="$0.2B", highlight=False),
+                    ],
+                    footnote="Annual stored value liability",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="stat_counter",
+                narration="turning forgotten gift cards into pure operating profit for Starbucks every single year,",
+                sfx="tick",
+                visual_rig="custom_diorama",
+                stat_counter=StatCounterPayload(
+                    eyebrow="INTEREST PAID",
+                    number_prefix="",
+                    target_number=0,
+                    number_suffix="%",
+                    decimals=0,
+                    caption="Paid to prepaid coffee app balances",
+                ),
+            ),
+            GeminiSceneDTO(
+                scene_type="loop_closer",
+                narration="making your morning latte run work like a bank which explains",
+                sfx="whoosh",
+                visual_rig="custom_diorama",
+                loop_closer=LoopCloserPayload(
+                    takeaway_label="COFFEE FLOAT",
+                    payoff_headline="Prepaid Apps Act Like Free Loans",
+                    loop_prompt="CHECK YOUR BALANCE ->",
+                ),
+            ),
+        ],
+    )
+    bp = _dto_to_blueprint(dto, topic_slug="evergreen-starbucks-stored-float-bank")
+    assert bp.visual_rig == "custom_diorama"
+    assert all(sc.visual_rig == "custom_diorama" for sc in bp.scenes)
+    assert all(sc.custom_3d_scene is not None for sc in bp.scenes)
+    heroes = [sc.custom_3d_scene.parts[0].part for sc in bp.scenes if sc.custom_3d_scene]
+    assert len(set(heroes)) == 5, f"Duplicate hero survived deduplication: {heroes}"
+    assert heroes[0] == "coffee_cup_cutaway"
+
+    remotion_props = _apply_zackd_props(
+        RemotionProps(
+            runId="custom-3d-json-check",
+            fps=30,
+            totalDurationInFrames=450,
+            accentColor="#10B981",
+            seriesBadge="AMERICAN MARKUP",
+            musicFile="sfx/ambient_bed.wav",
+            scenes=[
+                RenderedSceneProps(
+                    scene_type=sc.scene_type,
+                    durationInFrames=90,
+                    startFrame=i * 90,
+                    audioFile=f"render_audio/scene_{i}.wav",
+                    sfx=sc.sfx,
+                    captions=[],
+                    data=sc.model_dump(exclude={"scene_type", "sfx"}),
+                )
+                for i, sc in enumerate(bp.scenes)
+            ],
+        ),
+        bp,
+        topic_slug="evergreen-starbucks-stored-float-bank",
+        topic_title=bp.title,
+    )
+    assert remotion_props.visualRig == "custom_diorama"
+    dumped = remotion_props.model_dump(mode="json")
+    for idx, sc_json in enumerate(dumped["scenes"]):
+        assert sc_json["visualRig"] == "custom_diorama"
+        c3d = sc_json["custom3dScene"]
+        assert c3d is not None
+        assert set(c3d.keys()) == {
+            "layout",
+            "surfaceFinish",
+            "backdropStyle",
+            "accentHex",
+            "secondaryHex",
+            "propGroupTag",
+            "parts",
+        }
+        assert re.match(r"^#[0-9A-Fa-f]{6}$", c3d["accentHex"])
+        assert re.match(r"^#[0-9A-Fa-f]{6}$", c3d["secondaryHex"])
+        assert 2 <= len(c3d["parts"]) <= 4
+        for p in c3d["parts"]:
+            assert set(p.keys()) == {"part", "role", "finish", "motion", "label", "value", "fillRatio"}
+            assert p["part"] in _STUDIO_PART_KINDS
+            assert p["label"] is None or (len(p["label"]) <= 20 and "\u2014" not in p["label"] and "\u2013" not in p["label"])
+            assert p["value"] is None or (len(p["value"]) <= 16 and "\u2014" not in p["value"] and "\u2013" not in p["value"])
+            assert p["fillRatio"] is None or (0.05 <= p["fillRatio"] <= 1.0)
+        if idx > 0:
+            prev_c3d = dumped["scenes"][idx - 1]["custom3dScene"]
+            assert c3d["layout"] != prev_c3d["layout"]
+            assert c3d["surfaceFinish"] != prev_c3d["surfaceFinish"]
+            assert c3d["backdropStyle"] != prev_c3d["backdropStyle"]
+
+
+def test_custom_diorama_unique_per_topic_kits_and_zero_repeats() -> None:
+    from pipeline.main import _apply_zackd_props
+    from pipeline.models import RemotionProps, RenderedSceneProps
+    from pipeline.script_generator import (
+        BarChartPayload,
+        BarItemPayload,
+        DollarSplitPayload,
+        DollarSplitSegmentPayload,
+        GeminiBlueprintDTO,
+        GeminiSceneDTO,
+        HookSplitPayload,
+        LoopCloserPayload,
+        ReceiptBreakdownPayload,
+        ReceiptLineItemPayload,
+        StatCounterPayload,
+        _dto_to_blueprint,
+    )
+
+    topic_cases = [
+        ("ozempic", "Why Ozempic Pens Cost $936 in the US", "consumer_economics", "pharma_autoinjector_pen", "$936"),
+        ("starbucks", "How Starbucks Holds $1.8B in Gift Card Float", "fintech_and_cards", "coffee_cup_cutaway", "$1.8B"),
+        ("nvidia", "Why Nvidia AI Data Centers Use Cooling Water", "ai_business_models", "gpu_heatsink_module", "30M gal"),
+        ("irs", "Why the IRS Adds 50 Percent to Retirement", "us_business_money", "dossier_stamp_rig", "+$1,000"),
+        ("housing", "Why Your Monthly Mortgage Payment Jumped 38%", "consumer_economics", "hydraulic_press_head", "+38%"),
+    ]
+
+    hero_sets: dict[str, set[str]] = {}
+    opening_heroes: dict[str, str] = {}
+
+    for key, title, sub_niche, expected_hero0, hook_metric in topic_cases:
+        dto = GeminiBlueprintDTO(
+            hook_style="hidden_mechanism",
+            sub_niche=sub_niche,
+            accent_color="#22C55E",
+            title=title,
+            description=f"Breakdown of {title} unit economics in America.",
+            tags=["american markup", "economics", "pricing", "us money", key],
+            pinned_comment="Fair market pricing or hidden consumer markup?",
+            visual_mode="macro_object",
+            visual_rig="custom_diorama",
+            scenes=[
+                GeminiSceneDTO(
+                    scene_type="hook_split",
+                    narration="What really drives this bill higher every month?",
+                    sfx="hook_hit",
+                    visual_rig="custom_diorama",
+                    transition_in="hard_match",
+                    hook_split=HookSplitPayload(
+                        kicker="HIDDEN MATH",
+                        headline="WHO KEEPS THE MARGIN",
+                        left_label="Base Cost",
+                        left_value="$10",
+                        right_label="You Pay",
+                        right_value=hook_metric,
+                    ),
+                ),
+                GeminiSceneDTO(
+                    scene_type="receipt_breakdown",
+                    narration="Line items stack rebates, overhead, and hidden charges onto the consumer invoice,",
+                    sfx="xray_scan",
+                    visual_rig="custom_diorama",
+                    transition_in="hard_match",
+                    receipt_breakdown=ReceiptBreakdownPayload(
+                        receipt_title="COST BREAKDOWN",
+                        items=[
+                            ReceiptLineItemPayload(label="Direct Cost", amount="$20", highlight=False, tag="BASE"),
+                            ReceiptLineItemPayload(label="Markup Layer", amount=hook_metric, highlight=True, tag="MARGIN"),
+                        ],
+                        total_label="Total Billed",
+                        total_value=hook_metric,
+                        stamp_text="MARKUP",
+                    ),
+                ),
+                GeminiSceneDTO(
+                    scene_type="dollar_split",
+                    narration="funneling most of each dollar straight to the dominant middleman or holder,",
+                    sfx="coin_clink",
+                    visual_rig="custom_diorama",
+                    dollar_split=DollarSplitPayload(
+                        split_title="DOLLAR FLOW SPLIT",
+                        total_bill=hook_metric,
+                        segments=[
+                            DollarSplitSegmentPayload(label="Holder", share_pct=70, display_amount="70%", highlight=True),
+                            DollarSplitSegmentPayload(label="Direct", share_pct=30, display_amount="30%", highlight=False),
+                        ],
+                        footnote="Primary cost split",
+                    ),
+                ),
+                GeminiSceneDTO(
+                    scene_type="stat_counter",
+                    narration="locking in pricing power that keeps household costs elevated every year,",
+                    sfx="tick",
+                    visual_rig="custom_diorama",
+                    stat_counter=StatCounterPayload(
+                        eyebrow="MARKUP SHARE",
+                        number_prefix="",
+                        target_number=70,
+                        number_suffix="%",
+                        decimals=0,
+                        caption="Share captured above direct unit cost",
+                    ),
+                ),
+                GeminiSceneDTO(
+                    scene_type="bar_chart",
+                    narration="while alternative buyers pay far less for the exact same underlying product,",
+                    sfx="stamp",
+                    visual_rig="custom_diorama",
+                    bar_chart=BarChartPayload(
+                        chart_title="US VS BENCHMARK",
+                        bars=[
+                            BarItemPayload(label="Benchmark", value=30, display_value="30%", highlight=False),
+                            BarItemPayload(label="US Cost", value=70, display_value="70%", highlight=True),
+                        ],
+                        footnote="Normalized cost comparison",
+                    ),
+                ),
+                GeminiSceneDTO(
+                    scene_type="loop_closer",
+                    narration="creating the exact price wedge behind every bill which explains",
+                    sfx="whoosh",
+                    visual_rig="custom_diorama",
+                    loop_closer=LoopCloserPayload(
+                        takeaway_label="FOLLOW THE MATH",
+                        payoff_headline="Hidden Layers Drive Your Bill",
+                        loop_prompt="CHECK THE BREAKDOWN ->",
+                    ),
+                ),
+            ],
+        )
+        bp = _dto_to_blueprint(dto, topic_slug=f"topic-{key}")
+        assert all(sc.visual_rig == "custom_diorama" for sc in bp.scenes)
+
+        applied = _apply_zackd_props(
+            RemotionProps(
+                runId=f"run-{key}",
+                fps=30,
+                totalDurationInFrames=540,
+                accentColor="#22C55E",
+                seriesBadge="AMERICAN MARKUP",
+                musicFile="sfx/ambient_bed.wav",
+                scenes=[
+                    RenderedSceneProps(
+                        scene_type=sc.scene_type,
+                        durationInFrames=90,
+                        startFrame=i * 90,
+                        audioFile=f"render_audio/scene_{i}.wav",
+                        sfx=sc.sfx,
+                        captions=[],
+                        data=sc.model_dump(exclude={"scene_type", "sfx"}),
+                    )
+                    for i, sc in enumerate(bp.scenes)
+                ],
+            ),
+            bp,
+            topic_slug=f"topic-{key}",
+            topic_title=title,
+        )
+
+        heroes = [sc.custom3dScene.parts[0].part for sc in applied.scenes if sc.custom3dScene]
+        assert len(heroes) == 6
+        assert len(set(heroes)) == 6, f"{key}: repeated hero part in {heroes}"
+        assert heroes[0] == expected_hero0, f"{key}: expected hero0={expected_hero0}, got {heroes}"
+        opening_heroes[key] = heroes[0]
+        hero_sets[key] = set(heroes)
+
+        for i, sc in enumerate(applied.scenes):
+            c3d = sc.custom3dScene
+            assert c3d is not None
+            parts_list = [p.part for p in c3d.parts]
+            assert len(set(parts_list)) == len(parts_list), f"{key} scene {i}: duplicate part in scene {parts_list}"
+            assert sc.transitionIn != "hard_match", f"{key} scene {i}: hard_match leaked"
+            if i > 0:
+                prev = applied.scenes[i - 1]
+                assert prev.custom3dScene is not None
+                assert c3d.layout != prev.custom3dScene.layout
+                assert c3d.surfaceFinish != prev.custom3dScene.surfaceFinish
+                assert c3d.backdropStyle != prev.custom3dScene.backdropStyle
+                assert sc.environmentId != prev.environmentId
+                assert sc.cutawayStyle != prev.cutawayStyle
+                if i < len(applied.scenes) - 1:
+                    assert sc.lightingMood != prev.lightingMood
+
+        # Hook scene carries grounded topic metric in its 3D part labels/values
+        hook_values = " ".join(p.value or "" for p in applied.scenes[0].custom3dScene.parts)
+        assert hook_metric in hook_values, f"{key}: expected {hook_metric} in hook 3D parts {hook_values}"
+
+    # All 5 core topic families open with unique bespoke hero objects and distinct part sets
+    assert len(set(opening_heroes.values())) == 5
+    keys = list(hero_sets.keys())
+    for i in range(len(keys)):
+        for j in range(i + 1, len(keys)):
+            assert hero_sets[keys[i]] != hero_sets[keys[j]], f"Identical hero sets for {keys[i]} and {keys[j]}"
+
+    # Additional domain spot-checks from the 28-part catalog
+    from pipeline.script_generator import synthesize_custom_3d_scene
+
+    extra_checks = [
+        ("Why Gas Station Prices Lag Oil Drops", "fuel_pump_unit"),
+        ("Why Netflix Raised Ad-Free TV Plans", "curved_tv_monitor"),
+        ("Why Concert Tickets Add 35% Fees", "ticket_kiosk_gate"),
+        ("Why US Student Debt Topped $1.7 Trillion", "graduation_cap_scroll"),
+        ("Why Rooftop Solar Loans Add Hidden Fees", "solar_panel_array"),
+        ("Why EV Battery Packs Drive Repair Bills", "ev_battery_pack"),
+        ("Why Limited Sneaker Drops Cost $400", "sneaker_display_box"),
+        ("Why Grocery Cartons Keep Shrinking", "grocery_carton_pack"),
+        ("Why Canned Soda Prices Doubled", "aluminum_soda_can"),
+        ("Why Delta Flights Charge $65 Carry-Ons", "airplane_tail_fin"),
+    ]
+    for title, expected_part in extra_checks:
+        built = synthesize_custom_3d_scene(title=title, scene_index=0, total_scenes=6)
+        assert built["parts"][0]["part"] == expected_part, f"{title}: got {built['parts'][0]['part']}"
+
+
+def test_custom_diorama_demo_and_longform_preserve_bespoke_scenes() -> None:
+    from pipeline.main import _apply_zackd_props, _demo_blueprint
+    from pipeline.models import RemotionProps, RenderedSceneProps
+    from pipeline.longform import LongFormBlueprintDTO, LongFormChapterDTO, _dto_to_longform_blueprint
+    from pipeline.script_generator import GeminiSceneDTO, HookSplitPayload, LoopCloserPayload, StatCounterPayload
+
+    demo = _demo_blueprint()
+    demo_props = _apply_zackd_props(
+        RemotionProps(
+            runId="demo-custom-diorama",
+            fps=30,
+            totalDurationInFrames=len(demo.scenes) * 90,
+            accentColor="#22C55E",
+            seriesBadge="AMERICAN MARKUP",
+            musicFile="sfx/ambient_pulse.wav",
+            scenes=[
+                RenderedSceneProps(
+                    scene_type=sc.scene_type,
+                    durationInFrames=90,
+                    startFrame=i * 90,
+                    audioFile=f"render_audio/scene_{i}.wav",
+                    sfx=sc.sfx,
+                    captions=[],
+                    data=sc.model_dump(exclude={"scene_type", "sfx"}),
+                )
+                for i, sc in enumerate(demo.scenes)
+            ],
+        ),
+        demo,
+        topic_slug="evergreen-credit-card-interchange-fees",
+        topic_title=demo.title,
+    )
+    assert demo_props.visualRig == "custom_diorama"
+    assert all(sc.visualRig == "custom_diorama" for sc in demo_props.scenes)
+    demo_heroes = [sc.custom3dScene.parts[0].part for sc in demo_props.scenes if sc.custom3dScene]
+    assert len(demo_heroes) == 7
+    assert len(set(demo_heroes)) == 7
+    for i in range(1, len(demo_props.scenes)):
+        curr = demo_props.scenes[i]
+        prev = demo_props.scenes[i - 1]
+        assert curr.custom3dScene.layout != prev.custom3dScene.layout
+        assert curr.custom3dScene.surfaceFinish != prev.custom3dScene.surfaceFinish
+        assert curr.custom3dScene.backdropStyle != prev.custom3dScene.backdropStyle
+        assert curr.environmentId != prev.environmentId
+        assert curr.cutawayStyle != prev.cutawayStyle
+        assert curr.transitionIn != "hard_match"
+
+    # Long-form 12-scene documentary preserves custom_diorama with zero repeated hero parts
+    lf_filler = (
+        "Every single month American drivers see pump prices jump far faster than crude oil futures drop, "
+        "because regional refining bottlenecks, state taxes, and station margin spreads absorb the swing before you fill up."
+    )
+    lf_dto = LongFormBlueprintDTO(
+        hook_style="hidden_mechanism",
+        sub_niche="consumer_economics",
+        accent_color="#F59E0B",
+        title="Why Gas Station Prices Rise Fast And Fall Slowly",
+        description="A deep dive into crude oil barrels, refinery spreads, and retail fuel pump pricing across America.",
+        tags=["gas prices", "oil barrel", "fuel pump", "refinery", "economics"],
+        pinned_comment="Is rocket-and-feather fuel pricing competition or lock-in?",
+        visual_mode="macro_object",
+        visual_rig="custom_diorama",
+        chapters=[
+            LongFormChapterDTO(
+                chapter_title=f"Chapter {ch_i + 1} Fuel Economics",
+                scenes=[
+                    GeminiSceneDTO(
+                        scene_type="hook_split" if (ch_i == 0 and sc_i == 0) else ("loop_closer" if (ch_i == 3 and sc_i == 2) else ("stat_counter" if sc_i % 2 == 0 else "callout_card")),
+                        narration=(
+                            "Why do pump prices spike overnight yet crawl down for weeks?"
+                            if (ch_i == 0 and sc_i == 0)
+                            else ("Next time crude oil tumbles, watch how slowly the street sign drops inside every neighborhood fuel station." if (ch_i == 3 and sc_i == 2) else lf_filler)
+                        ),
+                        sfx="hook_hit" if (ch_i == 0 and sc_i == 0) else ("whoosh" if (ch_i == 3 and sc_i == 2) else "tick"),
+                        visual_rig="custom_diorama",
+                        hook_split=HookSplitPayload(
+                            kicker="FUEL SPREAD",
+                            headline="CRUDE DROPS PUMP STAYS",
+                            left_label="Oil Drop",
+                            left_value="-20%",
+                            right_label="Pump Cut",
+                            right_value="-4%",
+                        ) if (ch_i == 0 and sc_i == 0) else None,
+                        loop_closer=LoopCloserPayload(
+                            takeaway_label="FUEL SPREAD",
+                            payoff_headline="Stations Delay Price Drops",
+                            loop_prompt="WATCH THE PUMP ->",
+                        ) if (ch_i == 3 and sc_i == 2) else None,
+                        stat_counter=StatCounterPayload(
+                            eyebrow=f"STEP {ch_i * 3 + sc_i}",
+                            number_prefix="$",
+                            target_number=3.5 + sc_i * 0.2,
+                            number_suffix="",
+                            decimals=2,
+                            caption="Average gallon price spread component",
+                        ) if not ((ch_i == 0 and sc_i == 0) or (ch_i == 3 and sc_i == 2)) and sc_i % 2 == 0 else None,
+                        callout_card={
+                            "badge": f"STAGE {ch_i + 1}",
+                            "headline": "Refinery Margins Hold Firm",
+                            "highlight_phrase": "+$0.45/GAL",
+                            "subtext": "Regional supply bottlenecks keep wholesale costs high.",
+                        } if not ((ch_i == 0 and sc_i == 0) or (ch_i == 3 and sc_i == 2)) and sc_i % 2 == 1 else None,
+                    )
+                    for sc_i in range(3)
+                ],
+            )
+            for ch_i in range(4)
+        ],
+    )
+    lf_bp = _dto_to_longform_blueprint(lf_dto, topic_slug="gas-pump-spread")
+    assert lf_bp.visual_rig == "custom_diorama"
+    assert len(lf_bp.scenes) == 12
+    assert all(sc.visual_rig == "custom_diorama" for sc in lf_bp.scenes)
+    lf_heroes = [sc.custom_3d_scene.parts[0].part for sc in lf_bp.scenes if sc.custom_3d_scene]
+    assert len(set(lf_heroes)) == 12
+    assert lf_heroes[0] == "fuel_pump_unit"
+    assert "oil_barrel_drum" in lf_heroes
+
+
+def test_custom_diorama_topic_env_rotation_and_distinct_part_labels() -> None:
+    from collections import Counter
+    from pipeline.main import _apply_zackd_props
+    from pipeline.models import RemotionProps, RenderedSceneProps, resolve_topic_env_rotation
+    from pipeline.script_generator import (
+        BarChartPayload,
+        BarItemPayload,
+        DollarSplitPayload,
+        DollarSplitSegmentPayload,
+        GeminiBlueprintDTO,
+        GeminiSceneDTO,
+        HookSplitPayload,
+        LoopCloserPayload,
+        ReceiptBreakdownPayload,
+        ReceiptLineItemPayload,
+        StatCounterPayload,
+        _dto_to_blueprint,
+        synthesize_custom_3d_scene,
+    )
+
+    assert resolve_topic_env_rotation("Why Ozempic Costs $936", "ozempic-us", "consumer_economics") == (
+        "clinic_pharmacy_counter",
+        "treasury_audit_room",
+        "datacenter_aisle",
+        "warehouse_scale_bay",
+        "subscription_office",
+    )
+    assert resolve_topic_env_rotation("Why Nvidia AI Centers Use Cooling Water", "nvidia-water", "ai_business_models") == (
+        "datacenter_aisle",
+        "warehouse_scale_bay",
+        "trading_floor_wall",
+        "port_customs_dock",
+        "treasury_audit_room",
+    )
+    assert resolve_topic_env_rotation("How Starbucks Holds $1.8B Float", "starbucks-float", "fintech_and_cards") == (
+        "retail_checkout",
+        "grocery_aisle",
+        "subscription_office",
+        "warehouse_scale_bay",
+        "bank_vault_desk",
+    )
+    assert resolve_topic_env_rotation("Why Gas Prices Spike", "gas-prices", "consumer_economics")[0] == "port_customs_dock"
+    assert resolve_topic_env_rotation("Why Mortgages Jumped", "mortgage-rates", "consumer_economics")[0] == "suburban_street_plot"
+    assert resolve_topic_env_rotation("Why IRS Matches 401k", "irs-match", "us_business_money")[0] == "treasury_audit_room"
+    assert resolve_topic_env_rotation("Why Ticketmaster Adds Fees", "live-tickets", "consumer_economics")[0] == "airport_gate_desk"
+
+    def _build_dto(title: str, sub_niche: str, bad_env: str, middle_env: str | None = None) -> GeminiBlueprintDTO:
+        return GeminiBlueprintDTO(
+            hook_style="hidden_mechanism",
+            sub_niche=sub_niche,
+            accent_color="#06B6D4",
+            title=title,
+            description=f"Breakdown of {title} unit economics in the United States.",
+            tags=["american markup", "economics", "pricing", "us money", "breakdown"],
+            pinned_comment="Fair pricing model or hidden markup?",
+            visual_mode="macro_object",
+            visual_rig="custom_diorama",
+            environment_id=bad_env,
+            scenes=[
+                GeminiSceneDTO(
+                    scene_type="hook_split",
+                    narration="What really drives this price gap inside America?",
+                    sfx="hook_hit",
+                    visual_rig="custom_diorama",
+                    environment_id=bad_env,
+                    hook_split=HookSplitPayload(
+                        kicker="PRICE GAP",
+                        headline="10X MARKUP GAP",
+                        left_label="Peer Price",
+                        left_value="$93",
+                        right_label="US List",
+                        right_value="$936",
+                    ),
+                ),
+                GeminiSceneDTO(
+                    scene_type="receipt_breakdown",
+                    narration="Intermediary rebates and pharmacy layers stack onto every single consumer invoice,",
+                    sfx="xray_scan",
+                    visual_rig="custom_diorama",
+                    environment_id=middle_env or "suburban_street_plot",
+                    receipt_breakdown=ReceiptBreakdownPayload(
+                        receipt_title="LIST VS NET",
+                        items=[
+                            ReceiptLineItemPayload(label="Base Drug", amount="$93", highlight=False, tag="NET"),
+                            ReceiptLineItemPayload(label="US Markup", amount="$843", highlight=True, tag="GAP"),
+                        ],
+                        total_label="List Price",
+                        total_value="$936",
+                        stamp_text="10X PRICE",
+                    ),
+                ),
+                GeminiSceneDTO(
+                    scene_type="dollar_split",
+                    narration="splitting each dollar across middlemen and rebate pools,",
+                    sfx="coin_clink",
+                    visual_rig="custom_diorama",
+                    environment_id=bad_env,
+                    dollar_split=DollarSplitPayload(
+                        split_title="DOLLAR SPLIT",
+                        total_bill="$936",
+                        segments=[
+                            DollarSplitSegmentPayload(label="Rebates", share_pct=60, display_amount="$562", highlight=True),
+                            DollarSplitSegmentPayload(label="Direct", share_pct=40, display_amount="$374", highlight=False),
+                        ],
+                        footnote="Primary list price breakdown",
+                    ),
+                ),
+                GeminiSceneDTO(
+                    scene_type="stat_counter",
+                    narration="leaving cash payers exposed to inflated sticker rates,",
+                    sfx="tick",
+                    visual_rig="custom_diorama",
+                    stat_counter=StatCounterPayload(
+                        eyebrow="GAP RATIO",
+                        number_prefix="",
+                        target_number=10,
+                        number_suffix="X",
+                        decimals=0,
+                        caption="US list price multiple versus benchmark",
+                    ),
+                ),
+                GeminiSceneDTO(
+                    scene_type="bar_chart",
+                    narration="far above what peer markets pay for the same unit,",
+                    sfx="stamp",
+                    visual_rig="custom_diorama",
+                    bar_chart=BarChartPayload(
+                        chart_title="US VS BENCHMARK",
+                        bars=[
+                            BarItemPayload(label="Benchmark", value=93, display_value="$93", highlight=False),
+                            BarItemPayload(label="US List", value=936, display_value="$936", highlight=True),
+                        ],
+                        footnote="Normalized unit cost",
+                    ),
+                ),
+                GeminiSceneDTO(
+                    scene_type="loop_closer",
+                    narration="explaining the hidden spread behind every bill which is why",
+                    sfx="whoosh",
+                    visual_rig="custom_diorama",
+                    environment_id=bad_env,
+                    loop_closer=LoopCloserPayload(
+                        takeaway_label="PRICE SPREAD",
+                        payoff_headline="Rebates Inflate Sticker Totals",
+                        loop_prompt="CHECK THE MATH ->",
+                    ),
+                ),
+            ],
+        )
+
+    def _apply(dto: GeminiBlueprintDTO, slug: str) -> RemotionProps:
+        bp = _dto_to_blueprint(dto, topic_slug=slug)
+        return _apply_zackd_props(
+            RemotionProps(
+                runId=f"env-check-{slug}",
+                fps=30,
+                totalDurationInFrames=540,
+                accentColor="#06B6D4",
+                seriesBadge="AMERICAN MARKUP",
+                musicFile="sfx/ambient_bed.wav",
+                scenes=[
+                    RenderedSceneProps(
+                        scene_type=sc.scene_type,
+                        durationInFrames=90,
+                        startFrame=i * 90,
+                        audioFile=f"render_audio/scene_{i}.wav",
+                        sfx=sc.sfx,
+                        captions=[],
+                        data=sc.model_dump(exclude={"scene_type", "sfx"}),
+                    )
+                    for i, sc in enumerate(bp.scenes)
+                ],
+            ),
+            bp,
+            topic_slug=slug,
+            topic_title=bp.title,
+        )
+
+    # 1. Ozempic / pharma: NEVER bank_vault_desk or suburban_street_plot; includes clinic_pharmacy_counter
+    oz_props = _apply(_build_dto("Why Ozempic Pens Cost $936 in the US", "consumer_economics", "bank_vault_desk", "suburban_street_plot"), "ozempic-us-gap")
+    oz_envs = [sc.environmentId for sc in oz_props.scenes]
+    assert "bank_vault_desk" not in oz_envs, oz_envs
+    assert "suburban_street_plot" not in oz_envs, oz_envs
+    assert "clinic_pharmacy_counter" in oz_envs, oz_envs
+    assert oz_props.environmentId == "clinic_pharmacy_counter"
+    assert oz_envs[0] == "clinic_pharmacy_counter"
+    for i in range(1, len(oz_envs)):
+        assert oz_envs[i] != oz_envs[i - 1], oz_envs
+    assert max(Counter(oz_envs[1:-1]).values()) <= 2, oz_envs
+
+    # 2. Nvidia / datacenter: opens with datacenter_aisle/warehouse_scale_bay, NEVER bank_vault_desk
+    nv_props = _apply(_build_dto("Why Nvidia AI Data Centers Use Cooling Water", "ai_business_models", "bank_vault_desk", "suburban_street_plot"), "nvidia-cooling-water")
+    nv_envs = [sc.environmentId for sc in nv_props.scenes]
+    assert "bank_vault_desk" not in nv_envs, nv_envs
+    assert "suburban_street_plot" not in nv_envs, nv_envs
+    assert nv_envs[0] in {"datacenter_aisle", "warehouse_scale_bay"}, nv_envs
+    assert nv_props.environmentId in {"datacenter_aisle", "warehouse_scale_bay"}
+    for i in range(1, len(nv_envs)):
+        assert nv_envs[i] != nv_envs[i - 1], nv_envs
+    assert max(Counter(nv_envs[1:-1]).values()) <= 2, nv_envs
+
+    # 3. Starbucks / coffee / retail: bank_vault_desk never overrides opener away from retail_checkout,
+    #    but is allowed cleanly as a middle proof set.
+    sb_props = _apply(_build_dto("How Starbucks Holds $1.8B in Gift Card Float", "fintech_and_cards", "bank_vault_desk", "bank_vault_desk"), "starbucks-float")
+    sb_envs = [sc.environmentId for sc in sb_props.scenes]
+    assert sb_envs[0] == "retail_checkout", sb_envs
+    assert sb_props.environmentId == "retail_checkout"
+    assert "bank_vault_desk" in sb_envs[1:-1], sb_envs
+    for i in range(1, len(sb_envs)):
+        assert sb_envs[i] != sb_envs[i - 1], sb_envs
+
+    # 4. 3-part scene label deduplication: board + bar_pillar_cluster never duplicate "10X PRICE"
+    deduped_3p = synthesize_custom_3d_scene(
+        title="Why Ozempic Pens Cost $936 in the US",
+        topic_slug="ozempic-us-gap",
+        sub_niche="consumer_economics",
+        scene_type="bar_chart",
+        data={
+            "prop_title": "10X PRICE",
+            "prop_metric": "$936",
+            "prop_sublabel": "LIST VS NET",
+            "prop_items": [
+                {"label": "US Price", "value": "$936", "highlight": True},
+                {"label": "Germany", "value": "$93", "highlight": False},
+            ],
+        },
+        existing={
+            "layout": "stack_vs_board",
+            "surfaceFinish": "clinical_corian",
+            "backdropStyle": "tile_wall",
+            "parts": [
+                {"part": "pharma_autoinjector_pen", "role": "hero", "label": "OZEMPIC PEN", "value": "$936"},
+                {"part": "led_price_billboard", "role": "board", "label": "10X PRICE", "value": "10X"},
+                {"part": "bar_pillar_cluster", "role": "right", "label": "10X PRICE", "value": "10X"},
+            ],
+        },
+    )
+    labels_3p = [p["label"] for p in deduped_3p["parts"]]
+    values_3p = [p["value"] for p in deduped_3p["parts"]]
+    assert all(lbl for lbl in labels_3p), labels_3p
+    assert all(val for val in values_3p), values_3p
+    assert len({lbl.lower() for lbl in labels_3p}) == 3, labels_3p
+    assert deduped_3p["parts"][2]["label"] != "10X PRICE"
+
+    # 5. Sparse existing parts (<2) hits the backfill path and assigns non-null distinct labels/values
+    backfilled = synthesize_custom_3d_scene(
+        title="Why Ozempic Pens Cost $936 in the US",
+        topic_slug="ozempic-us-gap",
+        sub_niche="consumer_economics",
+        scene_type="stat_counter",
+        data={
+            "prop_title": "US LIST GAP",
+            "prop_metric": "$936",
+            "prop_sublabel": "PEER AVG $93",
+            "prop_items": [
+                {"label": "US Price", "value": "$936", "highlight": True},
+                {"label": "Peer Price", "value": "$93", "highlight": False},
+            ],
+        },
+        existing={
+            "layout": "hero_center",
+            "surfaceFinish": "clinical_corian",
+            "backdropStyle": "tile_wall",
+            "parts": [
+                {"part": "pharma_autoinjector_pen", "role": "hero"},
+            ],
+        },
+    )
+    assert len(backfilled["parts"]) >= 2
+    assert all(p["label"] and p["value"] for p in backfilled["parts"]), backfilled["parts"]
+    assert len({p["label"].lower() for p in backfilled["parts"]}) == len(backfilled["parts"])
 
 
 

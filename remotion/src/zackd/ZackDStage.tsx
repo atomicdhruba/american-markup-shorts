@@ -122,6 +122,23 @@ function buildRigSlotKey(slot: SceneStageSlot, accentColor: string): string {
     .slice(0, 4)
     .map((it) => `${it.label}=${it.value}:${it.highlight ? 1 : 0}`)
     .join(";");
+  const sceneSpec = slot.custom3dScene;
+  const dioramaKey = sceneSpec
+    ? [
+        sceneSpec.layout,
+        sceneSpec.surfaceFinish,
+        sceneSpec.backdropStyle,
+        sceneSpec.accentHex ?? "",
+        sceneSpec.secondaryHex ?? "",
+        sceneSpec.parts
+          .slice(0, 4)
+          .map(
+            (p) =>
+              `${p.part}:${p.role ?? ""}:${p.finish ?? ""}:${p.motion ?? ""}:${p.label ?? ""}=${p.value ?? ""}@${p.fillRatio ?? ""}`
+          )
+          .join(","),
+      ].join("~")
+    : "";
   return [
     slot.sceneIndex,
     slot.rig,
@@ -135,6 +152,7 @@ function buildRigSlotKey(slot: SceneStageSlot, accentColor: string): string {
     slot.calloutMetric ?? "",
     accentColor,
     itemsKey,
+    dioramaKey,
   ].join("|");
 }
 
@@ -271,6 +289,7 @@ function computeCameraPose(
   const ek = easeIO(subProgress);
   const framing: CameraFraming = slot.cameraFraming;
   const sideSign = slot.angleVariant % 2 === 0 ? -1 : 1;
+  const isDiorama = slot.rig === "custom_diorama";
 
   let dist = fit.baseDist;
   let az = 0.28;
@@ -345,9 +364,9 @@ function computeCameraPose(
     case "macro_tight":
       az = lerp(0.28, 0.1, ek);
       el = lerp(0.22, 0.18, ek);
-      dist = fit.baseDist * lerp(0.96, 0.89, ek);
-      fov = fit.baseFov - 1.2;
-      targetY = heroHeight + fit.targetYOffset * 0.72;
+      dist = fit.baseDist * (isDiorama ? lerp(1.0, 0.94, ek) : lerp(0.96, 0.89, ek));
+      fov = fit.baseFov - (isDiorama ? 0.6 : 1.2);
+      targetY = heroHeight + fit.targetYOffset * (isDiorama ? 1.0 : 0.72);
       roll = -0.006;
       break;
     case "low_hero":
@@ -363,7 +382,7 @@ function computeCameraPose(
       el = lerp(0.46, 0.52, ek);
       dist = fit.baseDist * lerp(1.06, 0.98, ek);
       fov = fit.baseFov;
-      targetY = heroHeight + fit.targetYOffset * 0.85;
+      targetY = heroHeight + fit.targetYOffset * (isDiorama ? 1.0 : 0.85);
       roll = 0.006;
       break;
     case "over_shoulder":
@@ -380,7 +399,7 @@ function computeCameraPose(
       el = lerp(0.18, 0.22, ek);
       dist = fit.baseDist * lerp(1.08, 0.98, ek);
       fov = fit.baseFov;
-      targetY = heroHeight + fit.targetYOffset * 0.9;
+      targetY = heroHeight + fit.targetYOffset * (isDiorama ? 1.0 : 0.9);
       roll = -0.008 * sideSign;
       break;
     case "aftermath_pullback":
@@ -495,6 +514,7 @@ const RIG_PORTRAIT_FITS: Record<VisualRigId, RigPortraitFit> = {
   housing_deed_model: { baseDist: 5.4, targetYOffset: -0.07, targetX: 0.04, baseFov: 34 },
   utility_grid_meter: { baseDist: 5.25, targetYOffset: -0.06, targetX: 0.04, baseFov: 34 },
   vehicle_dealer_lift: { baseDist: 5.45, targetYOffset: -0.08, targetX: 0.05, baseFov: 34 },
+  custom_diorama: { baseDist: 6.3, targetYOffset: -0.68, targetX: 0.04, baseFov: 34 },
 };
 
 export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
@@ -746,27 +766,28 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
     }
 
     if (showClay && activeClay) {
+      const isDiorama = activeRig.id === "custom_diorama";
       if (slot.beat === "aftermath") {
         activeClay.root.position.set(-0.56, -0.84, -0.92);
         activeClay.root.rotation.set(0, 0.28, 0);
         activeClay.root.scale.setScalar(0.9);
-        activeRig.root.position.set(0.42, 0, 0.28);
+        activeRig.root.position.set(isDiorama ? 0.44 : 0.42, 0, isDiorama ? 0.26 : 0.28);
         activeRig.root.rotation.set(0, -0.2, 0);
-        activeRig.root.scale.setScalar(0.76);
+        activeRig.root.scale.setScalar(isDiorama ? 0.72 : 0.76);
       } else if (slot.cameraFraming === "over_shoulder") {
         activeClay.root.position.set(-0.58, -0.84, -0.94);
         activeClay.root.rotation.set(0, 0.36, 0);
         activeClay.root.scale.setScalar(0.9);
-        activeRig.root.position.set(0.42, 0, 0.28);
+        activeRig.root.position.set(isDiorama ? 0.44 : 0.42, 0, isDiorama ? 0.26 : 0.28);
         activeRig.root.rotation.set(0, -0.22, 0);
-        activeRig.root.scale.setScalar(0.78);
+        activeRig.root.scale.setScalar(isDiorama ? 0.72 : 0.78);
       } else {
         activeClay.root.position.set(-0.56, -0.84, -0.92);
         activeClay.root.rotation.set(0, 0.28, 0);
         activeClay.root.scale.setScalar(0.9);
-        activeRig.root.position.set(0.42, 0, 0.28);
+        activeRig.root.position.set(isDiorama ? 0.44 : 0.42, 0, isDiorama ? 0.26 : 0.28);
         activeRig.root.rotation.set(0, -0.2, 0);
-        activeRig.root.scale.setScalar(0.78);
+        activeRig.root.scale.setScalar(isDiorama ? 0.72 : 0.78);
       }
     } else {
       activeRig.root.position.set(0, 0, 0);
@@ -883,6 +904,7 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
       cutawayStyle: activeShot.cutawayStyle,
       shotType: activeShot.shotType,
       cameraQuat: studio.camera.quaternion,
+      custom3dScene: slot.custom3dScene,
       propTitle: slot.propTitle,
       propMetric: slot.propMetric,
       propSublabel: slot.propSublabel,

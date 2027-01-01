@@ -7,6 +7,7 @@ import { buildFilingLedgerPressRig } from "./rigs/filingLedgerPress";
 import { buildHousingDeedModelRig } from "./rigs/housingDeedModel";
 import { buildMedicalBillingDeskRig } from "./rigs/medicalBillingDesk";
 import { buildMoneyFlowScaleRig } from "./rigs/moneyFlowScale";
+import { buildProceduralDioramaRig } from "./rigs/proceduralDiorama";
 import { buildReceiptPrinterRig } from "./rigs/receiptPrinter";
 import { buildShippingContainerRig } from "./rigs/shippingContainer";
 import { buildShrinkPackageRig } from "./rigs/shrinkPackage";
@@ -18,6 +19,7 @@ import { buildVehicleDealerLiftRig } from "./rigs/vehicleDealerLift";
 import type {
   CameraBeat,
   CameraFraming,
+  Custom3DSceneSpec,
   CutawayStyle,
   LightingMood,
   PropItemProps,
@@ -36,6 +38,7 @@ export interface MacroRigUpdateState {
   readonly cutawayStyle?: CutawayStyle;
   readonly shotType?: ShotType;
   readonly cameraQuat?: THREE.Quaternion;
+  readonly custom3dScene?: Custom3DSceneSpec | null;
   readonly propTitle?: string;
   readonly propMetric?: string;
   readonly propSublabel?: string;
@@ -87,6 +90,8 @@ export function createMacroRig(rigId: VisualRigId, seed = 101): MacroRigHandle {
       return buildUtilityGridMeterRig(seed);
     case "vehicle_dealer_lift":
       return buildVehicleDealerLiftRig(seed);
+    case "custom_diorama":
+      return buildProceduralDioramaRig(seed);
     case "card_terminal":
     default:
       return buildCardTerminalRig(seed);

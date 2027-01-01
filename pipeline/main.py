@@ -21,6 +21,7 @@ from .models import (
     CameraFraming,
     CharacterMood,
     CharacterProp,
+    Custom3DSceneProps,
     CutawayStyle,
     EnvironmentId,
     LightingMood,
@@ -43,6 +44,7 @@ from .models import (
     _ZACKD_VALID_MODES,
     _ZACKD_VALID_TRANSITION_KINDS,
     resolve_default_environment,
+    resolve_topic_env_rotation,
     resolve_topic_rig_pool,
     resolve_zackd_visual_spec,
 )
@@ -71,6 +73,7 @@ from .script_generator import (
     build_broll_vision_selector,
     create_verified_blueprint,
     pick_topic_outfit_hex,
+    synthesize_custom_3d_scene,
     synthesize_dynamic_topics,
     synthesize_scene_prop_fields,
 )
@@ -343,7 +346,9 @@ def _apply_zackd_props(
     primary_mode: VisualMode = (
         raw_mode if raw_mode in _ZACKD_VALID_MODES else resolved["visual_mode"]  # type: ignore[assignment]
     )
-    if raw_rig in _ZACKD_ALL_RIGS and (raw_rig in raw_pool or is_evergreen or not (effective_title or topic_slug)):
+    if raw_rig in _ZACKD_ALL_RIGS and (
+        raw_rig == "custom_diorama" or raw_rig in raw_pool or is_evergreen or not (effective_title or topic_slug)
+    ):
         primary_rig: VisualRigId = raw_rig  # type: ignore[assignment]
     elif resolved["visual_rig"] in raw_pool or is_evergreen:
         primary_rig = resolved["visual_rig"]  # type: ignore[assignment]
@@ -355,18 +360,31 @@ def _apply_zackd_props(
         if cand not in topic_pool:
             topic_pool.append(cand)
 
-    default_env: EnvironmentId = (
-        resolved["environment_id"]  # type: ignore[assignment]
-        if primary_rig == resolved["visual_rig"] and resolved.get("environment_id") in _ZACKD_ALL_ENVIRONMENTS
-        else resolve_default_environment(primary_rig)
+    custom_env_rotation: tuple[EnvironmentId, ...] | None = (
+        resolve_topic_env_rotation(effective_title, topic_slug, sub_niche, primary_rig)
+        if primary_rig == "custom_diorama"
+        else None
     )
-    rerouted_or_specialist = (raw_rig != primary_rig) or (primary_rig in _DOMAIN_SPECIALIST_RIGS)
-    if rerouted_or_specialist and raw_env != default_env:
-        primary_env: EnvironmentId = default_env
-    elif raw_env in _ZACKD_ALL_ENVIRONMENTS:
-        primary_env = raw_env  # type: ignore[assignment]
+    if custom_env_rotation is not None:
+        if raw_env in custom_env_rotation and (
+            raw_env != "bank_vault_desk" or custom_env_rotation[0] == "bank_vault_desk"
+        ):
+            primary_env: EnvironmentId = raw_env  # type: ignore[assignment]
+        else:
+            primary_env = custom_env_rotation[0]
     else:
-        primary_env = default_env
+        default_env: EnvironmentId = (
+            resolved["environment_id"]  # type: ignore[assignment]
+            if primary_rig == resolved["visual_rig"] and resolved.get("environment_id") in _ZACKD_ALL_ENVIRONMENTS
+            else resolve_default_environment(primary_rig)
+        )
+        rerouted_or_specialist = (raw_rig != primary_rig) or (primary_rig in _DOMAIN_SPECIALIST_RIGS)
+        if rerouted_or_specialist and raw_env != default_env:
+            primary_env = default_env
+        elif raw_env in _ZACKD_ALL_ENVIRONMENTS:
+            primary_env = raw_env  # type: ignore[assignment]
+        else:
+            primary_env = default_env
 
     if raw_cutaway in _ZACKD_VALID_CUTAWAYS:
         primary_cutaway: CutawayStyle = raw_cutaway  # type: ignore[assignment]
@@ -393,8 +411,12 @@ def _apply_zackd_props(
     prev_mood: LightingMood | None = None
     prev_cutaway: CutawayStyle | None = None
     prev_trans: TransitionKind | None = None
+    prev_layout: str | None = None
+    prev_surface: str | None = None
+    prev_backdrop: str | None = None
     used_counts: dict[str, int] = {}
     last_used_idx: dict[str, int] = {}
+    used_hero_parts: set[str] = set()
     middle_env_counts: dict[str, int] = {}
     mood_counts: dict[str, int] = {}
     cutaway_counts: dict[str, int] = {}
@@ -402,7 +424,7 @@ def _apply_zackd_props(
     forbid_hard_match = (
         sum(
             1
-            for sc_item in props.scenes[1:]
+            for sc_item in props.scenes
             if str(
                 sc_item.transitionIn
                 if sc_item.transitionIn in _ZACKD_VALID_TRANSITION_KINDS
@@ -489,12 +511,22 @@ def _apply_zackd_props(
             else (data_outfit if _HEX_COLOR_RE.match(data_outfit) else None)
         )
 
+        explicit_custom_3d = sc.custom3dScene or d.get("custom_3d_scene") or d.get("custom3dScene")
+        wants_custom = (
+            explicit_rig == "custom_diorama"
+            or (explicit_rig is None and explicit_custom_3d is not None)
+            or (explicit_rig is None and primary_rig == "custom_diorama")
+        )
         is_opener = idx == 0
         is_closer = total > 2 and idx == total - 1
-        if is_opener:
+        if wants_custom:
+            beat = "establishing" if is_opener else ("aftermath" if is_closer else ("xray" if (idx == 1 or sc.sfx == "xray_scan") else "result"))
+            sc_rig = "custom_diorama"
+            sc_mode = explicit_mode if explicit_mode is not None else (primary_mode if is_opener else ("clay_cartoon" if is_closer else "macro_object"))
+        elif is_opener:
             beat = "establishing"
-            sc_mode: VisualMode = explicit_mode if explicit_mode is not None else primary_mode
-            sc_rig: VisualRigId = relevant_rig if relevant_rig is not None else primary_rig
+            sc_mode = explicit_mode if explicit_mode is not None else primary_mode
+            sc_rig = relevant_rig if relevant_rig is not None else primary_rig
         elif is_closer:
             beat = "aftermath"
             sc_mode = explicit_mode if explicit_mode is not None else "clay_cartoon"
@@ -523,10 +555,16 @@ def _apply_zackd_props(
             )  # type: ignore[assignment]
             sc_mode = explicit_mode if explicit_mode is not None else _rig_default_mode(sc_rig, primary_mode)
 
-        reused_rig = used_counts.get(sc_rig, 0) > 0
-        used_counts[sc_rig] = used_counts.get(sc_rig, 0) + 1
-        last_used_idx[sc_rig] = idx
+        reused_rig = (sc_rig != "custom_diorama") and (used_counts.get(sc_rig, 0) > 0)
+        if sc_rig != "custom_diorama":
+            used_counts[sc_rig] = used_counts.get(sc_rig, 0) + 1
+            last_used_idx[sc_rig] = idx
 
+        sc_env_rotation = (
+            custom_env_rotation or resolve_topic_env_rotation(effective_title, topic_slug, sub_niche, sc_rig)
+            if sc_rig == "custom_diorama"
+            else None
+        )
         sc_env: EnvironmentId = _select_distinct_environment(
             explicit_env=explicit_env,
             rig=sc_rig,
@@ -537,6 +575,7 @@ def _apply_zackd_props(
             total_scenes=total,
             is_opener=is_opener,
             is_closer=is_closer,
+            env_rotation=sc_env_rotation,
         )  # type: ignore[assignment]
         if not is_opener and not is_closer:
             middle_env_counts[sc_env] = middle_env_counts.get(sc_env, 0) + 1
@@ -628,6 +667,38 @@ def _apply_zackd_props(
                 for it in derived["prop_items"][:4]
             ]
 
+        sc_custom_3d: Custom3DSceneProps | None = None
+        if sc_rig == "custom_diorama" or explicit_custom_3d is not None:
+            merged_data = dict(d)
+            if sc_prop_title:
+                merged_data.setdefault("prop_title", sc_prop_title)
+            if sc_prop_metric:
+                merged_data.setdefault("prop_metric", sc_prop_metric)
+            if sc_prop_sublabel:
+                merged_data.setdefault("prop_sublabel", sc_prop_sublabel)
+            if sc_prop_items:
+                merged_data.setdefault("prop_items", [it.model_dump() for it in sc_prop_items])
+            built_3d = synthesize_custom_3d_scene(
+                title=effective_title,
+                topic_slug=topic_slug,
+                sub_niche=sub_niche,
+                scene_type=sc.scene_type,
+                narration=str(d.get("narration") or ""),
+                data=merged_data,
+                scene_index=idx,
+                total_scenes=total,
+                existing=explicit_custom_3d,
+                used_hero_parts=used_hero_parts,
+                prev_layout=prev_layout,
+                prev_surface=prev_surface,
+                prev_backdrop=prev_backdrop,
+            )
+            sc_custom_3d = Custom3DSceneProps.model_validate(built_3d)
+            used_hero_parts.add(built_3d["parts"][0]["part"])
+            prev_layout = built_3d["layout"]
+            prev_surface = built_3d["surfaceFinish"]
+            prev_backdrop = built_3d["backdropStyle"]
+
         if isinstance(sc.showCharacter, bool):
             sc_show_char = sc.showCharacter
         elif isinstance(d.get("show_character"), bool):
@@ -665,6 +736,7 @@ def _apply_zackd_props(
                     "propSublabel": sc_prop_sublabel,
                     "propVariant": sc_variant,
                     "propItems": sc_prop_items or None,
+                    "custom3dScene": sc_custom_3d,
                     "lightingMood": sc_mood,
                     "cameraFraming": sc_framing,
                     "showCharacter": sc_show_char,
@@ -708,8 +780,13 @@ def _log_scene_choreography(props: RemotionProps) -> None:
         f"outfit={props.characterOutfitHex}, scenes={len(props.scenes)}"
     )
     for idx, sc in enumerate(props.scenes):
+        custom_info = (
+            f", layout={sc.custom3dScene.layout}, hero={sc.custom3dScene.parts[0].part}"
+            if sc.custom3dScene is not None
+            else ""
+        )
         print(
-            f"[main] Scene {idx}: rig={sc.visualRig}, env={sc.environmentId}, "
+            f"[main] Scene {idx}: rig={sc.visualRig}{custom_info}, env={sc.environmentId}, "
             f"mood={sc.lightingMood}, framing={sc.cameraFraming}, "
             f"cutaway={sc.cutawayStyle}, variant={sc.propVariant or 'default'}, "
             f"title={sc.propTitle or ''!r}"
@@ -717,7 +794,7 @@ def _log_scene_choreography(props: RemotionProps) -> None:
 
 
 def _demo_blueprint() -> ShortBlueprint:
-    """Deterministic offline blueprint for --demo-render using coherent fintech/card rigs and real props."""
+    """Deterministic offline blueprint for --demo-render showcasing custom_diorama + unique per-scene parts."""
     return ShortBlueprint(
         hook_style="costly_mistake",
         sub_niche="fintech_and_cards",
@@ -730,7 +807,7 @@ def _demo_blueprint() -> ShortBlueprint:
         tags=["credit card", "cash back", "american markup", "retail pricing", "economics", "shorts"],
         pinned_comment="Fair pricing model or hidden tax on cash buyers?",
         visual_mode="macro_object",
-        visual_rig="card_terminal",
+        visual_rig="custom_diorama",
         environment_id="retail_checkout",
         cutaway_style="cross_section",
         lighting_mood="warm_retail",
@@ -748,7 +825,20 @@ def _demo_blueprint() -> ShortBlueprint:
                 "right_label": "Real Cost",
                 "right_value": "+3% Markup",
                 "callout_metric": "+3% TOLL",
-                "visual_rig": "card_terminal",
+                "visual_rig": "custom_diorama",
+                "custom_3d_scene": {
+                    "layout": "hero_center",
+                    "surfaceFinish": "obsidian_glass",
+                    "backdropStyle": "vault_ribs",
+                    "accentHex": "#22C55E",
+                    "secondaryHex": "#38BDF8",
+                    "propGroupTag": "cash_swipe_toll",
+                    "parts": [
+                        {"part": "smartphone_slate", "role": "hero", "finish": "smoked_glass", "motion": "float_inspect", "label": "TAP TERMINAL", "value": "+3% TOLL"},
+                        {"part": "led_price_billboard", "role": "board", "finish": "anodized_dark", "motion": "needle_surge", "label": "CASH BUYER", "value": "$0 Fee"},
+                        {"part": "coin_mint_stack", "role": "accent", "finish": "gold_alloy", "motion": "stamp_impact", "label": "MARKUP", "value": "+3%"},
+                    ],
+                },
                 "environment_id": "retail_checkout",
                 "cutaway_style": "cross_section",
                 "lighting_mood": "warm_retail",
@@ -780,7 +870,20 @@ def _demo_blueprint() -> ShortBlueprint:
                 "total_value": "$100.00",
                 "stamp_text": "3% BUILT IN",
                 "callout_metric": "$3.00 FEE",
-                "visual_rig": "receipt_printer",
+                "visual_rig": "custom_diorama",
+                "custom_3d_scene": {
+                    "layout": "cutaway_chamber",
+                    "surfaceFinish": "brushed_steel",
+                    "backdropStyle": "grid_blueprint",
+                    "accentHex": "#22C55E",
+                    "secondaryHex": "#F43F5E",
+                    "propGroupTag": "cash_swipe_toll",
+                    "parts": [
+                        {"part": "siphon_pipe_manifold", "role": "hero", "finish": "copper_brass", "motion": "flow_stream", "label": "SWIPE FEE", "value": "$3.00"},
+                        {"part": "dossier_stamp_rig", "role": "conduit", "finish": "matte_ceramic", "motion": "stamp_impact", "label": "SHELF TOTAL", "value": "$100.00"},
+                        {"part": "cash_bale_palette", "role": "board", "finish": "cash_green", "motion": "piston_compress", "label": "GOODS", "value": "$97.00"},
+                    ],
+                },
                 "environment_id": "subscription_office",
                 "cutaway_style": "exploded",
                 "lighting_mood": "daylight_terminal",
@@ -805,7 +908,20 @@ def _demo_blueprint() -> ShortBlueprint:
                 ],
                 "footnote": "Issuers use that cut to fund 2% cash back",
                 "callout_metric": "70% TO BANK",
-                "visual_rig": "money_flow_scale",
+                "visual_rig": "custom_diorama",
+                "custom_3d_scene": {
+                    "layout": "scale_fulcrum",
+                    "surfaceFinish": "walnut_wood",
+                    "backdropStyle": "vertical_louvers",
+                    "accentHex": "#22C55E",
+                    "secondaryHex": "#F59E0B",
+                    "propGroupTag": "cash_swipe_toll",
+                    "parts": [
+                        {"part": "balance_beam_scale", "role": "hero", "finish": "gold_alloy", "motion": "spin_mechanism", "label": "ISSUING BANK", "value": "$2.10"},
+                        {"part": "coin_mint_stack", "role": "left", "finish": "cash_green", "motion": "stamp_impact", "label": "NETWORK", "value": "$0.90"},
+                        {"part": "cash_bale_palette", "role": "right", "finish": "copper_brass", "motion": "piston_compress", "label": "TOTAL FEE", "value": "$3.00"},
+                    ],
+                },
                 "environment_id": "warehouse_scale_bay",
                 "cutaway_style": "xray_shell",
                 "lighting_mood": "amber_industrial",
@@ -829,7 +945,20 @@ def _demo_blueprint() -> ShortBlueprint:
                 ],
                 "footnote": "Merchant swipe fees fund card perks",
                 "callout_metric": "2% BACK",
-                "visual_rig": "subscription_vault",
+                "visual_rig": "custom_diorama",
+                "custom_3d_scene": {
+                    "layout": "stack_vs_board",
+                    "surfaceFinish": "slate_marble",
+                    "backdropStyle": "clean_studio",
+                    "accentHex": "#22C55E",
+                    "secondaryHex": "#38BDF8",
+                    "propGroupTag": "cash_swipe_toll",
+                    "parts": [
+                        {"part": "bar_pillar_cluster", "role": "left", "finish": "cash_green", "motion": "fluid_fill", "label": "REWARDS POOL", "value": "70%", "fillRatio": 0.7},
+                        {"part": "led_price_billboard", "role": "board", "finish": "anodized_dark", "motion": "needle_surge", "label": "CASH BACK", "value": "2% BACK"},
+                        {"part": "gauge_dial_console", "role": "right", "finish": "brushed_steel", "motion": "needle_surge", "label": "CARD NETWORK", "value": "30%"},
+                    ],
+                },
                 "environment_id": "bank_vault_desk",
                 "cutaway_style": "cross_section",
                 "lighting_mood": "noir_vault",
@@ -853,7 +982,20 @@ def _demo_blueprint() -> ShortBlueprint:
                 "stat_label": "Buyers face higher sticker prices",
                 "subtext": "Stores rarely discount cash, so cash buyers subsidize rewards.",
                 "callout_metric": "100% PAY",
-                "visual_rig": "filing_ledger_press",
+                "visual_rig": "custom_diorama",
+                "custom_3d_scene": {
+                    "layout": "duo_comparison",
+                    "surfaceFinish": "clinical_corian",
+                    "backdropStyle": "tile_wall",
+                    "accentHex": "#F43F5E",
+                    "secondaryHex": "#22C55E",
+                    "propGroupTag": "cash_swipe_toll",
+                    "parts": [
+                        {"part": "hydraulic_press_head", "role": "left", "finish": "brushed_steel", "motion": "piston_compress", "label": "EVERY BUYER", "value": "100% PAY"},
+                        {"part": "dossier_stamp_rig", "role": "right", "finish": "alert_coral", "motion": "stamp_impact", "label": "NO DISCOUNT", "value": "0% OFF"},
+                        {"part": "coin_mint_stack", "role": "board", "finish": "gold_alloy", "motion": "float_inspect", "label": "SHELF TAX", "value": "+3%"},
+                    ],
+                },
                 "environment_id": "treasury_audit_room",
                 "cutaway_style": "exploded",
                 "lighting_mood": "clinical_white",
@@ -863,7 +1005,7 @@ def _demo_blueprint() -> ShortBlueprint:
                 "prop_title": "EVERY SHOPPER",
                 "prop_metric": "100% PAY",
                 "prop_sublabel": "NO CASH DISCOUNT",
-                "prop_variant": "audit_detail_2",
+                "prop_variant": "audit_detail",
                 "broll_query": "us dollar bills table",
                 "narration": "So stores raise shelf tags for one hundred percent of shoppers.",
                 "sfx": "stamp",
@@ -877,7 +1019,20 @@ def _demo_blueprint() -> ShortBlueprint:
                     {"title": "3. Cash Subsidy", "detail": "Non-card buyers get zero rebate"},
                 ],
                 "callout_metric": "NO REBATE",
-                "visual_rig": "stock_ticker_tower",
+                "visual_rig": "custom_diorama",
+                "custom_3d_scene": {
+                    "layout": "flow_pipeline",
+                    "surfaceFinish": "matte_concrete",
+                    "backdropStyle": "server_perforated",
+                    "accentHex": "#38BDF8",
+                    "secondaryHex": "#22C55E",
+                    "propGroupTag": "cash_swipe_toll",
+                    "parts": [
+                        {"part": "gear_mechanism_box", "role": "left", "finish": "copper_brass", "motion": "spin_mechanism", "label": "CARD TAP", "value": "STEP 1"},
+                        {"part": "siphon_pipe_manifold", "role": "conduit", "finish": "ice_cyan", "motion": "flow_stream", "label": "HIGHER TAG", "value": "STEP 2"},
+                        {"part": "smartphone_slate", "role": "right", "finish": "smoked_glass", "motion": "float_inspect", "label": "CASH SUBSIDY", "value": "0 REBATE"},
+                    ],
+                },
                 "environment_id": "trading_floor_wall",
                 "cutaway_style": "xray_shell",
                 "lighting_mood": "market_neon",
@@ -887,7 +1042,7 @@ def _demo_blueprint() -> ShortBlueprint:
                 "prop_title": "SWIPE ROUTING",
                 "prop_metric": "ZERO REBATE",
                 "prop_sublabel": "CASH FUNDS POINTS",
-                "prop_variant": "routing_cutaway_2",
+                "prop_variant": "routing_cutaway",
                 "broll_query": "wallet counting cash",
                 "narration": "Networks clear every tap fast while cash pays the markup with zero points back.",
                 "sfx": "card_tap",
@@ -899,7 +1054,20 @@ def _demo_blueprint() -> ShortBlueprint:
                 "loop_prompt": "FOLLOW THE DOLLAR ->",
                 "callout_metric": "CHECK TAG",
                 "visual_mode": "clay_cartoon",
-                "visual_rig": "shipping_container",
+                "visual_rig": "custom_diorama",
+                "custom_3d_scene": {
+                    "layout": "hero_center",
+                    "surfaceFinish": "obsidian_glass",
+                    "backdropStyle": "vault_ribs",
+                    "accentHex": "#22C55E",
+                    "secondaryHex": "#F59E0B",
+                    "propGroupTag": "cash_swipe_toll",
+                    "parts": [
+                        {"part": "cash_bale_palette", "role": "hero", "finish": "cash_green", "motion": "piston_compress", "label": "CASH FUNDS", "value": "2% BACK"},
+                        {"part": "coin_mint_stack", "role": "conduit", "finish": "gold_alloy", "motion": "stamp_impact", "label": "YOUR TAG", "value": "+3%"},
+                        {"part": "led_price_billboard", "role": "board", "finish": "anodized_dark", "motion": "float_inspect", "label": "CHECK RECEIPT", "value": "PAID"},
+                    ],
+                },
                 "environment_id": "retail_checkout",
                 "cutaway_style": "cross_section",
                 "lighting_mood": "warm_retail",

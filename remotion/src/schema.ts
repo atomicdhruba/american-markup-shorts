@@ -21,9 +21,158 @@ export const VisualRigSchema = z.enum([
   "housing_deed_model",
   "utility_grid_meter",
   "vehicle_dealer_lift",
+  "custom_diorama",
 ]);
 
 export type VisualRig = z.infer<typeof VisualRigSchema>;
+
+export const DioramaLayoutSchema = z.enum([
+  "hero_center",
+  "duo_comparison",
+  "flow_pipeline",
+  "cutaway_chamber",
+  "stack_vs_board",
+  "scale_fulcrum",
+]);
+
+export type DioramaLayout = z.infer<typeof DioramaLayoutSchema>;
+
+export const StudioSurfaceFinishSchema = z.enum([
+  "walnut_wood",
+  "brushed_steel",
+  "slate_marble",
+  "matte_concrete",
+  "obsidian_glass",
+  "clinical_corian",
+]);
+
+export type StudioSurfaceFinish = z.infer<typeof StudioSurfaceFinishSchema>;
+
+export const StudioBackdropStyleSchema = z.enum([
+  "vertical_louvers",
+  "grid_blueprint",
+  "vault_ribs",
+  "tile_wall",
+  "server_perforated",
+  "clean_studio",
+]);
+
+export type StudioBackdropStyle = z.infer<typeof StudioBackdropStyleSchema>;
+
+export const StudioPartFinishSchema = z.enum([
+  "brushed_steel",
+  "anodized_dark",
+  "matte_ceramic",
+  "smoked_glass",
+  "copper_brass",
+  "pharma_amber",
+  "clinical_white",
+  "cash_green",
+  "alert_coral",
+  "ice_cyan",
+  "gold_alloy",
+]);
+
+export type StudioPartFinish = z.infer<typeof StudioPartFinishSchema>;
+
+export const StudioPartMotionSchema = z.enum([
+  "float_inspect",
+  "spin_mechanism",
+  "piston_compress",
+  "fluid_fill",
+  "flow_stream",
+  "needle_surge",
+  "xray_explode",
+  "stamp_impact",
+]);
+
+export type StudioPartMotion = z.infer<typeof StudioPartMotionSchema>;
+
+export const StudioPartRoleSchema = z.enum([
+  "hero",
+  "left",
+  "right",
+  "conduit",
+  "board",
+  "accent",
+]);
+
+export type StudioPartRole = z.infer<typeof StudioPartRoleSchema>;
+
+export const StudioPartKindSchema = z.enum([
+  "coffee_cup_cutaway",
+  "pharma_autoinjector_pen",
+  "pharma_vial_tray",
+  "gpu_heatsink_module",
+  "water_cooling_tower",
+  "fuel_pump_unit",
+  "oil_barrel_drum",
+  "smartphone_slate",
+  "curved_tv_monitor",
+  "prescription_bottle",
+  "grocery_carton_pack",
+  "aluminum_soda_can",
+  "sneaker_display_box",
+  "graduation_cap_scroll",
+  "airplane_tail_fin",
+  "ev_battery_pack",
+  "solar_panel_array",
+  "ticket_kiosk_gate",
+  "hydraulic_press_head",
+  "gear_mechanism_box",
+  "siphon_pipe_manifold",
+  "balance_beam_scale",
+  "led_price_billboard",
+  "bar_pillar_cluster",
+  "gauge_dial_console",
+  "coin_mint_stack",
+  "cash_bale_palette",
+  "dossier_stamp_rig",
+]);
+
+export type StudioPartKind = z.infer<typeof StudioPartKindSchema>;
+
+export const Custom3DPartSchema = z.object({
+  part: StudioPartKindSchema,
+  role: StudioPartRoleSchema.nullable().optional(),
+  finish: StudioPartFinishSchema.nullable().optional(),
+  motion: StudioPartMotionSchema.nullable().optional(),
+  label: z
+    .string()
+    .max(20)
+    .refine((s) => !/[\u2013\u2014]/.test(s), "No em/en-dashes in custom 3D part labels")
+    .nullable()
+    .optional(),
+  value: z
+    .string()
+    .max(16)
+    .refine((s) => !/[\u2013\u2014]/.test(s), "No em/en-dashes in custom 3D part values")
+    .nullable()
+    .optional(),
+  fillRatio: z.number().min(0.05).max(1).nullable().optional(),
+});
+
+export type Custom3DPartSpec = z.infer<typeof Custom3DPartSchema>;
+
+export const Custom3DSceneSchema = z.object({
+  layout: DioramaLayoutSchema,
+  surfaceFinish: StudioSurfaceFinishSchema,
+  backdropStyle: StudioBackdropStyleSchema,
+  accentHex: z
+    .string()
+    .regex(/^#[0-9A-Fa-f]{6}$/)
+    .nullable()
+    .optional(),
+  secondaryHex: z
+    .string()
+    .regex(/^#[0-9A-Fa-f]{6}$/)
+    .nullable()
+    .optional(),
+  propGroupTag: z.string().max(32).nullable().optional(),
+  parts: z.array(Custom3DPartSchema).min(2).max(4),
+});
+
+export type Custom3DSceneSpec = z.infer<typeof Custom3DSceneSchema>;
 
 export const EnvironmentIdSchema = z.enum([
   "retail_checkout",
@@ -199,6 +348,7 @@ export const RenderedSceneSchema = z.object({
   visualRig: VisualRigSchema.nullable().optional(),
   environmentId: EnvironmentIdSchema.nullable().optional(),
   cutawayStyle: CutawayStyleSchema.nullable().optional(),
+  custom3dScene: Custom3DSceneSchema.nullable().optional(),
   propTitle: z.string().max(24).nullable().optional(),
   propMetric: z.string().max(16).nullable().optional(),
   propSublabel: z.string().max(28).nullable().optional(),
