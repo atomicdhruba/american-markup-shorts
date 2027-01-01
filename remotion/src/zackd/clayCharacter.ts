@@ -1082,10 +1082,15 @@ function createHairCapGeometry(): THREE.BufferGeometry {
     let y = pos.getY(i);
     let z = pos.getZ(i) * 1.09;
 
-    // Smoothly lift hairline cleanly above forehead in front while keeping low nape in back
-    const frontFactor = sstep(-0.02, 0.08, z);
-    const crownTaper = 1 - sstep(0.085, 0.215, y);
-    y += frontFactor * crownTaper * 0.088;
+    // Lift hairline strictly over center forehead bay so side temples/above-ear skull stay completely covered
+    const foreheadCenter = Math.exp(-Math.pow(x / 0.062, 2));
+    const frontFactor = sstep(0.028, 0.088, z) * foreheadCenter;
+    const crownTaper = 1 - sstep(0.092, 0.215, y);
+    y += frontFactor * crownTaper * 0.072;
+
+    // Keep temple/above-ear lower brim extending smoothly down to ear top (no pale scalp gap!)
+    const sideRimFactor = Math.exp(-Math.pow((Math.abs(x) - 0.088) / 0.026, 2)) * sstep(-0.02, 0.04, z);
+    y -= sideRimFactor * (1 - sstep(0.07, 0.13, y)) * 0.012;
 
     // Gently tuck lifted front rim inward so forehead hair hugs skull with zero shelf gap
     if (z > 0.02) {
@@ -2203,24 +2208,25 @@ export function createClayCharacter(
     roughness: 0.52,
   });
 
-  // Fast crisp MeshStandardMaterial eyes (NO MeshPhysicalMaterial for CPU SwiftShader speed)
+  // Fast crisp MeshStandardMaterial eyes with warm subtle sheen (NO glowing bug-eye sclera!)
   const eyeScleraMat = new THREE.MeshStandardMaterial({
-    color: 0xf8fbff,
-    emissive: new THREE.Color(0x283848),
-    emissiveIntensity: 0.16,
-    roughness: 0.10,
-    metalness: 0.05,
+    color: 0xf1f5f9,
+    emissive: new THREE.Color(0x18222e),
+    emissiveIntensity: 0.04,
+    roughness: 0.14,
+    metalness: 0.04,
   });
   const irisMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     map: createIrisTexture(),
-    emissive: new THREE.Color(0x1f4e6d),
-    emissiveIntensity: 0.16,
-    roughness: 0.12,
-    metalness: 0.06,
+    emissive: new THREE.Color(0x16384d),
+    emissiveIntensity: 0.12,
+    roughness: 0.14,
+    metalness: 0.05,
   });
-  const pupilMat = new THREE.MeshBasicMaterial({ color: 0x060a10 });
+  const pupilMat = new THREE.MeshBasicMaterial({ color: 0x05080d });
   const catchlightMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const lashMat = new THREE.MeshStandardMaterial({ color: 0x161210, roughness: 0.68, metalness: 0.0 });
 
   // -------------------------------------------------------------------------
   // Continuous Grounded Legs & Clean Sneakers (feet strictly flush on y = 0)
@@ -2418,97 +2424,59 @@ export function createClayCharacter(
   hem.castShadow = true;
   upperBody.add(hem);
 
-  // Sculpted crew collar rim + subtle off-white cotton tee peeking out
+  // Crisp ribbed crew collar rim + subtle recessed off-white cotton tee (zero sweater collar z-fighting!)
   const collar = new THREE.Mesh(
-    new THREE.TorusGeometry(0.070, 0.015, 12, 28),
+    new THREE.TorusGeometry(0.072, 0.015, 12, 28),
     ribMat
   );
   collar.rotation.x = Math.PI / 2 + 0.16;
   collar.scale.set(1.04, 0.94, 1.0);
-  collar.position.set(0, 0.486, 0.005);
+  collar.position.set(0, 0.487, 0.005);
   collar.castShadow = true;
   upperBody.add(collar);
 
   const teePeek = new THREE.Mesh(
-    new THREE.TorusGeometry(0.060, 0.007, 8, 24),
+    new THREE.TorusGeometry(0.057, 0.0055, 8, 24),
     teeMat
   );
   teePeek.rotation.x = Math.PI / 2 + 0.18;
-  teePeek.position.set(0, 0.494, 0.008);
+  teePeek.position.set(0, 0.499, 0.007);
   upperBody.add(teePeek);
 
-  // Tailored crisp shirt collar flaps + clean jacket placket seam + left-chest pocket & "MARKUP" emblem strip
-  const shirtCollarGroup = new THREE.Group();
-  shirtCollarGroup.name = "shirtCollarGroup";
-  upperBody.add(shirtCollarGroup);
-  for (const sx of [-1, 1] as const) {
-    const flap = new THREE.Mesh(
-      createRoundedBoxGeometry(0.048, 0.036, 0.009, 0.003, 0.0015),
-      teeMat
-    );
-    flap.position.set(sx * 0.056, 0.466, 0.062);
-    flap.rotation.set(-0.28, sx * -0.46, sx * 0.42);
-    flap.castShadow = true;
-    shirtCollarGroup.add(flap);
-
-    const lapelRib = new THREE.Mesh(
-      createRoundedBoxGeometry(0.022, 0.115, 0.008, 0.003, 0.001),
-      ribMat
-    );
-    lapelRib.position.set(sx * 0.036, 0.398, 0.118);
-    lapelRib.rotation.set(-0.18, sx * -0.18, sx * 0.24);
-    shirtCollarGroup.add(lapelRib);
-  }
-
-  // Subtle protagonist pocket & "MARKUP" woven stencil badge (hidden automatically on counterparties)
+  // Subtle tailored chest pocket welt only (clean Pixar/Zack D knitwear silhouette without chunky sticker badges)
   const protagonistEmblem = new THREE.Group();
   protagonistEmblem.name = "protagonistEmblem";
   upperBody.add(protagonistEmblem);
 
   const pocketMesh = new THREE.Mesh(
-    createRoundedBoxGeometry(0.072, 0.068, 0.009, 0.004, 0.0015),
+    createRoundedBoxGeometry(0.056, 0.050, 0.007, 0.004, 0.0015),
     ribMat
   );
-  pocketMesh.position.set(-0.088, 0.312, 0.130);
+  pocketMesh.position.set(-0.086, 0.318, 0.130);
   pocketMesh.rotation.set(-0.06, -0.22, 0);
-  pocketMesh.castShadow = true;
   protagonistEmblem.add(pocketMesh);
 
-  const pocketTrim = new THREE.Mesh(
-    createRoundedBoxGeometry(0.074, 0.011, 0.011, 0.002, 0.001),
-    buckleMat
-  );
-  pocketTrim.position.set(-0.088, 0.344, 0.133);
-  pocketTrim.rotation.set(-0.06, -0.22, 0);
-  protagonistEmblem.add(pocketTrim);
-
   const emblemTex = getCachedPropTexture(
-    "clay_markup_emblem_v1",
+    "clay_markup_emblem_v2",
     256,
     64,
     (ctx, w, h) => {
-      ctx.fillStyle = "#101725";
+      ctx.fillStyle = "#182436";
       ctx.fillRect(0, 0, w, h);
-      ctx.strokeStyle = "#ffe14d";
-      ctx.lineWidth = 4;
-      ctx.strokeRect(4, 4, w - 8, h - 8);
-      ctx.fillStyle = "#ffe14d";
-      ctx.font = "900 30px sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText("MARKUP", w * 0.5, h * 0.52, w - 28);
+      ctx.fillStyle = "#e2e8f0";
+      ctx.fillRect(6, h - 8, w - 12, 4);
     }
   );
   const emblemStrip = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.068, 0.018),
+    new THREE.PlaneGeometry(0.052, 0.010),
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
       map: emblemTex,
-      roughness: 0.48,
-      metalness: 0.08,
+      roughness: 0.65,
+      metalness: 0.04,
     })
   );
-  emblemStrip.position.set(-0.089, 0.356, 0.135);
+  emblemStrip.position.set(-0.087, 0.344, 0.134);
   emblemStrip.rotation.set(-0.06, -0.22, 0);
   protagonistEmblem.add(emblemStrip);
 
@@ -2809,15 +2777,15 @@ export function createClayCharacter(
 
   for (const sx of [-1, 1] as const) {
     const socketGroup = new THREE.Group();
-    socketGroup.position.set(sx * 0.038, 0.084, 0.084);
+    socketGroup.position.set(sx * 0.037, 0.084, 0.086);
     headPivot.add(socketGroup);
 
-    // Glossy eyeball sphere (clearcoat ONLY on eye surfaces)
+    // Balanced Pixar/Zack D sclera & fuller iris proportion (zero bug-eye ping-pong balls!)
     const sclera = new THREE.Mesh(
-      new THREE.SphereGeometry(0.0235, 20, 14),
+      new THREE.SphereGeometry(0.0195, 20, 14),
       eyeScleraMat
     );
-    sclera.scale.set(1.0, 1.0, 0.90);
+    sclera.scale.set(1.0, 1.0, 0.88);
     socketGroup.add(sclera);
 
     // Gaze pivot rotating iris, pupil, and catchlights cleanly on eyeball surface
@@ -2825,47 +2793,53 @@ export function createClayCharacter(
     socketGroup.add(gaze);
 
     const iris = new THREE.Mesh(
-      new THREE.SphereGeometry(0.0126, 16, 12),
+      new THREE.SphereGeometry(0.0128, 16, 12),
       irisMat
     );
-    iris.position.set(0, 0, 0.0135);
+    iris.position.set(0, 0, 0.0102);
     iris.scale.set(1.0, 1.0, 0.62);
     gaze.add(iris);
 
     const pupil = new THREE.Mesh(
-      new THREE.SphereGeometry(0.0066, 12, 10),
+      new THREE.SphereGeometry(0.0068, 12, 10),
       pupilMat
     );
-    pupil.position.set(0, 0, 0.0190);
+    pupil.position.set(0, 0, 0.0154);
     pupil.scale.set(1.0, 1.0, 0.45);
     gaze.add(pupil);
 
     const catchMajor = new THREE.Mesh(
-      new THREE.SphereGeometry(0.0044, 8, 6),
+      new THREE.SphereGeometry(0.0036, 8, 6),
       catchlightMat
     );
-    catchMajor.position.set(-0.0046, 0.0056, 0.0218);
+    catchMajor.position.set(-0.0040, 0.0048, 0.0182);
     gaze.add(catchMajor);
 
     const catchMinor = new THREE.Mesh(
-      new THREE.SphereGeometry(0.0022, 8, 6),
+      new THREE.SphereGeometry(0.0018, 8, 6),
       catchlightMat
     );
-    catchMinor.position.set(0.0042, -0.0038, 0.0214);
+    catchMinor.position.set(0.0036, -0.0034, 0.0178);
     gaze.add(catchMinor);
 
-    // Articulated upper & lower curved eyelids wrapping smoothly around cornea
+    // Articulated upper & lower curved eyelids + subtle lash rim defining eye aperture naturally
     const upperLid = new THREE.Mesh(
-      new THREE.SphereGeometry(0.0252, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.50),
+      new THREE.SphereGeometry(0.0212, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.52),
       skinMat
     );
-    upperLid.scale.set(1.02, 1.0, 0.95);
-    upperLid.rotation.x = -1.04;
+    upperLid.scale.set(1.02, 1.0, 0.94);
+    upperLid.rotation.x = -0.80;
+    const upperLash = new THREE.Mesh(
+      new THREE.TorusGeometry(0.0210, 0.0016, 6, 18, Math.PI * 0.72),
+      lashMat
+    );
+    upperLash.rotation.set(Math.PI / 2, 0, Math.PI * 0.14);
+    upperLid.add(upperLash);
     socketGroup.add(upperLid);
 
     const lowerLid = new THREE.Mesh(
       new THREE.SphereGeometry(
-        0.0249,
+        0.0209,
         18,
         8,
         0,
@@ -2875,8 +2849,8 @@ export function createClayCharacter(
       ),
       skinMat
     );
-    lowerLid.scale.set(1.01, 1.0, 0.94);
-    lowerLid.rotation.x = 0.88;
+    lowerLid.scale.set(1.01, 1.0, 0.92);
+    lowerLid.rotation.x = 0.94;
     socketGroup.add(lowerLid);
 
     eyeBalls.push({ sx, gaze, upperLid, lowerLid });
@@ -3115,20 +3089,20 @@ export function createClayCharacter(
 
     for (const { sx, gaze, upperLid, lowerLid } of eyeBalls) {
       gaze.rotation.set(-targetGazeY, targetGazeX, 0);
-      let baseUpper = -1.02;
-      let baseLower = 0.86;
+      let baseUpper = -0.80;
+      let baseLower = 0.94;
       if (effectiveMood === "shock") {
-        baseUpper = -1.42;
-        baseLower = 1.14;
+        baseUpper = -1.04;
+        baseLower = 1.06;
       } else if (effectiveMood === "worried") {
-        baseUpper = -1.08;
-        baseLower = 0.72;
+        baseUpper = -0.86;
+        baseLower = 0.84;
       } else if (effectiveMood === "smug") {
-        baseUpper = -0.82;
-        baseLower = 0.96;
+        baseUpper = -0.68;
+        baseLower = 0.98;
       } else if (effectiveMood === "skeptical") {
-        baseUpper = sx === -1 ? -0.68 : -1.16;
-        baseLower = sx === -1 ? 1.06 : 0.88;
+        baseUpper = sx === -1 ? -0.60 : -0.94;
+        baseLower = sx === -1 ? 1.04 : 0.92;
       }
       upperLid.rotation.x = lerp(baseUpper, -0.06, blink);
       lowerLid.rotation.x = lerp(baseLower, 0.24, blink * 0.5);
@@ -3160,23 +3134,23 @@ export function createClayCharacter(
       }
     }
 
-    // Lip-sync mouthOpen blended cleanly with mood & actorPose expression
+    // Lip-sync mouthOpen blended cleanly with expressive closed resting mouths (zero horror-doll teeth gape)
     const moodOpen =
       actorPose === "celebrate"
-        ? 0.42
+        ? 0.22
         : actorPose === "shock_recoil" || effectiveMood === "shock"
-          ? 0.68
+          ? 0.34
           : effectiveMood === "worried"
-            ? 0.14
+            ? 0.05
             : effectiveMood === "smug"
-              ? 0.08
+              ? 0.04
               : effectiveMood === "skeptical"
-                ? 0.06
-                : 0.04;
+                ? 0.02
+                : 0.015;
     const mo = clamp(Math.max(mouthOpen, moodOpen));
-    mouthCavity.scale.y = lerp(0.14, 0.95, mo);
-    upperLip.position.y = lerp(0.005, 0.017, mo);
-    lowerLip.position.y = lerp(-0.006, -0.018, mo);
+    mouthCavity.scale.y = lerp(0.08, 0.68, mo);
+    upperLip.position.y = lerp(0.004, 0.013, mo);
+    lowerLip.position.y = lerp(-0.004, -0.014, mo);
 
     if (effectiveMood === "worried") {
       mouthGroup.position.x = 0;
@@ -3200,8 +3174,8 @@ export function createClayCharacter(
       lowerLip.rotation.z = 0;
     }
 
-    teeth.visible = mo > 0.24;
-    tongue.visible = mo > 0.34;
+    teeth.visible = mo > 0.38;
+    tongue.visible = mo > 0.44;
 
     // Grounded, expressive upper-body & arm poses driven by actorPose (12 acting states)
     // falling back seamlessly to beat/prop defaults when actorPose is omitted.

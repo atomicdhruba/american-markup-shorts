@@ -333,80 +333,81 @@ function computeCameraPose(
   let targetY = isPortrait ? heroHeight + fit.targetYOffset : heroHeight * 0.92;
   let targetZ = 0;
 
-  // 1) Crisp first-person POV hands look-down shot (camera IS protagonist's eyes!)
+  // 1) Crisp tight first-person POV macro shot (fills screen with ledger/bills/phone + natural short foreground hands)
   if (isPovShot) {
-    az = lerp(0.08 * sideSign, -0.04 * sideSign, ek) + azOffset * 0.35;
-    el = clamp(lerp(0.42, 0.48, ek) + elOffset * 0.5, 0.38, 0.54);
-    dist = clamp(lerp(3.55, 3.25, ek) * distScale, 3.05, 3.85);
-    fov = 38;
+    az = lerp(0.06 * sideSign, -0.03 * sideSign, ek) + azOffset * 0.35;
+    el = clamp(lerp(0.50, 0.56, ek) + elOffset * 0.5, 0.44, 0.62);
+    dist = clamp(lerp(2.26, 2.02, ek) * distScale, 1.85, 2.55);
+    fov = 36;
     targetX = 0.0;
-    targetY = isPortrait ? 0.08 : 0.14;
-    targetZ = 0.2;
+    targetY = isPortrait ? 0.07 : 0.12;
+    targetZ = 0.24;
     roll = -0.005 * sideSign;
     return { dist, az, el, fov, roll, targetX, targetY, targetZ };
   }
 
-  // 2) Full-world story action showcasing standing protagonist + counter hero prop (+ optional counterparty)
+  // 2) Hero 3/4 establishing story action (closer waist-up characters + rich foreground counter surface)
   if (storyMode === "full_world_action" && showClay) {
-    az = lerp(0.22, 0.08, fullK) + azOffset;
-    el = clamp(lerp(0.16, 0.14, fullK) + elOffset, 0.08, 0.34);
-    dist = (hasCounterparty ? lerp(6.35, 5.95, fullK) : lerp(5.25, 4.92, fullK)) * distScale;
+    az = lerp(0.32, 0.16, fullK) + azOffset;
+    el = clamp(lerp(0.21, 0.18, fullK) + elOffset, 0.10, 0.34);
+    dist = (hasCounterparty ? lerp(4.78, 4.42, fullK) : lerp(4.18, 3.86, fullK)) * distScale;
     fov = 36;
-    targetX = hasCounterparty ? 0.12 : 0.02;
-    targetY = isPortrait ? 0.24 : 0.36;
-    targetZ = hasCounterparty ? -0.34 : -0.22;
+    targetX = hasCounterparty ? 0.09 : 0.04;
+    targetY = isPortrait ? 0.40 : 0.48;
+    targetZ = hasCounterparty ? -0.30 : -0.20;
     roll = 0.006;
     return { dist, az, el, fov, roll, targetX, targetY, targetZ };
   }
 
-  // 3) Cinematic over-shoulder shot looking past protagonist toward counterparty + hero prop
+  // 3) Alternating reverse 3/4 over-shoulder shot framing BOTH protagonist + counterparty comfortably inside 9:16 margins
   if (storyMode === "over_shoulder_counter" && showClay) {
-    az = lerp(-0.24, -0.14, ek) + azOffset * 0.5;
-    el = clamp(lerp(0.18, 0.16, ek) + elOffset, 0.08, 0.34);
-    dist = (hasCounterparty ? lerp(5.95, 5.55, ek) : lerp(5.85, 5.45, ek)) * distScale;
-    fov = 35;
-    targetX = hasCounterparty ? lerp(-0.02, 0.04, ek) : lerp(0.04, 0.08, ek);
-    targetY = isPortrait ? 0.28 : 0.38;
-    targetZ = hasCounterparty ? -0.4 : -0.26;
-    roll = 0.008;
+    const revSign = (slot.sceneIndex + slot.angleVariant) % 2 === 1 ? -1 : 1;
+    az = revSign * lerp(0.32, 0.18, ek) + azOffset * 0.35;
+    el = clamp(lerp(0.20, 0.17, ek) + elOffset, 0.10, 0.32);
+    dist = (hasCounterparty ? lerp(5.12, 4.78, ek) : lerp(4.48, 4.12, ek)) * distScale;
+    fov = 36;
+    targetX = hasCounterparty ? (revSign < 0 ? 0.04 : 0.10) : lerp(0.06, 0.10, ek);
+    targetY = isPortrait ? 0.42 : 0.48;
+    targetZ = hasCounterparty ? -0.34 : -0.24;
+    roll = -0.006 * revSign;
     return { dist, az, el, fov, roll, targetX, targetY, targetZ };
   }
 
-  // 4) Dramatic climax punch-in push onto reaction pose + counterparty / hero climax prop
+  // 4) Dramatic intimate climax push-in angled toward payoff & reaction (distinct from S0 establishing)
   if (storyMode === "climax_reveal_push" && showClay) {
-    az = lerp(0.14, -0.04, ek) + azOffset * 0.5;
-    el = clamp(lerp(0.08, 0.12, ek) + elOffset * 0.5, 0.06, 0.24);
-    dist = (hasCounterparty ? lerp(5.95, 5.35, ek) : lerp(4.85, 4.25, ek)) * distScale;
-    fov = lerp(35.5, 34, ek);
-    targetX = hasCounterparty ? 0.12 : 0.02;
-    targetY = isPortrait ? 0.34 : 0.44;
-    targetZ = hasCounterparty ? -0.44 : -0.24;
+    az = lerp(-0.28, -0.08, ek) + azOffset * 0.35;
+    el = clamp(lerp(0.13, 0.11, ek) + elOffset * 0.5, 0.08, 0.24);
+    dist = (hasCounterparty ? lerp(4.46, 4.02, ek) : lerp(3.82, 3.44, ek)) * distScale;
+    fov = lerp(34.5, 33.0, ek);
+    targetX = hasCounterparty ? 0.08 : 0.02;
+    targetY = isPortrait ? 0.48 : 0.54;
+    targetZ = hasCounterparty ? -0.38 : -0.22;
     roll = -0.008;
     return { dist, az, el, fov, roll, targetX, targetY, targetZ };
   }
 
-  // 5) Sweeping bird's-eye overhead map dolly across layout/flow pipeline & props
+  // 5) Sweeping bird's-eye isometric table dolly keeping desk mat & parts centered without top void
   if (storyMode === "overhead_map_sweep") {
-    az = lerp(0.42 * sideSign, -0.34 * sideSign, ek) + Math.sin(time * 0.45) * 0.02;
-    el = clamp(lerp(0.58, 0.63, ek), 0.54, 0.66);
-    dist = fit.baseDist * (isDiorama ? lerp(1.06, 0.98, ek) : lerp(1.04, 0.94, ek)) * distScale;
-    fov = fit.baseFov + 1.5;
+    az = lerp(0.38 * sideSign, -0.30 * sideSign, ek) + Math.sin(time * 0.45) * 0.02;
+    el = clamp(lerp(0.50, 0.56, ek), 0.46, 0.62);
+    dist = fit.baseDist * (isDiorama ? lerp(0.86, 0.78, ek) : lerp(0.88, 0.80, ek)) * distScale;
+    fov = fit.baseFov + 1.0;
     targetX = 0.0;
-    targetY = isPortrait ? 0.2 : 0.28;
-    targetZ = -0.04;
+    targetY = isPortrait ? 0.14 : 0.22;
+    targetZ = 0.14;
     roll = 0.005 * sideSign;
     return { dist, az, el, fov, roll, targetX, targetY, targetZ };
   }
 
-  // 6) Tight surgical X-ray mechanism cutaway push-in
+  // 6) Tight surgical X-ray mechanism cutaway push-in filling hero band cleanly
   if (storyMode === "xray_mechanism_cutaway") {
-    az = lerp(0.32, 0.08, ek) + azOffset * 0.6;
-    el = clamp(lerp(0.24, 0.19, ek) + elOffset, 0.08, 0.46);
-    dist = fit.baseDist * (isDiorama ? lerp(1.04, 0.98, ek) : lerp(0.92, 0.83, ek)) * distScale;
-    fov = isDiorama ? clamp(fit.baseFov + 0.5, 34, 38) : clamp(fit.baseFov - 1.2, 28, 39);
+    az = lerp(0.30, 0.08, ek) + azOffset * 0.6;
+    el = clamp(lerp(0.25, 0.20, ek) + elOffset, 0.10, 0.46);
+    dist = fit.baseDist * (isDiorama ? lerp(0.84, 0.78, ek) : lerp(0.82, 0.75, ek)) * distScale;
+    fov = isDiorama ? clamp(fit.baseFov, 33, 37) : clamp(fit.baseFov - 1.2, 28, 38);
     targetX = fit.targetX;
-    targetY = isPortrait ? heroHeight + fit.targetYOffset : heroHeight * 0.92;
-    targetZ = 0.02;
+    targetY = isPortrait ? heroHeight + fit.targetYOffset - 0.05 : heroHeight * 0.90;
+    targetZ = 0.06;
     roll = -0.006;
     return { dist, az, el, fov, roll, targetX, targetY, targetZ };
   }
@@ -876,31 +877,31 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
     if (showClay && activeClay) {
       const isDiorama = activeRig.id === "custom_diorama";
       if (hasCounterparty) {
-        // Protagonist left (-0.56, -0.92) + counterparty right (0.74, -0.96) + compact hero prop centered front on counter
-        activeClay.root.position.set(-0.56, -0.84, -0.92);
+        // Protagonist left (-0.50, -0.84, -0.86) + hero prop substantial (0.74x) + counterparty across desk
+        activeClay.root.position.set(-0.50, -0.84, -0.86);
         activeClay.root.rotation.set(
           0,
-          slot.storyShotMode === "over_shoulder_counter" ? 0.42 : 0.32,
+          slot.storyShotMode === "over_shoulder_counter" ? 0.46 : 0.34,
           0
         );
-        activeClay.root.scale.setScalar(0.9);
-        activeRig.root.position.set(0.08, 0, isDiorama ? 0.28 : 0.26);
+        activeClay.root.scale.setScalar(0.92);
+        activeRig.root.position.set(0.06, 0, isDiorama ? 0.24 : 0.22);
         activeRig.root.rotation.set(0, -0.06, 0);
-        activeRig.root.scale.setScalar(isDiorama ? 0.62 : 0.68);
+        activeRig.root.scale.setScalar(isDiorama ? 0.74 : 0.78);
       } else if (slot.cameraFraming === "over_shoulder" || slot.storyShotMode === "over_shoulder_counter") {
-        activeClay.root.position.set(-0.58, -0.84, -0.94);
-        activeClay.root.rotation.set(0, 0.36, 0);
-        activeClay.root.scale.setScalar(0.9);
-        activeRig.root.position.set(isDiorama ? 0.44 : 0.42, 0, isDiorama ? 0.26 : 0.28);
+        activeClay.root.position.set(-0.52, -0.84, -0.88);
+        activeClay.root.rotation.set(0, 0.38, 0);
+        activeClay.root.scale.setScalar(0.92);
+        activeRig.root.position.set(isDiorama ? 0.38 : 0.36, 0, isDiorama ? 0.24 : 0.26);
         activeRig.root.rotation.set(0, -0.22, 0);
-        activeRig.root.scale.setScalar(isDiorama ? 0.72 : 0.78);
+        activeRig.root.scale.setScalar(isDiorama ? 0.80 : 0.84);
       } else {
-        activeClay.root.position.set(-0.56, -0.84, -0.92);
-        activeClay.root.rotation.set(0, 0.28, 0);
-        activeClay.root.scale.setScalar(0.9);
-        activeRig.root.position.set(isDiorama ? 0.44 : 0.42, 0, isDiorama ? 0.26 : 0.28);
+        activeClay.root.position.set(-0.50, -0.84, -0.86);
+        activeClay.root.rotation.set(0, 0.30, 0);
+        activeClay.root.scale.setScalar(0.92);
+        activeRig.root.position.set(isDiorama ? 0.38 : 0.36, 0, isDiorama ? 0.24 : 0.26);
         activeRig.root.rotation.set(0, -0.2, 0);
-        activeRig.root.scale.setScalar(isDiorama ? 0.72 : 0.78);
+        activeRig.root.scale.setScalar(isDiorama ? 0.80 : 0.84);
       }
     } else {
       activeRig.root.position.set(0, 0, 0);
@@ -1049,7 +1050,7 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
     activeRig.update(rigState);
 
     const timeMs = (currentFrame / Math.max(1, effectiveFps)) * 1000;
-    const mouthOpen = getCaptionMouthOpen(slot.captions, timeMs, time);
+    const mouthOpen = getCaptionMouthOpen(slot.captions, timeMs, time) * 0.28;
 
     if (showClay && activeClay) {
       const mood: ClayCharacterMood = slot.characterMood;
@@ -1102,35 +1103,45 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
         slot.storyShotMode === "xray_mechanism_cutaway" ||
         slot.storyShotMode === "overhead_map_sweep";
       const popupAnchor = isPovShot
-        ? new THREE.Vector3(0.0, 0.05, -0.14)
+        ? new THREE.Vector3(0.0, 0.02, -0.24)
         : showClay
           ? new THREE.Vector3(
-              hasCounterparty ? 0.08 : 0.18,
-              hasCounterparty ? 0.72 : 0.62,
-              hasCounterparty ? -0.32 : -0.22
+              hasCounterparty ? 0.06 : 0.24,
+              hasCounterparty ? 0.86 : 0.72,
+              hasCounterparty ? -0.82 : -0.45
             )
           : isMiddleMechanical && slot.rig === "custom_diorama"
-            ? new THREE.Vector3(0.0, 0.92, 0.0)
+            ? new THREE.Vector3(0.0, 0.78, 0.0)
             : new THREE.Vector3(
                 worldFocus.x,
-                Math.min(0.92, Math.max(0.32, activeRig.heroHeight * 0.72)),
+                Math.min(0.84, Math.max(0.30, activeRig.heroHeight * 0.68)),
                 worldFocus.z - 0.12
               );
-      // Guard portrait top margin so highest popup card (+LAYOUT_OFFSETS Y & quad half-height) stays below HUD
+      // Guard portrait top margin using actual staggered slot Z & height so popups NEVER touch HUD cards (y_top >= 375)
       if (isPortrait) {
         studio.camera.updateMatrixWorld(true);
         const count = Math.min(3, slot.worldPopups.length);
-        const maxOffsetY = count === 1 ? 0.36 : count === 2 ? 0.48 : 0.56;
-        const minAnchorY = isPovShot ? 0.02 : 0.18;
+        const highestSlot: readonly [number, number, number] =
+          count === 1
+            ? [0.0, 0.36, 0.10]
+            : count === 2
+              ? [0.17, 0.48, 0.06]
+              : [0.0, 0.56, 0.06];
+        const minAnchorY = isPovShot ? -0.26 : showClay ? 0.64 : 0.16;
+        const minTopPx = isPovShot ? 440 : 375;
         const probe = new THREE.Vector3();
-        for (let step = 0; step < 12; step++) {
-          probe.set(popupAnchor.x, popupAnchor.y + maxOffsetY + 0.11, popupAnchor.z);
+        for (let step = 0; step < 18; step++) {
+          probe.set(
+            popupAnchor.x + highestSlot[0],
+            popupAnchor.y + highestSlot[1] + 0.11,
+            popupAnchor.z + highestSlot[2]
+          );
           probe.project(studio.camera);
           const topPx = (-probe.y * 0.5 + 0.5) * height;
-          if (topPx >= 300 || popupAnchor.y <= minAnchorY) {
+          if (topPx >= minTopPx || popupAnchor.y <= minAnchorY) {
             break;
           }
-          popupAnchor.y = Math.max(minAnchorY, popupAnchor.y - 0.04);
+          popupAnchor.y = Math.max(minAnchorY, popupAnchor.y - 0.035);
         }
       }
       worldPopups.update({

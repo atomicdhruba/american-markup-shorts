@@ -163,9 +163,8 @@ function makeNameBadgeTexture(label: string, accentHex: string): THREE.CanvasTex
 function buildCounterpartyRig(seed: number): CounterpartyRig {
   const wrapper = new THREE.Group();
   wrapper.name = "counterpartyActor";
-  // Deeper right-background across counter so arms/props never clip tabletop hero domes
-  wrapper.position.set(0.76, -0.84, -1.12);
-  wrapper.rotation.y = -0.56;
+  wrapper.position.set(0.68, -0.84, -0.98);
+  wrapper.rotation.y = -0.52;
 
   const actor = createClayCharacter(seed + 77);
   wrapper.add(actor.root);
@@ -226,31 +225,31 @@ function buildCounterpartyRig(seed: number): CounterpartyRig {
   lapelPin.position.set(0.078, 0.386, 0.128);
   accentRoot.add(lapelPin);
 
-  // Retail clerk dark slate apron
+  // Retail clerk dark slate apron (positioned strictly outside chest max z=0.142 to eliminate torso poke-through!)
   const apronGroup = new THREE.Group();
   const apronMat = new THREE.MeshStandardMaterial({
     color: 0x1e293b,
-    roughness: 0.88,
+    roughness: 0.86,
     metalness: 0.0,
   });
   const apronBib = new THREE.Mesh(
-    createRoundedBoxGeometry(0.245, 0.42, 0.020, 0.012, 0.003),
+    createRoundedBoxGeometry(0.245, 0.42, 0.024, 0.012, 0.003),
     apronMat
   );
-  apronBib.position.set(0, 0.185, 0.143);
+  apronBib.position.set(0, 0.185, 0.158);
   apronGroup.add(apronBib);
   const apronPocket = new THREE.Mesh(
     createRoundedBoxGeometry(0.18, 0.095, 0.012, 0.006, 0.002),
-    new THREE.MeshStandardMaterial({ color: 0x2c3b50, roughness: 0.88 })
+    new THREE.MeshStandardMaterial({ color: 0x2c3b50, roughness: 0.86 })
   );
-  apronPocket.position.set(0, 0.088, 0.155);
+  apronPocket.position.set(0, 0.088, 0.172);
   apronGroup.add(apronPocket);
   for (const sx of [-1, 1] as const) {
     const strap = new THREE.Mesh(
-      createRoundedBoxGeometry(0.018, 0.12, 0.014, 0.004, 0.001),
+      createRoundedBoxGeometry(0.018, 0.13, 0.016, 0.004, 0.001),
       apronMat
     );
-    strap.position.set(sx * 0.082, 0.435, 0.118);
+    strap.position.set(sx * 0.082, 0.432, 0.130);
     strap.rotation.x = -0.34;
     apronGroup.add(strap);
   }
@@ -317,14 +316,14 @@ function buildCounterpartyRig(seed: number): CounterpartyRig {
   stethoscopeGroup.add(chestPiece);
   accentRoot.add(stethoscopeGroup);
 
-  // Crisp chest name badge
+  // Crisp chest name badge seated flush ahead of apron bib & lapel
   const badgeMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     roughness: 0.42,
     metalness: 0.08,
   });
-  const badgePlane = new THREE.Mesh(new THREE.PlaneGeometry(0.078, 0.029), badgeMat);
-  badgePlane.position.set(-0.086, 0.352, 0.141);
+  const badgePlane = new THREE.Mesh(new THREE.PlaneGeometry(0.072, 0.026), badgeMat);
+  badgePlane.position.set(-0.086, 0.342, 0.172);
   badgePlane.rotation.set(-0.06, -0.22, 0);
   accentRoot.add(badgePlane);
 
@@ -481,7 +480,7 @@ function buildArticulatedPovHand(
   // (keeps sleeves aimed downward/rear past the portrait frustum regardless of wrist rotation.x!)
   const sleevePivot = new THREE.Group();
   sleevePivot.name = side === -1 ? "povLeftSleeve" : "povRightSleeve";
-  const sleeveGeo = new THREE.CylinderGeometry(0.078, 0.043, 1.0, 20, 1, false);
+  const sleeveGeo = new THREE.CylinderGeometry(0.068, 0.041, 1.0, 20, 1, false);
   sleeveGeo.rotateX(Math.PI / 2);
   sleeveGeo.translate(0, 0, 0.5);
   const sleeve = new THREE.Mesh(sleeveGeo, sleeveMat);
@@ -490,8 +489,8 @@ function buildArticulatedPovHand(
   sleeve.receiveShadow = true;
   sleevePivot.add(sleeve);
 
-  // Anchor slightly above tabletop height (y=0.14, z=2.22) so straight sleeves never dip through y=0 counters while still exiting well below the portrait bottom edge (Y>2020)
-  const shoulderAnchor = new THREE.Vector3(side * 0.50, 0.14, 2.22);
+  // Closer natural shoulder anchor (z=1.78, y=0.14) pairs with tight POV macro framing so forearms look naturally proportioned
+  const shoulderAnchor = new THREE.Vector3(side * 0.44, 0.14, 1.78);
 
   // Smooth wrist bridge into palm
   const wristBridge = new THREE.Mesh(
@@ -1349,8 +1348,8 @@ function updatePovHands(rig: PovRig, state: StoryCastUpdateState): void {
       rig.penGroup.position.set(penX, 0.032, penZ);
       rig.penGroup.rotation.set(0.28, 0.0, -0.52);
 
-      rig.leftHand.root.position.set(-0.22, 0.072, 0.14);
-      rig.leftHand.root.rotation.set(-0.18, -0.18, 0.08);
+      rig.leftHand.root.position.set(-0.255, 0.072, 0.145);
+      rig.leftHand.root.rotation.set(-0.18, -0.22, 0.08);
       setHandCurl(rig.leftHand, [0.22, 0.24, 0.28, 0.34], 0.20, 0.08, -1);
 
       rig.rightHand.root.position.set(penX + 0.09, 0.14, penZ + 0.14);

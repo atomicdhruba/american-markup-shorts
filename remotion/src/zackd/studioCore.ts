@@ -124,7 +124,7 @@ export function createCanvasTex(
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeat[0], repeat[1]);
-  tex.anisotropy = detectSoftwareWebGL() ? 1 : 4;
+  tex.anisotropy = detectSoftwareWebGL() ? 2 : 4;
   tex.needsUpdate = true;
   return tex;
 }
@@ -1287,7 +1287,7 @@ export function applyEnvironmentContext(
   ctx.hemiLight.groundColor.setHex(preset.hemiGroundHex);
   ctx.hemiLight.intensity = preset.hemiIntensity;
 
-  ctx.renderer.toneMappingExposure = preset.exposure;
+  ctx.renderer.toneMappingExposure = Math.min(1.22, preset.exposure + 0.04);
   // Lift specular reflection clarity so coins, chrome dividers, glass & screens reflect studio softboxes cleanly
   ctx.scene.environmentIntensity = Math.min(0.95, Math.max(0.72, preset.envIntensity + 0.22));
 
@@ -1337,7 +1337,8 @@ export function createStudioContext(
   const backdropCache = new Map<string, THREE.CanvasTexture>();
 
   const isSoftwareGl = detectSoftwareWebGL(canvas);
-  const renderScale = isSoftwareGl ? 0.58 : 1.0;
+  // Crisp 0.90 scale (~972x1728) removes 626px upscaling blur while keeping renders well within CI budget
+  const renderScale = isSoftwareGl ? 0.90 : 1.0;
 
   canvas.style.width = "100%";
   canvas.style.height = "100%";
@@ -1355,11 +1356,9 @@ export function createStudioContext(
     false
   );
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.1;
+  renderer.toneMappingExposure = 1.14;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = isSoftwareGl
-    ? THREE.BasicShadowMap
-    : THREE.PCFShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.localClippingEnabled = true;
 
   const scene = new THREE.Scene();
@@ -1395,27 +1394,21 @@ export function createStudioContext(
 
   const camera = new THREE.PerspectiveCamera(34, curW / Math.max(1, curH), 0.05, 160);
 
-  // Crisp bright 3-point + soft studio hemisphere bounce (defaults synced via setEnvironment)
+  // Crisp bright 3-point + soft studio hemisphere bounce (tight shadow frustum eliminates sweater acne & sawtooth edges)
   const keyLight = new THREE.DirectionalLight(0xfff0db, 2.55);
   keyLight.position.set(-5, 9, 6);
   keyLight.castShadow = true;
-  if (isSoftwareGl) {
-    keyLight.shadow.mapSize.set(512, 512);
-    keyLight.shadow.bias = -0.0008;
-    keyLight.shadow.normalBias = 0.035;
-  } else {
-    keyLight.shadow.mapSize.set(1024, 1024);
-    keyLight.shadow.bias = -0.00035;
-    keyLight.shadow.normalBias = 0.02;
-    keyLight.shadow.radius = 2.0;
-  }
+  keyLight.shadow.mapSize.set(1024, 1024);
+  keyLight.shadow.bias = -0.00035;
+  keyLight.shadow.normalBias = 0.044;
+  keyLight.shadow.radius = isSoftwareGl ? 1.6 : 2.0;
   Object.assign(keyLight.shadow.camera, {
-    left: -4.2,
-    right: 4.2,
-    top: 4.5,
-    bottom: -3.5,
-    near: 1,
-    far: 24,
+    left: -2.4,
+    right: 2.4,
+    top: 2.6,
+    bottom: -1.8,
+    near: 1.5,
+    far: 18,
   });
   scene.add(keyLight);
   scene.add(keyLight.target);

@@ -159,11 +159,11 @@ function makePegboardTex(seed: number): THREE.CanvasTexture {
     512,
     (ctx, w, h) => {
       const rng = mulberry32(seed);
-      ctx.fillStyle = "#242220";
+      ctx.fillStyle = "#3c3630";
       ctx.fillRect(0, 0, w, h);
-      for (let i = 0; i < 140; i++) {
+      for (let i = 0; i < 160; i++) {
         ctx.fillStyle =
-          rng() < 0.5 ? "rgba(0,0,0,0.08)" : "rgba(255,235,210,0.03)";
+          rng() < 0.5 ? "rgba(0,0,0,0.06)" : "rgba(255,235,210,0.03)";
         ctx.beginPath();
         ctx.arc(rng() * w, rng() * h, 18 + rng() * 44, 0, Math.PI * 2);
         ctx.fill();
@@ -171,19 +171,19 @@ function makePegboardTex(seed: number): THREE.CanvasTexture {
       const step = 32;
       for (let y = step / 2; y < h; y += step) {
         for (let x = step / 2; x < w; x += step) {
-          ctx.fillStyle = "#0e0c0a";
+          ctx.fillStyle = "#1a1714";
           ctx.beginPath();
-          ctx.arc(x, y, 4.4, 0, Math.PI * 2);
+          ctx.arc(x, y, 4.2, 0, Math.PI * 2);
           ctx.fill();
-          ctx.fillStyle = "rgba(180,175,165,0.14)";
+          ctx.fillStyle = "rgba(210,200,185,0.16)";
           ctx.beginPath();
-          ctx.arc(x + 1, y + 1.4, 3.6, 0.2, Math.PI - 0.2);
+          ctx.arc(x + 1, y + 1.4, 3.4, 0.2, Math.PI - 0.2);
           ctx.fill();
         }
       }
     },
     true,
-    [4, 2]
+    [8, 4]
   );
 }
 
@@ -239,12 +239,16 @@ function buildInstancedCounter(
   thickness = 0.14,
   centerZ = 0.25
 ): THREE.Group {
+  // Extend front apron slightly forward (+0.60u) while preserving exact back edge (-0.58) so rich tabletop fills lower portrait frames
+  const frontExt = depth < 2.2 && centerZ > 0.1 ? 0.6 : 0;
+  const effDepth = depth + frontExt;
+  const effCenterZ = centerZ + frontExt * 0.5;
   const g = new THREE.Group();
   const top = new THREE.Mesh(
-    new THREE.BoxGeometry(width, thickness, depth),
+    new THREE.BoxGeometry(width, thickness, effDepth),
     topMat
   );
-  top.position.set(0, -thickness / 2, centerZ);
+  top.position.set(0, -thickness / 2, effCenterZ);
   top.receiveShadow = true;
   g.add(top);
 
@@ -252,21 +256,21 @@ function buildInstancedCounter(
     new THREE.BoxGeometry(width + 0.04, 0.06, 0.05),
     edgeMat
   );
-  trim.position.set(0, -0.04, centerZ + depth / 2 + 0.01);
+  trim.position.set(0, -0.04, effCenterZ + effDepth / 2 + 0.01);
   g.add(trim);
 
   const rearTrim = new THREE.Mesh(
     new THREE.BoxGeometry(width + 0.04, 0.055, 0.045),
     edgeMat
   );
-  rearTrim.position.set(0, -0.04, centerZ - depth / 2 - 0.01);
+  rearTrim.position.set(0, -0.04, effCenterZ - effDepth / 2 - 0.01);
   g.add(rearTrim);
 
   const skirt = new THREE.Mesh(
-    new THREE.BoxGeometry(width - 0.12, 1.8, Math.max(0.4, depth - 0.26)),
+    new THREE.BoxGeometry(width - 0.12, 1.8, Math.max(0.4, effDepth - 0.26)),
     skirtMat
   );
-  skirt.position.set(0, -thickness - 0.9, centerZ);
+  skirt.position.set(0, -thickness - 0.9, effCenterZ);
   g.add(skirt);
 
   return g;
@@ -408,12 +412,12 @@ function buildRetailCheckout(seed: number): EnvironmentRig {
   backWall.position.set(0, 2.5, -4.6);
   group.add(backWall);
 
-  // Wainscot rail + analog wall clock landmark centered cleanly in sightline
+  // Wainscot rail + analog wall clock shifted neatly left clear of top HUD bar
   const rail = new THREE.Mesh(new THREE.BoxGeometry(16, 0.1, 0.08), metalMat);
   rail.position.set(0, 1.05, -4.55);
   group.add(rail);
-  const storeClock = buildWallClock(0.32);
-  storeClock.position.set(0.0, 2.02, -4.52);
+  const storeClock = buildWallClock(0.26);
+  storeClock.position.set(1.62, 1.38, -4.52);
   group.add(storeClock);
 
   // Flanking impulse-buy gondola shelves + InstancedMesh unbranded retail snack boxes
@@ -741,8 +745,8 @@ function buildBankVaultDesk(seed: number): EnvironmentRig {
     bar.position.set(gx, 1.58, -1.95);
     group.add(bar);
   }
-  const bankClock = buildWallClock(0.32);
-  bankClock.position.set(-1.35, 1.95, -4.32);
+  const bankClock = buildWallClock(0.26);
+  bankClock.position.set(-1.72, 1.36, -4.32);
   group.add(bankClock);
 
   // Iconic circular steel bank vault door silhouette on back wall
@@ -1003,8 +1007,8 @@ function buildSubscriptionOffice(seed: number): EnvironmentRig {
   accentBar.position.set(0, 2.75, -3.26);
   group.add(accentBar);
 
-  const officeClock = buildWallClock(0.32);
-  officeClock.position.set(-0.08, 1.92, -3.26);
+  const officeClock = buildWallClock(0.26);
+  officeClock.position.set(-1.42, 1.38, -3.26);
   group.add(officeClock);
 
   const sofaMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.88, metalness: 0.04 });
@@ -1062,12 +1066,12 @@ function buildWarehouseScaleBay(seed: number): EnvironmentRig {
   // Workbench rear edge at z = -0.58 clears standing shopper
   group.add(buildInstancedCounter(benchMat, ironMat, ironMat, 8.6, 1.78, 0.16, 0.31));
 
-  // Perforated pegboard backing wall + bay wall clock
+  // Perforated pegboard backing wall + offset bay clock clear of top HUD
   const backWall = new THREE.Mesh(new THREE.PlaneGeometry(16, 8), pegMat);
   backWall.position.set(0, 2.4, -3.6);
   group.add(backWall);
-  const bayClock = buildWallClock(0.32);
-  bayClock.position.set(0.0, 2.1, -3.5);
+  const bayClock = buildWallClock(0.26);
+  bayClock.position.set(-1.82, 1.38, -3.5);
   group.add(bayClock);
 
   // Heavy upright steel I-beam racking columns via InstancedMesh
@@ -1187,6 +1191,54 @@ function buildTradingFloorWall(seed: number): EnvironmentRig {
   }
   railBars.instanceMatrix.needsUpdate = true;
   group.add(railBars);
+
+  // Instanced glass-bezel market ticker cabinets housing display strips cleanly
+  const screenCabMat = new THREE.MeshStandardMaterial({
+    color: 0x1b2d3f,
+    roughness: 0.34,
+    metalness: 0.45,
+  });
+  const screenBezelMat = new THREE.MeshStandardMaterial({
+    color: 0x64748b,
+    roughness: 0.32,
+    metalness: 0.78,
+  });
+  const screenCabs = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1.52, 0.48, 0.05),
+    screenCabMat,
+    24
+  );
+  const screenTrim = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1.56, 0.04, 0.07),
+    screenBezelMat,
+    24
+  );
+  let fIdx = 0;
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 6; c++) {
+      if (fIdx >= 24) break;
+      const a = ((c / 5) - 0.5) * 1.08;
+      const rad = 5.96;
+      const x = Math.sin(a) * rad;
+      const z = 1.2 - Math.cos(a) * rad;
+      const y = 0.86 + r * 0.76;
+      dummy.position.set(x, y, z);
+      dummy.rotation.set(0, -a, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      screenCabs.setMatrixAt(fIdx, dummy.matrix);
+
+      dummy.position.set(x, y - 0.24, z);
+      dummy.updateMatrix();
+      screenTrim.setMatrixAt(fIdx, dummy.matrix);
+      fIdx++;
+    }
+  }
+  screenCabs.count = fIdx;
+  screenTrim.count = fIdx;
+  screenCabs.instanceMatrix.needsUpdate = true;
+  screenTrim.instanceMatrix.needsUpdate = true;
+  group.add(screenCabs, screenTrim);
 
   // Instanced glowing cyan/emerald market ticker bars (1 draw call)
   const cols = 14;
@@ -1587,7 +1639,7 @@ function makeCorrugatedTex(seed: number): THREE.CanvasTexture {
       }
     },
     true,
-    [4, 2]
+    [8, 4]
   );
 }
 
@@ -1612,7 +1664,7 @@ function buildPortCustomsDock(seed: number): EnvironmentRig {
     16
   );
   for (let i = 0; i < 16; i++) {
-    dummy.position.set(-3.15 + i * 0.42, -0.045, 1.21);
+    dummy.position.set(-3.15 + i * 0.42, -0.045, 1.81);
     dummy.rotation.set(0, 0, 0);
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();

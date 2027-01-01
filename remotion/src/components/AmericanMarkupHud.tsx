@@ -312,11 +312,11 @@ const HookSplitDeck: React.FC<{
   });
 
   const rightFontSize =
-    rightValue.length > 10 ? 32 : rightValue.length > 7 ? 40 : rightValue.length > 4 ? 46 : 52;
-  const leftFontSize = leftValue.length > 9 ? 24 : leftValue.length > 6 ? 29 : 34;
+    rightValue.length > 10 ? 28 : rightValue.length > 7 ? 34 : rightValue.length > 4 ? 38 : 42;
+  const leftFontSize = leftValue.length > 9 ? 22 : leftValue.length > 6 ? 26 : 30;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 168 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 174 }}>
       <div
         style={{
           display: "flex",
@@ -378,12 +378,12 @@ const HookSplitDeck: React.FC<{
       <HudGlassPanel
         accent={accent}
         highlight
-        maxHeight={136}
+        maxHeight={148}
         style={{
-          padding: "8px 16px 9px 16px",
+          padding: "10px 18px 11px 18px",
           display: "flex",
           flexDirection: "column",
-          gap: 5,
+          gap: 8,
         }}
       >
         <div

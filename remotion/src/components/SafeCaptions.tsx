@@ -38,18 +38,27 @@ function splitTokensBalanced(tokens: readonly TikTokToken[]): TikTokToken[][] {
   const out: TikTokToken[][] = [];
   let i = 0;
   while (i < tokens.length) {
-    const first = tokens[i]?.text.trim() ?? "";
-    const second = tokens[i + 1]?.text.trim() ?? "";
-    const third = tokens[i + 2]?.text.trim() ?? "";
-    if (
-      i + 2 < tokens.length &&
-      first.length + second.length + third.length <= 14
-    ) {
+    const t0 = tokens[i]?.text.trim() ?? "";
+    const t1 = tokens[i + 1]?.text.trim() ?? "";
+    const t2 = tokens[i + 2]?.text.trim() ?? "";
+    const t3 = tokens[i + 3]?.text.trim() ?? "";
+    if (i + 3 < tokens.length && t0.length + t1.length + t2.length + t3.length <= 22) {
+      out.push(tokens.slice(i, i + 4));
+      i += 4;
+    } else if (i + 2 < tokens.length && t0.length + t1.length + t2.length <= 22) {
       out.push(tokens.slice(i, i + 3));
       i += 3;
-    } else if (i + 1 < tokens.length && first.length + second.length <= 16) {
+    } else if (i + 1 < tokens.length && t0.length + t1.length <= 24) {
       out.push(tokens.slice(i, i + 2));
       i += 2;
+    } else if (out.length > 0 && out[out.length - 1].length <= 2) {
+      const prevLen = out[out.length - 1].reduce((acc, tk) => acc + tk.text.trim().length, 0);
+      if (prevLen + t0.length <= 24) {
+        out[out.length - 1].push(tokens[i]);
+      } else {
+        out.push(tokens.slice(i, i + 1));
+      }
+      i += 1;
     } else {
       out.push(tokens.slice(i, i + 1));
       i += 1;
@@ -102,7 +111,7 @@ export const SafeCaptions: React.FC<Props> = ({
     }
     const rawPages = createTikTokStyleCaptions({
       captions: sanitized,
-      combineTokensWithinMilliseconds: 360,
+      combineTokensWithinMilliseconds: 650,
     }).pages;
 
     const grouped = rawPages.flatMap((page) => splitTokensBalanced(page.tokens));
