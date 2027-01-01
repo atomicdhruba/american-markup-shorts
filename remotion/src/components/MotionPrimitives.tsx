@@ -408,16 +408,16 @@ export const CinemaTransitionBridge: React.FC<{
   const intensity = isOutgoing ? 0.85 : 1;
 
   if (kind === "hard_match") {
-    // Ultra-subtle 4-frame specular brightness breath so 3D geometry match-cuts invisibly
+    // Crisp 6-frame illuminated optical exposure pulse if explicitly chosen (never flat black)
     const breathStart = Math.max(0, cutFrame - 2);
-    const breathEnd = cutFrame + 2;
+    const breathEnd = cutFrame + 3;
     if (frame < breathStart || frame > breathEnd) {
       return null;
     }
     const breath = interpolate(frame, [breathStart, cutFrame, breathEnd], [0, 1, 0], {
       extrapolateLeft: "clamp",
       extrapolateRight: "clamp",
-      easing: Easing.bezier(0.25, 0.1, 0.25, 1),
+      easing: Easing.bezier(0.22, 1, 0.36, 1),
     });
     if (breath <= 0.005) {
       return null;
@@ -429,15 +429,14 @@ export const CinemaTransitionBridge: React.FC<{
           inset: 0,
           overflow: "hidden",
           pointerEvents: "none",
-          background:
-            "radial-gradient(ellipse 80% 70% at 50% 48%, rgba(255,255,255,0.08) 0%, rgba(255,244,214,0.04) 45%, transparent 82%)",
-          opacity: Math.min(0.08, breath * 0.08 * intensity),
+          background: `radial-gradient(ellipse 92% 84% at 50% 48%, rgba(255,252,238,0.92) 0%, rgba(255,226,148,0.58) 38%, ${hexToRgba(accentColor, 0.28)} 68%, rgba(255,245,220,0.08) 100%)`,
+          opacity: Math.min(0.58, breath * 0.58 * intensity),
         }}
       />
     );
   }
 
-  // Smooth optical envelope: gentle build to exact cutFrame, clean feathered dissolve (<= 10-12f total)
+  // Smooth optical envelope: strong mid-cut bridge dissolve (alpha 0.56-0.68) with high luma so geometry/set swaps blend cleanly
   const envelope = interpolate(
     frame,
     [Math.max(0, cutFrame - 5), cutFrame, cutFrame + 6],
@@ -457,15 +456,15 @@ export const CinemaTransitionBridge: React.FC<{
     const isLeft = kind === "whip_left";
     const dir = isOutgoing ? -1 : 1;
     const sweepSign = (isLeft ? -1 : 1) * dir;
-    const startPct = sweepSign > 0 ? -24 : 124;
-    const endPct = sweepSign > 0 ? 124 : -24;
+    const startPct = sweepSign > 0 ? -30 : 130;
+    const endPct = sweepSign > 0 ? 130 : -30;
     const bandX = interpolate(frame, [0, cutFrame, cutFrame + 6], [startPct, 50, endPct], {
       extrapolateLeft: "clamp",
       extrapolateRight: "clamp",
       easing: Easing.bezier(0.22, 1, 0.36, 1),
     });
-    const skewDeg = sweepSign > 0 ? -10 : 10;
-    const veilOpacity = Math.min(0.2, envelope * 0.19 * intensity);
+    const skewDeg = sweepSign > 0 ? -12 : 12;
+    const washOpacity = Math.min(0.64, envelope * 0.64 * intensity);
 
     return (
       <div
@@ -476,30 +475,30 @@ export const CinemaTransitionBridge: React.FC<{
           pointerEvents: "none",
         }}
       >
-        {/* Gentle directional edge vignette shift (capped <= 0.20 for zero blackdetect hits) */}
+        {/* Illuminated directional optical wash (never solid black, keeps frame luma high) */}
         <div
           style={{
             position: "absolute",
             inset: 0,
             background:
               sweepSign > 0
-                ? "linear-gradient(90deg, rgba(6,10,22,0.55) 0%, rgba(6,10,22,0.18) 38%, rgba(6,10,22,0.06) 62%, rgba(6,10,22,0.34) 100%)"
-                : "linear-gradient(270deg, rgba(6,10,22,0.55) 0%, rgba(6,10,22,0.18) 38%, rgba(6,10,22,0.06) 62%, rgba(6,10,22,0.34) 100%)",
-            opacity: veilOpacity,
+                ? `linear-gradient(90deg, ${hexToRgba(accentColor, 0.28)} 0%, rgba(255,244,216,0.42) 48%, rgba(22,36,64,0.22) 100%)`
+                : `linear-gradient(270deg, ${hexToRgba(accentColor, 0.28)} 0%, rgba(255,244,216,0.42) 48%, rgba(22,36,64,0.22) 100%)`,
+            opacity: Math.min(0.56, envelope * 0.56 * intensity),
           }}
         />
 
-        {/* Wide feathered diagonal motion sheen sweep (72% screen width, pure multi-stop alpha) */}
+        {/* Wide feathered diagonal luminous motion wipe (92% screen width) */}
         <div
           style={{
             position: "absolute",
-            top: "-15%",
-            bottom: "-15%",
+            top: "-18%",
+            bottom: "-18%",
             left: `${bandX}%`,
-            width: "72%",
+            width: "92%",
             transform: `translateX(-50%) skewX(${skewDeg}deg)`,
-            background: `linear-gradient(90deg, transparent 0%, ${hexToRgba(accentColor, 0.06)} 24%, rgba(255,255,255,0.14) 50%, ${hexToRgba(accentColor, 0.05)} 76%, transparent 100%)`,
-            opacity: envelope * intensity,
+            background: `linear-gradient(90deg, transparent 0%, ${hexToRgba(accentColor, 0.34)} 22%, rgba(255,248,224,0.88) 50%, ${hexToRgba(accentColor, 0.32)} 78%, transparent 100%)`,
+            opacity: washOpacity,
           }}
         />
       </div>
@@ -508,14 +507,14 @@ export const CinemaTransitionBridge: React.FC<{
 
   if (kind === "crane_tilt") {
     const dir = isOutgoing ? -1 : 1;
-    const startY = dir > 0 ? 116 : -16;
-    const endY = dir > 0 ? -16 : 116;
+    const startY = dir > 0 ? 124 : -24;
+    const endY = dir > 0 ? -24 : 124;
     const bandY = interpolate(frame, [0, cutFrame, cutFrame + 6], [startY, 50, endY], {
       extrapolateLeft: "clamp",
       extrapolateRight: "clamp",
       easing: Easing.bezier(0.22, 1, 0.36, 1),
     });
-    const panOpacity = Math.min(0.18, envelope * 0.17 * intensity);
+    const washOpacity = Math.min(0.62, envelope * 0.62 * intensity);
 
     return (
       <div
@@ -526,30 +525,30 @@ export const CinemaTransitionBridge: React.FC<{
           pointerEvents: "none",
         }}
       >
-        {/* Gentle horizon pan exposure veil */}
+        {/* Warm/accent horizon pan atmospheric veil (zero flat black) */}
         <div
           style={{
             position: "absolute",
             inset: 0,
             background:
               dir > 0
-                ? "linear-gradient(180deg, rgba(6,10,22,0.42) 0%, rgba(6,10,22,0.08) 50%, rgba(6,10,22,0.48) 100%)"
-                : "linear-gradient(0deg, rgba(6,10,22,0.42) 0%, rgba(6,10,22,0.08) 50%, rgba(6,10,22,0.48) 100%)",
-            opacity: panOpacity,
+                ? `linear-gradient(180deg, rgba(22,36,64,0.22) 0%, rgba(255,244,218,0.36) 50%, ${hexToRgba(accentColor, 0.34)} 100%)`
+                : `linear-gradient(0deg, rgba(22,36,64,0.22) 0%, rgba(255,244,218,0.36) 50%, ${hexToRgba(accentColor, 0.34)} 100%)`,
+            opacity: Math.min(0.56, envelope * 0.56 * intensity),
           }}
         />
 
-        {/* Soft wide vertical exposure band (68% height, zero sharp lines) */}
+        {/* Wide feathered vertical luminous wash (86% height) */}
         <div
           style={{
             position: "absolute",
-            left: "-10%",
-            right: "-10%",
+            left: "-12%",
+            right: "-12%",
             top: `${bandY}%`,
-            height: "68%",
+            height: "86%",
             transform: "translateY(-50%)",
-            background: `linear-gradient(180deg, transparent 0%, ${hexToRgba(accentColor, 0.06)} 26%, rgba(255,255,255,0.14) 50%, ${hexToRgba(accentColor, 0.05)} 74%, transparent 100%)`,
-            opacity: envelope * intensity,
+            background: `linear-gradient(180deg, transparent 0%, ${hexToRgba(accentColor, 0.32)} 24%, rgba(255,248,224,0.86) 50%, ${hexToRgba(accentColor, 0.30)} 76%, transparent 100%)`,
+            opacity: washOpacity,
           }}
         />
       </div>
@@ -557,14 +556,14 @@ export const CinemaTransitionBridge: React.FC<{
   }
 
   if (kind === "iris_reveal") {
-    // Smooth wide feathered radial vignette mask opening around the lower-center hero band
-    const openPct = interpolate(frame, [0, cutFrame, cutFrame + 6], [18, 42, 74], {
+    // Illuminated radial optical aperture bloom opening cleanly around hero zone (no solid black ring)
+    const openPct = interpolate(frame, [0, cutFrame, cutFrame + 6], [14, 42, 78], {
       extrapolateLeft: "clamp",
       extrapolateRight: "clamp",
       easing: Easing.bezier(0.22, 1, 0.36, 1),
     });
-    const edgePct = Math.min(100, openPct + 42);
-    const maskOpacity = Math.min(0.22, envelope * 0.22 * intensity);
+    const ringOuter = Math.min(100, openPct + 34);
+    const bloomOpacity = Math.min(0.64, envelope * 0.64 * intensity);
 
     return (
       <div
@@ -579,16 +578,16 @@ export const CinemaTransitionBridge: React.FC<{
           style={{
             position: "absolute",
             inset: 0,
-            background: `radial-gradient(ellipse 72% 62% at 50% 56%, transparent ${openPct}%, rgba(6,10,22,0.48) ${Math.round((openPct + edgePct) * 0.5)}%, rgba(6,10,22,0.92) ${edgePct}%)`,
-            opacity: maskOpacity,
+            background: `radial-gradient(ellipse 78% 68% at 50% 54%, rgba(255,250,232,0.52) ${Math.max(0, openPct - 18)}%, ${hexToRgba(accentColor, 0.56)} ${openPct}%, rgba(26,42,74,0.34) ${ringOuter}%)`,
+            opacity: bloomOpacity,
           }}
         />
         <div
           style={{
             position: "absolute",
             inset: 0,
-            background: `radial-gradient(circle at 50% 56%, rgba(255,255,255,0.11) 0%, ${hexToRgba(accentColor, 0.06)} 32%, transparent 68%)`,
-            opacity: envelope * 0.9 * intensity,
+            background: `radial-gradient(circle at 50% 54%, rgba(255,252,240,0.88) 0%, ${hexToRgba(accentColor, 0.36)} 38%, transparent 74%)`,
+            opacity: Math.min(0.58, envelope * 0.58 * intensity),
           }}
         />
       </div>
@@ -596,18 +595,18 @@ export const CinemaTransitionBridge: React.FC<{
   }
 
   if (kind === "light_leak_warm") {
-    // Organic warm amber corner radial wash sweeping across the cut frame
-    const leakX = interpolate(frame, [0, cutFrame, cutFrame + 6], [96, 72, 34], {
+    // Organic warm amber/gold optical corner wash sweeping across the cut boundary (alpha peak 0.68)
+    const leakX = interpolate(frame, [0, cutFrame, cutFrame + 6], [96, 62, 26], {
       extrapolateLeft: "clamp",
       extrapolateRight: "clamp",
       easing: Easing.bezier(0.22, 1, 0.36, 1),
     });
-    const leakY = interpolate(frame, [0, cutFrame, cutFrame + 6], [12, 24, 42], {
+    const leakY = interpolate(frame, [0, cutFrame, cutFrame + 6], [10, 28, 48], {
       extrapolateLeft: "clamp",
       extrapolateRight: "clamp",
       easing: Easing.bezier(0.22, 1, 0.36, 1),
     });
-    const leakOpacity = Math.min(0.2, envelope * 0.2 * intensity);
+    const leakOpacity = Math.min(0.68, envelope * 0.68 * intensity);
 
     return (
       <div
@@ -622,7 +621,7 @@ export const CinemaTransitionBridge: React.FC<{
           style={{
             position: "absolute",
             inset: 0,
-            background: `radial-gradient(ellipse 78% 72% at ${leakX}% ${leakY}%, rgba(255,214,130,0.85) 0%, rgba(245,158,11,0.48) 28%, rgba(234,88,12,0.22) 52%, transparent 78%)`,
+            background: `radial-gradient(ellipse 92% 84% at ${leakX}% ${leakY}%, rgba(255,232,168,0.96) 0%, rgba(245,158,11,0.72) 32%, rgba(234,88,12,0.38) 58%, transparent 86%)`,
             opacity: leakOpacity,
           }}
         />
@@ -631,15 +630,15 @@ export const CinemaTransitionBridge: React.FC<{
             position: "absolute",
             inset: 0,
             background:
-              "radial-gradient(ellipse 68% 60% at 14% 88%, rgba(251,191,36,0.38) 0%, rgba(245,158,11,0.14) 38%, transparent 74%)",
-            opacity: leakOpacity * 0.6,
+              "radial-gradient(ellipse 76% 68% at 14% 86%, rgba(251,191,36,0.56) 0%, rgba(245,158,11,0.28) 44%, transparent 78%)",
+            opacity: leakOpacity * 0.72,
           }}
         />
       </div>
     );
   }
 
-  // dolly_through: soft central radial optical push vignette + warm specular bloom fading smoothly in <= 10f
+  // dolly_through: luminous warm/accent radial optical push bloom dissolving set/rig swap cleanly
   const dollyStart = Math.max(0, cutFrame - 5);
   const dollyEnd = cutFrame + 5;
   const dollyEnv = interpolate(frame, [dollyStart, cutFrame, dollyEnd], [0, 1, 0], {
@@ -650,12 +649,12 @@ export const CinemaTransitionBridge: React.FC<{
   if (dollyEnv <= 0.004) {
     return null;
   }
-  const bloomScale = interpolate(frame, [dollyStart, cutFrame, dollyEnd], [0.84, 1.05, 1.24], {
+  const bloomScale = interpolate(frame, [dollyStart, cutFrame, dollyEnd], [0.84, 1.06, 1.26], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
   });
-  const vignetteOpacity = Math.min(0.2, dollyEnv * 0.2 * intensity);
-  const bloomOpacity = Math.min(0.16, dollyEnv * 0.16 * intensity);
+  const bloomOpacity = Math.min(0.64, dollyEnv * 0.64 * intensity);
+  const rimOpacity = Math.min(0.56, dollyEnv * 0.56 * intensity);
 
   return (
     <div
@@ -666,23 +665,23 @@ export const CinemaTransitionBridge: React.FC<{
         pointerEvents: "none",
       }}
     >
-      {/* Soft central radial optical push vignette (no hard border rings) */}
+      {/* Mild atmospheric slate depth edge (never solid black) */}
       <div
         style={{
           position: "absolute",
           inset: 0,
           background:
-            "radial-gradient(ellipse 72% 62% at 50% 48%, transparent 36%, rgba(6,10,22,0.52) 76%, rgba(6,10,22,0.92) 100%)",
-          opacity: vignetteOpacity,
+            `radial-gradient(ellipse 76% 66% at 50% 48%, rgba(255,246,220,0.28) 28%, ${hexToRgba(accentColor, 0.24)} 68%, rgba(22,36,64,0.34) 100%)`,
+          opacity: rimOpacity,
         }}
       />
 
-      {/* Soft warm specular optical bloom */}
+      {/* Soft warm specular optical push bloom */}
       <div
         style={{
           position: "absolute",
           inset: 0,
-          background: `radial-gradient(ellipse 68% 60% at 50% 48%, rgba(255,255,255,0.88) 0%, rgba(255,228,168,0.42) 24%, ${hexToRgba(accentColor, 0.22)} 48%, transparent 74%)`,
+          background: `radial-gradient(ellipse 84% 76% at 50% 48%, rgba(255,252,240,0.94) 0%, rgba(255,228,168,0.62) 28%, ${hexToRgba(accentColor, 0.36)} 56%, transparent 82%)`,
           transform: `scale(${bloomScale})`,
           opacity: bloomOpacity,
         }}

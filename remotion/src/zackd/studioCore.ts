@@ -435,6 +435,52 @@ const ENVIRONMENT_LIGHTING_PRESETS: Record<EnvironmentId, EnvironmentLightingPre
     exposure: 1.05,
     envIntensity: 0.27,
   },
+  treasury_audit_room: {
+    id: "treasury_audit_room",
+    skyTopHex: "#1c1f1e",
+    skyBottomHex: "#0b0e0d",
+    skyAccentHex: "#1f4739",
+    fogHex: 0x111514,
+    fogNear: 8,
+    fogFar: 21,
+    keyHex: 0xffe0ad,
+    keyIntensity: 2.38,
+    keyPos: [-5, 8.5, 5.5],
+    fillHex: 0x4ea88a,
+    fillIntensity: 0.34,
+    fillPos: [6, 3.5, 4.5],
+    rimHex: 0xf5c063,
+    rimIntensity: 1.25,
+    rimPos: [4, 6, -8],
+    hemiSkyHex: 0x7ca698,
+    hemiGroundHex: 0x1d140e,
+    hemiIntensity: 0.18,
+    exposure: 1.05,
+    envIntensity: 0.27,
+  },
+  suburban_street_plot: {
+    id: "suburban_street_plot",
+    skyTopHex: "#162436",
+    skyBottomHex: "#09101a",
+    skyAccentHex: "#24476b",
+    fogHex: 0x101a28,
+    fogNear: 7.5,
+    fogFar: 18,
+    keyHex: 0xe6f0ff,
+    keyIntensity: 2.3,
+    keyPos: [-4.5, 9.5, 5.5],
+    fillHex: 0x60a5fa,
+    fillIntensity: 0.34,
+    fillPos: [6, 4.2, 4.5],
+    rimHex: 0xfbbf24,
+    rimIntensity: 1.25,
+    rimPos: [4.5, 5.8, -8],
+    hemiSkyHex: 0x7aa5d2,
+    hemiGroundHex: 0x161b22,
+    hemiIntensity: 0.19,
+    exposure: 1.05,
+    envIntensity: 0.28,
+  },
 };
 
 export interface LightingMoodOverride {
@@ -1073,6 +1119,10 @@ export interface StudioContext {
     envId: EnvironmentId,
     lightingMood?: LightingMood | null
   ) => EnvironmentLightingPreset;
+  readonly setTransitionBoost: (
+    exposureBoost?: number,
+    rimBoost?: number
+  ) => void;
   readonly getEnvironmentId: () => EnvironmentId;
   readonly getLightingMood: () => LightingMood | null;
   readonly renderFrame: (opts: {
@@ -1082,6 +1132,8 @@ export interface StudioContext {
     maxblur?: number;
     bloomStrength?: number;
     vignette?: number;
+    exposureBoost?: number;
+    rimBoost?: number;
   }) => void;
   readonly resize: (width: number, height: number) => void;
   readonly dispose: () => void;
@@ -1287,20 +1339,54 @@ export function createStudioContext(
   const tabletop = createLimestoneTabletop(seed);
   scene.add(tabletop);
 
+  let baseExposure = 1.04;
+  let baseKeyIntensity = 2.35;
+  let baseRimIntensity = 1.35;
+  let transitionExposureBoost = 0;
+  let transitionRimBoost = 0;
+
+  const applyTransitionBoost = () => {
+    const safeExp = clamp(transitionExposureBoost, -0.35, 0.85);
+    const safeRim = clamp(transitionRimBoost, -0.5, 2.5);
+    renderer.toneMappingExposure = Math.max(0.2, baseExposure + safeExp);
+    keyLight.intensity = Math.max(0, baseKeyIntensity + safeExp * 0.4);
+    rimLight.intensity = Math.max(0, baseRimIntensity + safeRim);
+  };
+
+  const setTransitionBoost: StudioContext["setTransitionBoost"] = (
+    exposureBoost = 0,
+    rimBoost = 0
+  ) => {
+    transitionExposureBoost = Number.isFinite(exposureBoost) ? exposureBoost : 0;
+    transitionRimBoost = Number.isFinite(rimBoost) ? rimBoost : 0;
+    applyTransitionBoost();
+  };
+
   const setEnvironment: StudioContext["setEnvironment"] = (envId, lightingMood = null) => {
     activeEnvId = envId;
     activeLightingMood = lightingMood ?? null;
-    return applyEnvironmentContext(
+    const preset = applyEnvironmentContext(
       { renderer, scene, keyLight, fillLight, rimLight, hemiLight },
       envId,
       backdropCache,
       activeLightingMood
     );
+    baseExposure = preset.exposure;
+    baseKeyIntensity = preset.keyIntensity;
+    baseRimIntensity = preset.rimIntensity;
+    applyTransitionBoost();
+    return preset;
   };
 
   setEnvironment("retail_checkout");
 
-  const renderFrame: StudioContext["renderFrame"] = () => {
+  const renderFrame: StudioContext["renderFrame"] = (opts) => {
+    if (opts.exposureBoost !== undefined || opts.rimBoost !== undefined) {
+      setTransitionBoost(
+        opts.exposureBoost ?? transitionExposureBoost,
+        opts.rimBoost ?? transitionRimBoost
+      );
+    }
     renderer.render(scene, camera);
   };
 
@@ -1347,6 +1433,7 @@ export function createStudioContext(
     glowLight,
     tabletop,
     setEnvironment,
+    setTransitionBoost,
     getEnvironmentId: () => activeEnvId,
     getLightingMood: () => activeLightingMood,
     renderFrame,

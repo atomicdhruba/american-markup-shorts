@@ -172,6 +172,112 @@ def conform_mp4_to_tv_yuv420p(output_mp4: Path) -> bool:
     return True
 
 
+def _probe_video_duration(ffprobe_bin: str, mp4_path: Path) -> float:
+    """Return video container duration in seconds from ffprobe (0.0 on failure)."""
+    proc = subprocess.run(
+        [
+            ffprobe_bin,
+            "-v",
+            "error",
+            "-show_entries",
+            "format=duration",
+            "-of",
+            "default=nw=1:nk=1",
+            str(mp4_path),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return 0.0
+    try:
+        return max(0.0, float((proc.stdout or "").strip() or 0.0))
+    except ValueError:
+        return 0.0
+
+
+def ensure_telegram_size_mp4(mp4_path: Path, max_mb: float = 46.0) -> Path:
+    """Squeeze an oversized MP4 via FFmpeg target-bitrate H.264 so Telegram always receives video."""
+    if not mp4_path.exists():
+        return mp4_path
+    limit_bytes = int(max(1.0, float(max_mb)) * 1024 * 1024)
+    orig_bytes = mp4_path.stat().st_size
+    if orig_bytes <= limit_bytes:
+        return mp4_path
+
+    ffmpeg_bin = shutil.which("ffmpeg")
+    ffprobe_bin = shutil.which("ffprobe")
+    if not ffmpeg_bin or not ffprobe_bin:
+        print(
+            f"[renderer] WARN: {mp4_path.name} is {orig_bytes / (1024 * 1024):.1f} MB (> {max_mb:.1f} MB) "
+            "but ffmpeg/ffprobe unavailable; sending original."
+        )
+        return mp4_path
+
+    duration_s = _probe_video_duration(ffprobe_bin, mp4_path)
+    if duration_s <= 0.5:
+        print(f"[renderer] WARN: Could not probe duration for {mp4_path.name}; skipping Telegram squeeze.")
+        return mp4_path
+
+    total_kbps = int((float(max_mb) * 0.92 * 8 * 1024) / duration_s)
+    audio_kbps = 96 if duration_s > 180 else 128
+    video_kbps = max(350, total_kbps - audio_kbps)
+    maxrate_kbps = max(video_kbps, int(video_kbps * 1.15))
+    bufsize_kbps = video_kbps * 2
+
+    out_tg = mp4_path.with_name(f"{mp4_path.stem}_tg.mp4")
+    cmd = [
+        ffmpeg_bin,
+        "-y",
+        "-v",
+        "error",
+        "-i",
+        str(mp4_path),
+        "-c:v",
+        "libx264",
+        "-preset",
+        "veryfast",
+        "-b:v",
+        f"{video_kbps}k",
+        "-maxrate",
+        f"{maxrate_kbps}k",
+        "-bufsize",
+        f"{bufsize_kbps}k",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        "-b:a",
+        f"{audio_kbps}k",
+        "-movflags",
+        "+faststart",
+        str(out_tg),
+    ]
+    print(
+        f"[renderer] Squeezing {mp4_path.name} ({orig_bytes / (1024 * 1024):.1f} MB -> target <={max_mb:.1f} MB; "
+        f"v={video_kbps}k a={audio_kbps}k dur={duration_s:.1f}s)"
+    )
+    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+    if proc.returncode != 0 or not out_tg.exists() or out_tg.stat().st_size < 1024:
+        if out_tg.exists():
+            out_tg.unlink(missing_ok=True)
+        print(
+            f"[renderer] WARN: Telegram MP4 squeeze failed (rc={proc.returncode}): "
+            f"{(proc.stderr or '')[:200]}"
+        )
+        return mp4_path
+    new_bytes = out_tg.stat().st_size
+    if new_bytes >= orig_bytes:
+        out_tg.unlink(missing_ok=True)
+        return mp4_path
+    print(
+        f"[renderer] Telegram copy ready: {out_tg.name} "
+        f"({new_bytes / (1024 * 1024):.1f} MB)"
+    )
+    return out_tg
+
+
 def render_short_mp4(
     *,
     remotion_dir: Path,

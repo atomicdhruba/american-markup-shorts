@@ -351,12 +351,16 @@ def send_short_preview(
     thumb_path: Path | None = None,
     is_longform: bool = False,
     extra_chat_ids: str | Iterable[str] | None = None,
-) -> None:
-    """Send rendered MP4 (<48 MB), cover poster, 1-click copyable metadata, and Meta Reels pack."""
+) -> int:
+    """Send rendered MP4 (<48 MB), cover poster, 1-click copyable metadata, and Meta Reels pack.
+
+    Returns the number of recipients that received delivery successfully. Raises RuntimeError
+    if credentials & recipients are configured and zero deliveries succeed.
+    """
     recipients = _resolve_chat_ids(chat_id, extra_chat_ids)
     if not bot_token or not recipients:
         print("[telegram] Skipping notification (TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID missing)")
-        return
+        return 0
 
     base_url = f"https://api.telegram.org/bot{bot_token}"
     studio_link = (
@@ -419,6 +423,7 @@ def send_short_preview(
 
     cached_video_id = ""
     cached_photo_id = ""
+    delivered = 0
 
     with httpx.Client(timeout=120.0) as client:
         for idx, cid in enumerate(recipients, start=1):
@@ -486,6 +491,7 @@ def send_short_preview(
                         f"({video_note}{cover_note}, {len(checklist_messages)} checklist msg(s){meta_note}; "
                         f"{duration_seconds:.1f}s, {file_size_mb:.1f} MB)"
                     )
+                    delivered += 1
                     break
                 except httpx.HTTPError as exc:
                     if attempt == 0:
@@ -494,6 +500,12 @@ def send_short_preview(
                         print(f"[telegram] Preview upload retrying for {cid} after {type(exc).__name__}...")
                         continue
                     print(f"[telegram] Warning: preview failed for {cid} ({type(exc).__name__}: {exc})")
+
+    if delivered == 0:
+        raise RuntimeError(
+            f"Telegram preview delivery failed for all {len(recipients)} configured recipient(s)"
+        )
+    return delivered
 
 
 def send_weekly_summary(

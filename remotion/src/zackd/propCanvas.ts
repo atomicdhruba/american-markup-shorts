@@ -184,7 +184,12 @@ export function drawDynamicScreenCanvas(
   ctx.font = `bold ${Math.round(h * 0.045)}px sans-serif`;
   ctx.textAlign = "left";
   ctx.fillStyle = isApproved ? "#4ade80" : "#7dd3fc";
-  ctx.fillText(isApproved ? "VERIFIED" : title, Math.round(w * 0.055), Math.round(h * 0.07));
+  ctx.fillText(
+    isApproved ? "VERIFIED" : title,
+    Math.round(w * 0.055),
+    Math.round(h * 0.07),
+    Math.round(w * 0.89)
+  );
 
   ctx.textAlign = "center";
   if (mode === "due") {
@@ -196,15 +201,15 @@ export function drawDynamicScreenCanvas(
 
     ctx.fillStyle = "#94a3b8";
     ctx.font = `bold ${Math.round(h * 0.046)}px sans-serif`;
-    ctx.fillText(title, cx, h * 0.46);
+    ctx.fillText(title, cx, h * 0.46, Math.round(w * 0.78));
 
     ctx.fillStyle = "#ffffff";
     ctx.font = `900 ${Math.round(h * (metric.length > 7 ? 0.12 : 0.16))}px sans-serif`;
-    ctx.fillText(metric, cx, h * 0.64);
+    ctx.fillText(metric, cx, h * 0.64, Math.round(w * 0.78));
 
     ctx.fillStyle = accent;
     ctx.font = `bold ${Math.round(h * 0.046)}px sans-serif`;
-    ctx.fillText(sublabel, cx, h * 0.84);
+    ctx.fillText(sublabel, cx, h * 0.84, Math.round(w * 0.88));
   } else {
     const hiItem = spec.propItems?.find((it) => it.highlight) ?? spec.propItems?.[0];
     const bannerText = cleanPropText(
@@ -226,7 +231,7 @@ export function drawDynamicScreenCanvas(
 
     ctx.fillStyle = "#ffffff";
     ctx.font = `900 ${Math.round(h * (metric.length > 7 ? 0.1 : 0.125))}px sans-serif`;
-    ctx.fillText(metric, cx, h * 0.43);
+    ctx.fillText(metric, cx, h * 0.43, isCut ? Math.round(w * 0.6) : Math.round(w * 0.86));
 
     const bx = isCut ? Math.round(w * 0.04) : Math.round(w * 0.07);
     const bw = isCut ? Math.round(w * 0.58) : Math.round(w * 0.86);
@@ -238,11 +243,11 @@ export function drawDynamicScreenCanvas(
 
     ctx.fillStyle = "#ffffff";
     ctx.font = `900 ${Math.round(h * (bannerText.length > 13 ? 0.056 : 0.07))}px sans-serif`;
-    ctx.fillText(bannerText, cx, h * 0.625);
+    ctx.fillText(bannerText, cx, h * 0.625, Math.max(40, bw - 16));
 
     ctx.fillStyle = accent;
     ctx.font = `bold ${Math.round(h * 0.042)}px monospace`;
-    ctx.fillText(sublabel, cx, h * 0.82);
+    ctx.fillText(sublabel, cx, h * 0.82, isCut ? Math.round(w * 0.6) : Math.round(w * 0.88));
   }
   ctx.textAlign = "left";
 }
@@ -274,10 +279,10 @@ export function drawDynamicReceiptCanvas(
   ctx.textAlign = "center";
   ctx.fillStyle = "#18181b";
   ctx.font = `900 ${Math.round(w * 0.082)}px monospace`;
-  ctx.fillText(title, w * 0.5, h * 0.1);
+  ctx.fillText(title, w * 0.5, h * 0.1, Math.round(w * 0.86));
   ctx.fillStyle = "#52525b";
   ctx.font = `bold ${Math.round(w * 0.044)}px monospace`;
-  ctx.fillText(sublabel, w * 0.5, h * 0.145);
+  ctx.fillText(sublabel, w * 0.5, h * 0.145, Math.round(w * 0.86));
 
   ctx.strokeStyle = "#3f3f46";
   ctx.lineWidth = 3;
@@ -303,10 +308,10 @@ export function drawDynamicReceiptCanvas(
     ctx.textAlign = "left";
     ctx.fillStyle = row.highlight ? "#991b1b" : "#18181b";
     ctx.font = `${row.highlight ? "900" : "bold"} ${Math.round(w * 0.055)}px monospace`;
-    ctx.fillText(lbl, w * 0.08, y);
+    ctx.fillText(lbl, w * 0.08, y, Math.round(w * 0.56));
     ctx.textAlign = "right";
     ctx.fillStyle = row.highlight ? "#dc2626" : "#18181b";
-    ctx.fillText(val, w * 0.92, y);
+    ctx.fillText(val, w * 0.92, y, Math.round(w * 0.28));
     y += rowStep;
   }
 
@@ -320,9 +325,9 @@ export function drawDynamicReceiptCanvas(
   ctx.textAlign = "left";
   ctx.fillStyle = "#09090b";
   ctx.font = `900 ${Math.round(w * 0.078)}px monospace`;
-  ctx.fillText("TOTAL", w * 0.08, h * 0.77);
+  ctx.fillText("TOTAL", w * 0.08, h * 0.77, Math.round(w * 0.36));
   ctx.textAlign = "right";
-  ctx.fillText(totalMetric, w * 0.92, h * 0.77);
+  ctx.fillText(totalMetric, w * 0.92, h * 0.77, Math.round(w * 0.46));
 
   // Barcode
   let bx = w * 0.12;
@@ -370,16 +375,16 @@ export function drawDynamicPackageCanvas(
   ctx.textAlign = "center";
   ctx.fillStyle = accent;
   ctx.font = `900 ${Math.round(w * 0.088)}px sans-serif`;
-  ctx.fillText(title, w * 0.5, h * 0.11);
+  ctx.fillText(title, w * 0.5, h * 0.11, Math.round(w * 0.88));
 
   ctx.fillStyle = "#faf6ec";
   ctx.fillRect(0, h * 0.22, w, h * 0.2);
   ctx.fillStyle = hdrHex;
   ctx.font = `900 ${Math.round(w * (title.length > 11 ? 0.1 : 0.13))}px sans-serif`;
-  ctx.fillText(title, w * 0.5, h * 0.325);
+  ctx.fillText(title, w * 0.5, h * 0.325, Math.round(w * 0.9));
   ctx.fillStyle = "#334155";
   ctx.font = `bold ${Math.round(w * 0.05)}px sans-serif`;
-  ctx.fillText(sublabel, w * 0.5, h * 0.39);
+  ctx.fillText(sublabel, w * 0.5, h * 0.39, Math.round(w * 0.9));
 
   // Clean stylized fill graphic bars
   ctx.fillStyle = "rgba(255,255,255,0.16)";
@@ -396,7 +401,7 @@ export function drawDynamicPackageCanvas(
   ctx.strokeRect(w * 0.09, h * 0.81, w * 0.82, h * 0.13);
   ctx.fillStyle = "#ffffff";
   ctx.font = `900 ${Math.round(w * 0.08)}px sans-serif`;
-  ctx.fillText(metric, w * 0.5, h * 0.9);
+  ctx.fillText(metric, w * 0.5, h * 0.9, Math.round(w * 0.74));
   ctx.textAlign = "left";
 }
 
@@ -420,20 +425,22 @@ export function drawDynamicNameplateCanvas(
   ctx.lineWidth = 8;
   ctx.strokeRect(8, 8, w - 16, h - 16);
 
+  const maxTextW = Math.round(w * 0.84);
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.fillStyle = "#1b1409";
   if (sublabel) {
     ctx.font = `800 ${Math.round(h * (title.length > 13 ? 0.24 : 0.31))}px sans-serif`;
-    ctx.fillText(title, w * 0.5, h * 0.41);
+    ctx.fillText(title, w * 0.5, h * 0.41, maxTextW);
     ctx.font = `700 ${Math.round(h * 0.16)}px monospace`;
     ctx.fillStyle = "#3f2c0d";
-    ctx.fillText(sublabel, w * 0.5, h * 0.72);
+    ctx.fillText(sublabel, w * 0.5, h * 0.72, maxTextW);
   } else {
     ctx.font = `800 ${Math.round(h * (title.length > 12 ? 0.28 : 0.35))}px sans-serif`;
-    ctx.fillText(title, w * 0.5, h * 0.51);
+    ctx.fillText(title, w * 0.5, h * 0.51, maxTextW);
   }
   ctx.textAlign = "left";
+  ctx.textBaseline = "alphabetic";
 }
 
 export function drawDynamicTickerCanvas(
@@ -463,11 +470,11 @@ export function drawDynamicTickerCanvas(
 
   ctx.fillStyle = "#94a3b8";
   ctx.font = `700 ${Math.round(h * 0.068)}px monospace`;
-  ctx.fillText(title, w * 0.06, h * 0.13);
+  ctx.fillText(title, w * 0.06, h * 0.13, Math.round(w * 0.88));
 
   ctx.fillStyle = accent;
   ctx.font = `900 ${Math.round(h * 0.15)}px sans-serif`;
-  ctx.fillText(metric, w * 0.06, h * 0.32);
+  ctx.fillText(metric, w * 0.06, h * 0.32, Math.round(w * 0.88));
 
   // Bars from propItems or deterministic sparkline
   const itemVals = (spec.propItems ?? []).map((it) => ({
@@ -492,7 +499,7 @@ export function drawDynamicTickerCanvas(
 
   ctx.fillStyle = "#e2e8f0";
   ctx.font = `700 ${Math.round(h * 0.056)}px monospace`;
-  ctx.fillText(sublabel, w * 0.06, h * 0.92);
+  ctx.fillText(sublabel, w * 0.06, h * 0.92, Math.round(w * 0.88));
 }
 
 export function drawDynamicDossierCanvas(
@@ -516,11 +523,11 @@ export function drawDynamicDossierCanvas(
   ctx.fillRect(0, 0, w, h * 0.14);
   ctx.fillStyle = "#ffe14d";
   ctx.font = `900 ${Math.round(w * 0.068)}px sans-serif`;
-  ctx.fillText(title, w * 0.06, h * 0.092);
+  ctx.fillText(title, w * 0.06, h * 0.092, Math.round(w * 0.88));
 
   ctx.fillStyle = "#475569";
   ctx.font = `700 ${Math.round(w * 0.04)}px monospace`;
-  ctx.fillText(sublabel, w * 0.06, h * 0.21);
+  ctx.fillText(sublabel, w * 0.06, h * 0.21, Math.round(w * 0.88));
 
   let y = h * 0.31;
   const step = h * 0.13;
@@ -532,11 +539,11 @@ export function drawDynamicDossierCanvas(
     ctx.textAlign = "left";
     ctx.fillStyle = "#0f172a";
     ctx.font = `${row.highlight ? "900" : "700"} ${Math.round(w * 0.046)}px serif`;
-    ctx.fillText(cleanPropText(row.label, 20), w * 0.06, y);
+    ctx.fillText(cleanPropText(row.label, 20), w * 0.06, y, Math.round(w * 0.56));
     ctx.textAlign = "right";
     ctx.fillStyle = row.highlight ? "#b91c1c" : "#1e293b";
     ctx.font = `900 ${Math.round(w * 0.048)}px monospace`;
-    ctx.fillText(cleanPropText(row.value, 14), w * 0.94, y);
+    ctx.fillText(cleanPropText(row.value, 14), w * 0.94, y, Math.round(w * 0.3));
     y += step;
   }
 
@@ -551,7 +558,7 @@ export function drawDynamicDossierCanvas(
   ctx.textBaseline = "middle";
   ctx.fillStyle = "#dc2626";
   ctx.font = `900 ${Math.round(w * 0.052)}px sans-serif`;
-  ctx.fillText(stamp, 0, 0);
+  ctx.fillText(stamp, 0, 0, Math.round(w * 0.35));
   ctx.restore();
   ctx.textAlign = "left";
 }
@@ -601,14 +608,14 @@ export function drawDynamicCardCanvas(
 
   ctx.fillStyle = "#e2e8f0";
   ctx.font = `700 ${Math.round(h * 0.065)}px sans-serif`;
-  ctx.fillText(title, w * 0.07, h * 0.17);
+  ctx.fillText(title, w * 0.07, h * 0.17, Math.round(w * 0.86));
 
   const d1 = 1000 + Math.floor(rng() * 8999);
   const d2 = 1000 + Math.floor(rng() * 8999);
   ctx.font = `700 ${Math.round(h * 0.082)}px monospace`;
-  ctx.fillText(`${d1}  ****  ****  ${d2}`, w * 0.07, h * 0.7);
+  ctx.fillText(`${d1}  ****  ****  ${d2}`, w * 0.07, h * 0.7, Math.round(w * 0.86));
 
   ctx.fillStyle = "#94a3b8";
   ctx.font = `700 ${Math.round(h * 0.052)}px sans-serif`;
-  ctx.fillText(sublabel, w * 0.07, h * 0.84);
+  ctx.fillText(sublabel, w * 0.07, h * 0.84, Math.round(w * 0.86));
 }

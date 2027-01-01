@@ -20,6 +20,8 @@ const ALL_ENV_IDS: readonly EnvironmentId[] = [
   "airport_gate_desk",
   "clinic_pharmacy_counter",
   "port_customs_dock",
+  "treasury_audit_room",
+  "suburban_street_plot",
 ];
 
 // ---------- Shared 512x512 procedural PBR maps (MeshStandardMaterial only — zero clearcoat/sheen!) ----------
@@ -1152,22 +1154,114 @@ function buildAirportGateDesk(seed: number): EnvironmentRig {
   hMullions.instanceMatrix.needsUpdate = true;
   group.add(hMullions);
 
-  // Instanced blue gate terminal seats behind boarding zone
-  const seatMat = new THREE.MeshStandardMaterial({ color: 0x1e40af, roughness: 0.65, metalness: 0.1 });
-  const seatGeo = new THREE.BoxGeometry(0.56, 0.42, 0.48);
-  const seats = new THREE.InstancedMesh(seatGeo, seatMat, 10);
+  // Sculpted two-piece blue gate terminal seats behind boarding zone (2 batched InstancedMesh draw calls)
+  const mergeSimpleGeos = (parts: readonly THREE.BufferGeometry[]): THREE.BufferGeometry => {
+    const nonIndexed = parts.map((g) => (g.index ? g.toNonIndexed() : g));
+    let totalVerts = 0;
+    for (const g of nonIndexed) {
+      totalVerts += g.attributes.position.count;
+    }
+    const pos = new Float32Array(totalVerts * 3);
+    const norm = new Float32Array(totalVerts * 3);
+    let offset = 0;
+    for (const g of nonIndexed) {
+      const pAttr = g.attributes.position;
+      const nAttr = g.attributes.normal;
+      pos.set(pAttr.array as Float32Array, offset * 3);
+      if (nAttr) {
+        norm.set(nAttr.array as Float32Array, offset * 3);
+      }
+      offset += pAttr.count;
+    }
+    for (const g of parts) {
+      g.dispose();
+    }
+    for (const g of nonIndexed) {
+      if (!parts.includes(g)) {
+        g.dispose();
+      }
+    }
+    const merged = new THREE.BufferGeometry();
+    merged.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    merged.setAttribute("normal", new THREE.BufferAttribute(norm, 3));
+    return merged;
+  };
+
+  // Piece 1: Dark steel pedestal base, angled legs, cross-beam support, and side arm loops
+  const legL = new THREE.BoxGeometry(0.055, 0.37, 0.055);
+  legL.translate(-0.18, -0.865, 0.02);
+  const legR = new THREE.BoxGeometry(0.055, 0.37, 0.055);
+  legR.translate(0.18, -0.865, 0.02);
+  const footL = new THREE.BoxGeometry(0.075, 0.032, 0.44);
+  footL.translate(-0.18, -1.034, 0.0);
+  const footR = new THREE.BoxGeometry(0.075, 0.032, 0.44);
+  footR.translate(0.18, -1.034, 0.0);
+  const beam = new THREE.BoxGeometry(0.56, 0.06, 0.08);
+  beam.translate(0, -0.68, 0.0);
+  const seatPan = new THREE.BoxGeometry(0.54, 0.04, 0.42);
+  seatPan.translate(0, -0.64, 0.02);
+  const armL = new THREE.BoxGeometry(0.042, 0.16, 0.28);
+  armL.translate(-0.275, -0.55, 0.0);
+  const armR = new THREE.BoxGeometry(0.042, 0.16, 0.28);
+  armR.translate(0.275, -0.55, 0.0);
+  const backSpine = new THREE.BoxGeometry(0.42, 0.045, 0.04);
+  backSpine.rotateX(-0.18);
+  backSpine.translate(0, -0.44, -0.21);
+
+  const seatBaseGeo = mergeSimpleGeos([
+    legL,
+    legR,
+    footL,
+    footR,
+    beam,
+    seatPan,
+    armL,
+    armR,
+    backSpine,
+  ]);
+  const seatBaseMat = new THREE.MeshStandardMaterial({
+    color: 0x1e293b,
+    roughness: 0.46,
+    metalness: 0.72,
+  });
+  const seatFrames = new THREE.InstancedMesh(seatBaseGeo, seatBaseMat, 10);
+
+  // Piece 2: Sculpted seat cushion + angled ergonomic backrest shell (matte navy upholstery)
+  const cushion = new THREE.BoxGeometry(0.5, 0.085, 0.4);
+  cushion.rotateX(-0.04);
+  cushion.translate(0, -0.585, 0.03);
+  const frontLip = new THREE.CylinderGeometry(0.042, 0.042, 0.5, 10);
+  frontLip.rotateZ(Math.PI / 2);
+  frontLip.translate(0, -0.59, 0.22);
+  const backrest = new THREE.BoxGeometry(0.5, 0.44, 0.075);
+  backrest.rotateX(-0.18);
+  backrest.translate(0, -0.35, -0.185);
+  const headrestLip = new THREE.CylinderGeometry(0.037, 0.037, 0.5, 10);
+  headrestLip.rotateZ(Math.PI / 2);
+  headrestLip.translate(0, -0.135, -0.225);
+
+  const seatCushionGeo = mergeSimpleGeos([cushion, frontLip, backrest, headrestLip]);
+  const seatCushionMat = new THREE.MeshStandardMaterial({
+    color: 0x1e40af,
+    roughness: 0.74,
+    metalness: 0.06,
+  });
+  const seatCushions = new THREE.InstancedMesh(seatCushionGeo, seatCushionMat, 10);
+
   for (let r = 0; r < 2; r++) {
     for (let c = 0; c < 5; c++) {
       const idx = r * 5 + c;
-      dummy.position.set(-2.6 + c * 1.3 + (r === 1 ? 0.3 : 0), -0.66, -3.2 - r * 1.05);
+      dummy.position.set(-2.6 + c * 1.3 + (r === 1 ? 0.3 : 0), 0, -3.2 - r * 1.05);
       dummy.rotation.set(0, 0, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
-      seats.setMatrixAt(idx, dummy.matrix);
+      seatFrames.setMatrixAt(idx, dummy.matrix);
+      seatCushions.setMatrixAt(idx, dummy.matrix);
     }
   }
-  seats.instanceMatrix.needsUpdate = true;
-  group.add(seats);
+  seatFrames.instanceMatrix.needsUpdate = true;
+  seatCushions.instanceMatrix.needsUpdate = true;
+  group.add(seatFrames, seatCushions);
 
   // Chrome queue stanchions + floor base discs moved outward clear of left background seat box
   const stanchions = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.032, 0.032, 0.92, 8), trimMat, 4);
@@ -1421,6 +1515,663 @@ function buildPortCustomsDock(seed: number): EnvironmentRig {
   };
 }
 
+// ---------- Environment 11: treasury_audit_room ----------
+
+function makeFederalSealTex(seed: number): THREE.CanvasTexture {
+  return createCanvasTex(512, 512, (ctx, w, h) => {
+    const rng = mulberry32(seed);
+    const cx = w / 2;
+    const cy = h / 2;
+
+    // Deep federal navy-charcoal background disc
+    const bg = ctx.createRadialGradient(cx, cy, 18, cx, cy, w * 0.49);
+    bg.addColorStop(0.0, "#1c2a3a");
+    bg.addColorStop(0.72, "#101a26");
+    bg.addColorStop(1.0, "#090f17");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle brushed grain
+    for (let i = 0; i < 650; i++) {
+      ctx.fillStyle = rng() < 0.5 ? "rgba(255,215,130,0.03)" : "rgba(0,0,0,0.09)";
+      ctx.fillRect(rng() * w, rng() * h, 14, 1.5);
+    }
+
+    // Concentric antique brass rings
+    ctx.strokeStyle = "#cfa04d";
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 224, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = "#9d7530";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 198, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = "#e0ba6c";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 146, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Radial laurel/key ticks around outer ring (zero illegible text)
+    for (let i = 0; i < 36; i++) {
+      const a = (i / 36) * Math.PI * 2;
+      const r0 = i % 3 === 0 ? 162 : 170;
+      const r1 = 188;
+      ctx.strokeStyle = i % 3 === 0 ? "#e4be73" : "#a88038";
+      ctx.lineWidth = i % 3 === 0 ? 6 : 3.5;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0);
+      ctx.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1);
+      ctx.stroke();
+    }
+
+    // Subtle balanced compass star + shield emblem
+    ctx.fillStyle = "#c89742";
+    ctx.beginPath();
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2 - Math.PI / 2;
+      const rad = i % 2 === 0 ? 112 : 46;
+      const px = cx + Math.cos(a) * rad;
+      const py = cy + Math.sin(a) * rad;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    // Inner recessed shield cutout
+    ctx.fillStyle = "#162536";
+    ctx.strokeStyle = "#e7c77f";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(cx - 46, cy - 48);
+    ctx.lineTo(cx + 46, cy - 48);
+    ctx.lineTo(cx + 42, cy + 8);
+    ctx.quadraticCurveTo(cx + 32, cy + 48, cx, cy + 62);
+    ctx.quadraticCurveTo(cx - 32, cy + 48, cx - 42, cy + 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Balance bar motif inside shield
+    ctx.strokeStyle = "#e7c77f";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(cx - 26, cy - 12);
+    ctx.lineTo(cx + 26, cy - 12);
+    ctx.moveTo(cx, cy - 28);
+    ctx.lineTo(cx, cy + 32);
+    ctx.moveTo(cx - 18, cy + 32);
+    ctx.lineTo(cx + 18, cy + 32);
+    ctx.stroke();
+  });
+}
+
+function buildTreasuryAuditRoom(seed: number): EnvironmentRig {
+  const group = new THREE.Group();
+  const walnutTex = makeWoodTex("#3f2719", "#1d1008", seed + 110, [3, 1.4]);
+  const oakPanelTex = makeWoodTex("#4a3322", "#26170d", seed + 111, [4, 2]);
+  const sealTex = makeFederalSealTex(seed + 112);
+
+  // MeshStandardMaterial ONLY — zero clearcoat / zero sheen!
+  const walnutMat = new THREE.MeshStandardMaterial({
+    map: walnutTex,
+    roughness: 0.48,
+    metalness: 0.06,
+  });
+  const oakMat = new THREE.MeshStandardMaterial({
+    map: oakPanelTex,
+    roughness: 0.68,
+    metalness: 0.04,
+  });
+  const brassMat = new THREE.MeshStandardMaterial({
+    color: 0xc99a44,
+    roughness: 0.34,
+    metalness: 0.84,
+  });
+  const skirtMat = new THREE.MeshStandardMaterial({
+    color: 0x22150e,
+    roughness: 0.72,
+    metalness: 0.08,
+  });
+
+  // Grounded walnut CPA / federal audit desk (rear edge z = -0.58 clears standing shopper)
+  group.add(buildInstancedCounter(walnutMat, brassMat, skirtMat, 8.6, 1.78, 0.14, 0.31));
+
+  // Brass inlaid trim rails flush on top of walnut desk
+  const dummy = new THREE.Object3D();
+  const inlayStrips = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.012, 1), brassMat, 4);
+  const inlays: readonly [number, number, number, number, number][] = [
+    [0, -0.36, 7.6, 0.026, 0],
+    [0, 1.06, 7.6, 0.026, 0],
+    [-2.12, 0.35, 0.024, 1.38, 0],
+    [2.12, 0.35, 0.024, 1.38, 0],
+  ];
+  inlays.forEach(([ix, iz, sx, sz], i) => {
+    dummy.position.set(ix, 0.006, iz);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(sx, 1, sz);
+    dummy.updateMatrix();
+    inlayStrips.setMatrixAt(i, dummy.matrix);
+  });
+  inlayStrips.instanceMatrix.needsUpdate = true;
+  group.add(inlayStrips);
+
+  // Subtle emerald-forest leather blotter pad flush inside brass inlay frame
+  const blotter = new THREE.Mesh(
+    new THREE.BoxGeometry(3.56, 0.008, 1.24),
+    new THREE.MeshStandardMaterial({ color: 0x132b22, roughness: 0.86, metalness: 0.02 })
+  );
+  blotter.position.set(0, 0.004, 0.2);
+  blotter.receiveShadow = true;
+  group.add(blotter);
+
+  // Rear paneled oak wall
+  const backWall = new THREE.Mesh(new THREE.PlaneGeometry(18, 9), oakMat);
+  backWall.position.set(0, 2.5, -4.2);
+  group.add(backWall);
+
+  // Instanced oak wainscoting stiles, dado rail, and cornice trim
+  const panelTrimMat = new THREE.MeshStandardMaterial({
+    color: 0x352216,
+    roughness: 0.62,
+    metalness: 0.05,
+  });
+  const stiles = new THREE.InstancedMesh(new THREE.BoxGeometry(0.14, 5.8, 0.12), panelTrimMat, 10);
+  for (let i = 0; i < 10; i++) {
+    dummy.position.set(-4.5 + i * 1.0, 2.1, -4.12);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    stiles.setMatrixAt(i, dummy.matrix);
+  }
+  stiles.instanceMatrix.needsUpdate = true;
+  group.add(stiles);
+
+  const dadoRail = new THREE.Mesh(new THREE.BoxGeometry(11.4, 0.12, 0.16), brassMat);
+  dadoRail.position.set(0, 0.62, -4.08);
+  group.add(dadoRail);
+
+  const corniceRail = new THREE.Mesh(new THREE.BoxGeometry(11.8, 0.16, 0.22), panelTrimMat);
+  corniceRail.position.set(0, 3.05, -4.02);
+  group.add(corniceRail);
+
+  // Subtle federal seal medallion centered on rear oak paneling
+  const sealGroup = new THREE.Group();
+  sealGroup.position.set(0, 1.82, -4.04);
+  const sealRim = new THREE.Mesh(new THREE.TorusGeometry(0.76, 0.055, 10, 28), brassMat);
+  sealGroup.add(sealRim);
+  const sealDisc = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.73, 0.73, 0.06, 28),
+    new THREE.MeshStandardMaterial({ map: sealTex, roughness: 0.44, metalness: 0.48 })
+  );
+  sealDisc.rotation.x = Math.PI / 2;
+  sealGroup.add(sealDisc);
+  group.add(sealGroup);
+
+  // Flanking paneled oak bookshelves + instanced shelves & bound tax/ledger books
+  const shelfFrames = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), panelTrimMat, 14);
+  const rng = mulberry32(seed + 115);
+  const bookTransforms: { x: number; y: number; z: number; sx: number; sy: number; rz: number }[] = [];
+  let frameIdx = 0;
+
+  for (const side of [-1, 1] as const) {
+    const bx = side * 2.7;
+    // Outer carcass back/sides + 4 shelves packed into 1 InstancedMesh
+    const carcases: readonly [number, number, number, number, number, number][] = [
+      [bx, 1.32, -3.62, 2.08, 3.24, 0.08],
+      [bx - 1.0, 1.32, -3.44, 0.08, 3.24, 0.42],
+      [bx + 1.0, 1.32, -3.44, 0.08, 3.24, 0.42],
+    ];
+    for (const [fx, fy, fz, sx, sy, sz] of carcases) {
+      dummy.position.set(fx, fy, fz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(sx, sy, sz);
+      dummy.updateMatrix();
+      shelfFrames.setMatrixAt(frameIdx++, dummy.matrix);
+    }
+
+    for (let row = 0; row < 4; row++) {
+      const sy = 0.28 + row * 0.68;
+      dummy.position.set(bx, sy, -3.42);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(2.08, 0.055, 0.44);
+      dummy.updateMatrix();
+      shelfFrames.setMatrixAt(frameIdx++, dummy.matrix);
+
+      // Populate bound ledger / tax code volumes along each shelf
+      let cursorX = bx - 0.86;
+      while (cursorX < bx + 0.82) {
+        const bw = 0.075 + rng() * 0.055;
+        const bh = 0.34 + rng() * 0.16;
+        const tilt = rng() < 0.09 ? (rng() - 0.5) * 0.14 : 0;
+        bookTransforms.push({
+          x: cursorX + bw * 0.5,
+          y: sy + 0.028 + bh * 0.5,
+          z: -3.38 + (rng() - 0.5) * 0.05,
+          sx: bw * 0.92,
+          sy: bh,
+          rz: tilt,
+        });
+        cursorX += bw + 0.012 + (rng() < 0.08 ? 0.04 : 0);
+      }
+    }
+  }
+  shelfFrames.instanceMatrix.needsUpdate = true;
+  group.add(shelfFrames);
+
+  const ledgerPalette = [
+    0x6b2121, // oxblood
+    0x1e3a5f, // federal navy
+    0x1f4f3d, // treasury green
+    0x334155, // slate buckram
+    0x7c5c36, // tan calfskin
+    0x592836, // burgundy
+  ];
+  const books = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1, 1, 0.26),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72, metalness: 0.05 }),
+    bookTransforms.length
+  );
+  const color = new THREE.Color();
+  bookTransforms.forEach((b, i) => {
+    dummy.position.set(b.x, b.y, b.z);
+    dummy.rotation.set(0, 0, b.rz);
+    dummy.scale.set(b.sx, b.sy, 1);
+    dummy.updateMatrix();
+    books.setMatrixAt(i, dummy.matrix);
+    color.setHex(ledgerPalette[(i + Math.floor(rng() * 2)) % ledgerPalette.length]);
+    books.setColorAt(i, color);
+  });
+  books.instanceMatrix.needsUpdate = true;
+  if (books.instanceColor) books.instanceColor.needsUpdate = true;
+  group.add(books);
+
+  // Banker lamps on far rear desk corners with emerald green glass shade + green bounce accent
+  const greenGlassMat = new THREE.MeshStandardMaterial({
+    color: 0x10b981,
+    emissive: 0x059669,
+    emissiveIntensity: 0.78,
+    roughness: 0.34,
+    metalness: 0.08,
+  });
+  const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfff0c2 });
+  const bouncePoolMat = new THREE.MeshBasicMaterial({
+    color: 0x10b981,
+    transparent: true,
+    opacity: 0.14,
+    depthWrite: false,
+  });
+
+  for (const sx of [-1, 1] as const) {
+    const lx = sx * 2.38;
+    const lz = -0.34;
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 0.05, 14), brassMat);
+    base.position.set(lx, 0.025, lz);
+    group.add(base);
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.56, 8), brassMat);
+    stem.position.set(lx, 0.31, lz);
+    group.add(stem);
+    const shade = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 0.44, 12, 1, false, 0, Math.PI), greenGlassMat);
+    shade.rotation.z = Math.PI / 2;
+    shade.rotation.y = Math.PI;
+    shade.position.set(lx, 0.58, lz + 0.03);
+    group.add(shade);
+    const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.04, 0.08), bulbMat);
+    bulb.position.set(lx, 0.54, lz + 0.03);
+    group.add(bulb);
+
+    // Subtle green-glass bounce accent pool on desk surface (zero extra PointLight cost)
+    const pool = new THREE.Mesh(new THREE.CircleGeometry(0.46, 18), bouncePoolMat);
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.set(lx, 0.008, lz + 0.16);
+    group.add(pool);
+  }
+
+  // Subtle warm cornice uplight strip across top of paneling
+  const corniceGlow = new THREE.Mesh(
+    new THREE.BoxGeometry(8.6, 0.04, 0.04),
+    new THREE.MeshBasicMaterial({ color: 0xffdfa0 })
+  );
+  corniceGlow.position.set(0, 2.92, -3.96);
+  group.add(corniceGlow);
+
+  return {
+    id: "treasury_audit_room",
+    group,
+    update: (time, beat) => {
+      const pulse = beat === "xray" ? 0.62 + 0.18 * Math.sin(time * 2.8) : 0.78;
+      greenGlassMat.emissiveIntensity = pulse;
+      bouncePoolMat.opacity = beat === "xray" ? 0.18 : 0.14;
+    },
+    setVisible: (v) => {
+      group.visible = v;
+    },
+  };
+}
+
+// ---------- Environment 12: suburban_street_plot ----------
+
+function makeBlueprintMatTex(seed: number): THREE.CanvasTexture {
+  return createCanvasTex(512, 512, (ctx, w, h) => {
+    const rng = mulberry32(seed);
+    ctx.fillStyle = "#10283d";
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle matte cutting-mat texture grain
+    for (let i = 0; i < 1800; i++) {
+      ctx.fillStyle = rng() < 0.5 ? "rgba(255,255,255,0.02)" : "rgba(0,0,0,0.06)";
+      ctx.fillRect(rng() * w, rng() * h, 2, 2);
+    }
+
+    // Minor drafting grid
+    ctx.strokeStyle = "rgba(125, 211, 252, 0.14)";
+    ctx.lineWidth = 1;
+    const minor = 16;
+    for (let p = minor; p < w; p += minor) {
+      ctx.beginPath();
+      ctx.moveTo(p, 0);
+      ctx.lineTo(p, h);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, p);
+      ctx.lineTo(w, p);
+      ctx.stroke();
+    }
+
+    // Major architectural grid
+    ctx.strokeStyle = "rgba(125, 211, 252, 0.34)";
+    ctx.lineWidth = 2;
+    const major = 64;
+    for (let p = major; p < w; p += major) {
+      ctx.beginPath();
+      ctx.moveTo(p, 0);
+      ctx.lineTo(p, h);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, p);
+      ctx.lineTo(w, p);
+      ctx.stroke();
+    }
+
+    // Dashed parcel lot outlines (pure geometric lines, zero unreadable fake labels)
+    ctx.strokeStyle = "rgba(251, 191, 36, 0.36)";
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([10, 6]);
+    ctx.strokeRect(48, 48, 176, 176);
+    ctx.strokeRect(288, 48, 176, 176);
+    ctx.strokeRect(48, 288, 416, 176);
+    ctx.setLineDash([]);
+
+    // Outer frame + registration ticks
+    ctx.strokeStyle = "rgba(186, 230, 253, 0.56)";
+    ctx.lineWidth = 4;
+    ctx.strokeRect(12, 12, w - 24, h - 24);
+  });
+}
+
+function buildSuburbanStreetPlot(seed: number): EnvironmentRig {
+  const group = new THREE.Group();
+  const slateTex = makeConcreteOrStoneTex("#1d242e", "#384659", seed + 120, [3, 1.4], true);
+  const matTex = makeBlueprintMatTex(seed + 121);
+
+  // MeshStandardMaterial ONLY — zero clearcoat / zero sheen!
+  const slateMat = new THREE.MeshStandardMaterial({
+    map: slateTex,
+    roughness: 0.58,
+    metalness: 0.18,
+  });
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: 0x64748b,
+    roughness: 0.38,
+    metalness: 0.74,
+  });
+  const skirtMat = new THREE.MeshStandardMaterial({
+    color: 0x11161f,
+    roughness: 0.84,
+    metalness: 0.12,
+  });
+
+  // Dark slate architectural plotting counter (rear edge z = -0.58 clears standing shopper)
+  group.add(buildInstancedCounter(slateMat, trimMat, skirtMat, 8.6, 1.78, 0.14, 0.31));
+
+  // Recessed blueprint cutting-mat grid seated flush on counter top
+  const blueprintMat = new THREE.Mesh(
+    new THREE.BoxGeometry(3.88, 0.008, 1.28),
+    new THREE.MeshStandardMaterial({ map: matTex, roughness: 0.84, metalness: 0.04 })
+  );
+  blueprintMat.position.set(0, 0.004, 0.16);
+  blueprintMat.receiveShadow = true;
+  group.add(blueprintMat);
+
+  // Thin aluminum recessed border rails around blueprint cutting-mat (1 InstancedMesh)
+  const dummy = new THREE.Object3D();
+  const matFrame = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 0.016, 1), trimMat, 4);
+  const borderParts: readonly [number, number, number, number][] = [
+    [0, -0.49, 3.96, 0.036],
+    [0, 0.81, 3.96, 0.036],
+    [-1.96, 0.16, 0.036, 1.336],
+    [1.96, 0.16, 0.036, 1.336],
+  ];
+  borderParts.forEach(([bx, bz, sx, sz], i) => {
+    dummy.position.set(bx, 0.006, bz);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(sx, 1, sz);
+    dummy.updateMatrix();
+    matFrame.setMatrixAt(i, dummy.matrix);
+  });
+  matFrame.instanceMatrix.needsUpdate = true;
+  group.add(matFrame);
+
+  // Brass drafting scale bar + rolled blueprint tubes parked on outer rear counter corners
+  const brassBar = new THREE.Mesh(
+    new THREE.BoxGeometry(1.18, 0.022, 0.065),
+    new THREE.MeshStandardMaterial({ color: 0xc99a44, roughness: 0.36, metalness: 0.8 })
+  );
+  brassBar.position.set(-2.32, 0.011, -0.34);
+  brassBar.rotation.y = 0.08;
+  group.add(brassBar);
+
+  const rollGeo = new THREE.CylinderGeometry(0.055, 0.055, 1.05, 12);
+  rollGeo.rotateZ(Math.PI / 2);
+  const rolls = new THREE.InstancedMesh(
+    rollGeo,
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78, metalness: 0.04 }),
+    3
+  );
+  const color = new THREE.Color();
+  const rollCoords: readonly [number, number, number, number, number][] = [
+    [2.52, 0.055, -0.34, 0.12, 0xdbeafe],
+    [2.58, 0.055, -0.21, 0.08, 0x93c5fd],
+    [2.54, 0.145, -0.28, 0.1, 0xe2e8f0],
+  ];
+  rollCoords.forEach(([rx, ry, rz, rotY, hex], i) => {
+    dummy.position.set(rx, ry, rz);
+    dummy.rotation.set(0, rotY, 0);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    rolls.setMatrixAt(i, dummy.matrix);
+    color.setHex(hex);
+    rolls.setColorAt(i, color);
+  });
+  rolls.instanceMatrix.needsUpdate = true;
+  if (rolls.instanceColor) rolls.instanceColor.needsUpdate = true;
+  group.add(rolls);
+
+  // Miniature suburban terrain plinth & dusk street strip behind counter fading into depth fog
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(24, 14),
+    new THREE.MeshStandardMaterial({ color: 0x16202a, roughness: 0.92, metalness: 0.04 })
+  );
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.set(0, -0.45, -7.2);
+  group.add(ground);
+
+  // Receding neighborhood street asphalt + sidewalk curbs
+  const street = new THREE.Mesh(
+    new THREE.BoxGeometry(1.75, 0.03, 12.0),
+    new THREE.MeshStandardMaterial({ color: 0x11151c, roughness: 0.88, metalness: 0.05 })
+  );
+  street.position.set(0, -0.435, -7.0);
+  group.add(street);
+
+  // Instanced miniature suburban houses (bodies + pitched gable roofs + glowing warm windows)
+  const roofShape = new THREE.Shape();
+  roofShape.moveTo(-0.56, 0);
+  roofShape.lineTo(0, 0.44);
+  roofShape.lineTo(0.56, 0);
+  roofShape.closePath();
+  const roofGeo = new THREE.ExtrudeGeometry(roofShape, { depth: 0.92, bevelEnabled: false });
+  roofGeo.translate(0, 0, -0.46);
+  roofGeo.computeVertexNormals();
+
+  interface HouseSpec {
+    x: number;
+    z: number;
+    w: number;
+    h: number;
+    d: number;
+    ry: number;
+    wallHex: number;
+    roofHex: number;
+  }
+  const houses: HouseSpec[] = [
+    // Left street front row
+    { x: -1.85, z: -2.8, w: 0.92, h: 0.72, d: 0.84, ry: Math.PI / 2, wallHex: 0x4b5563, roofHex: 0x1e293b },
+    { x: -1.95, z: -4.2, w: 1.06, h: 0.92, d: 0.86, ry: Math.PI / 2, wallHex: 0x5c534a, roofHex: 0x262322 },
+    { x: -1.88, z: -5.7, w: 0.96, h: 0.78, d: 0.82, ry: Math.PI / 2, wallHex: 0x3e4c5c, roofHex: 0x1a2430 },
+    { x: -1.96, z: -7.2, w: 1.02, h: 0.88, d: 0.86, ry: Math.PI / 2, wallHex: 0x4c4845, roofHex: 0x1e2228 },
+    // Left outer row
+    { x: -3.55, z: -3.3, w: 1.12, h: 1.05, d: 0.94, ry: 0.14, wallHex: 0x384452, roofHex: 0x18202a },
+    { x: -3.7, z: -5.1, w: 1.18, h: 1.14, d: 0.96, ry: -0.06, wallHex: 0x4a423b, roofHex: 0x1f1c19 },
+    { x: -3.65, z: -6.9, w: 1.08, h: 0.98, d: 0.92, ry: 0.08, wallHex: 0x334155, roofHex: 0x161d26 },
+    // Right street front row
+    { x: 1.85, z: -2.9, w: 0.96, h: 0.76, d: 0.86, ry: -Math.PI / 2, wallHex: 0x525964, roofHex: 0x1f242e },
+    { x: 1.94, z: -4.35, w: 1.04, h: 0.96, d: 0.86, ry: -Math.PI / 2, wallHex: 0x43515e, roofHex: 0x18212b },
+    { x: 1.86, z: -5.85, w: 0.98, h: 0.82, d: 0.84, ry: -Math.PI / 2, wallHex: 0x5b4f45, roofHex: 0x24201c },
+    { x: 1.98, z: -7.35, w: 1.08, h: 0.9, d: 0.88, ry: -Math.PI / 2, wallHex: 0x3a4856, roofHex: 0x19232e },
+    // Right outer row
+    { x: 3.55, z: -3.45, w: 1.16, h: 1.08, d: 0.94, ry: -0.1, wallHex: 0x454e59, roofHex: 0x1a2029 },
+    { x: 3.68, z: -5.2, w: 1.1, h: 1.02, d: 0.92, ry: 0.06, wallHex: 0x3c4c5c, roofHex: 0x17202b },
+    { x: 3.62, z: -7.0, w: 1.14, h: 1.12, d: 0.96, ry: -0.05, wallHex: 0x4c4640, roofHex: 0x1c1917 },
+  ];
+
+  const houseBodies = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(1, 1, 1),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.82, metalness: 0.04 }),
+    houses.length
+  );
+  const houseRoofs = new THREE.InstancedMesh(
+    roofGeo,
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.72, metalness: 0.1 }),
+    houses.length
+  );
+  const windows = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.16, 0.18, 0.025),
+    new THREE.MeshBasicMaterial({ color: 0xffffff }),
+    houses.length * 2
+  );
+
+  const forward = new THREE.Vector3();
+  const sideVec = new THREE.Vector3();
+  houses.forEach((h, i) => {
+    // House body grounded flush on y = -0.45 terrain plinth
+    dummy.position.set(h.x, -0.45 + h.h * 0.5, h.z);
+    dummy.rotation.set(0, h.ry, 0);
+    dummy.scale.set(h.w, h.h, h.d);
+    dummy.updateMatrix();
+    houseBodies.setMatrixAt(i, dummy.matrix);
+    color.setHex(h.wallHex);
+    houseBodies.setColorAt(i, color);
+
+    // Pitched gable roof seated cleanly atop house wall
+    dummy.position.set(h.x, -0.45 + h.h, h.z);
+    dummy.rotation.set(0, h.ry, 0);
+    dummy.scale.set(h.w * 1.02, 0.78 + (i % 3) * 0.1, h.d * 1.04);
+    dummy.updateMatrix();
+    houseRoofs.setMatrixAt(i, dummy.matrix);
+    color.setHex(h.roofHex);
+    houseRoofs.setColorAt(i, color);
+
+    // Twin warm glowing windows on facade facing camera/street
+    forward.set(Math.sin(h.ry), 0, Math.cos(h.ry));
+    sideVec.set(Math.cos(h.ry), 0, -Math.sin(h.ry));
+    for (let wi = 0; wi < 2; wi++) {
+      const sign = wi === 0 ? -1 : 1;
+      dummy.position.set(
+        h.x + forward.x * (h.d * 0.51) + sideVec.x * (sign * h.w * 0.23),
+        -0.45 + h.h * 0.52,
+        h.z + forward.z * (h.d * 0.51) + sideVec.z * (sign * h.w * 0.23)
+      );
+      dummy.rotation.set(0, h.ry, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      windows.setMatrixAt(i * 2 + wi, dummy.matrix);
+      color.setHex((i + wi) % 3 === 0 ? 0xfbbf24 : 0xfde68a);
+      windows.setColorAt(i * 2 + wi, color);
+    }
+  });
+  houseBodies.instanceMatrix.needsUpdate = true;
+  if (houseBodies.instanceColor) houseBodies.instanceColor.needsUpdate = true;
+  houseRoofs.instanceMatrix.needsUpdate = true;
+  if (houseRoofs.instanceColor) houseRoofs.instanceColor.needsUpdate = true;
+  windows.instanceMatrix.needsUpdate = true;
+  if (windows.instanceColor) windows.instanceColor.needsUpdate = true;
+  group.add(houseBodies, houseRoofs, windows);
+
+  // Miniature streetlamp silhouettes & warm lantern globes lining receding street (2 InstancedMesh draw calls)
+  const lampCount = 8;
+  const lampPosts = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(0.022, 0.032, 1.38, 8),
+    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.72 }),
+    lampCount
+  );
+  const lampGlobes = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(0.068, 8, 6),
+    new THREE.MeshBasicMaterial({ color: 0xffdf9e }),
+    lampCount
+  );
+  for (let i = 0; i < 4; i++) {
+    const lz = -2.45 - i * 1.65;
+    for (let s = 0; s < 2; s++) {
+      const idx = i * 2 + s;
+      const lx = s === 0 ? -0.96 : 0.96;
+      dummy.position.set(lx, -0.45 + 0.69, lz);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      lampPosts.setMatrixAt(idx, dummy.matrix);
+
+      dummy.position.set(lx, -0.45 + 1.4, lz);
+      dummy.updateMatrix();
+      lampGlobes.setMatrixAt(idx, dummy.matrix);
+    }
+  }
+  lampPosts.instanceMatrix.needsUpdate = true;
+  lampGlobes.instanceMatrix.needsUpdate = true;
+  group.add(lampPosts, lampGlobes);
+
+  return {
+    id: "suburban_street_plot",
+    group,
+    update: (time, beat) => {
+      const glow = beat === "xray" ? 0.88 + 0.12 * Math.sin(time * 2.2) : 1.0;
+      (lampGlobes.material as THREE.MeshBasicMaterial).color.setRGB(
+        1.0 * glow,
+        0.875 * glow,
+        0.62 * glow
+      );
+    },
+    setVisible: (v) => {
+      group.visible = v;
+    },
+  };
+}
+
 // ---------- Factory ----------
 
 export function createEnvironment(
@@ -1446,6 +2197,10 @@ export function createEnvironment(
       return buildClinicPharmacyCounter(seed);
     case "port_customs_dock":
       return buildPortCustomsDock(seed);
+    case "treasury_audit_room":
+      return buildTreasuryAuditRoom(seed);
+    case "suburban_street_plot":
+      return buildSuburbanStreetPlot(seed);
     case "retail_checkout":
     default:
       return buildRetailCheckout(seed);

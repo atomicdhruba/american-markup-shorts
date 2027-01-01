@@ -807,29 +807,29 @@ function drawDossierFace(
   ctx.textAlign = "center";
   ctx.fillText("FILING DOSSIER", w / 2, 32);
 
-  // White glued exhibit summary sheet
+  // White glued exhibit summary sheet (raised slightly so bottom border stays clear for hand grip)
   ctx.fillStyle = "#f4f1ea";
-  ctx.fillRect(18, 72, w - 36, 198);
+  ctx.fillRect(18, 64, w - 36, 180);
   ctx.strokeStyle = "#b0a48d";
   ctx.lineWidth = 2;
-  ctx.strokeRect(18, 72, w - 36, 198);
+  ctx.strokeRect(18, 64, w - 36, 180);
 
   const title = cleanPropText(opts.propTitle, "CASE RECORD", 16).toUpperCase();
   const metric = cleanPropText(opts.propMetric, "EXHIBITS", 12);
   ctx.textAlign = "left";
   ctx.fillStyle = "#1e293b";
   ctx.font = "700 15px sans-serif";
-  ctx.fillText(title, 30, 104);
+  ctx.fillText(title, 30, 92);
 
   ctx.fillStyle = "#991b1b";
   ctx.font = "800 26px monospace";
-  ctx.fillText(metric, 30, 142);
+  ctx.fillText(metric, 30, 128);
 
   ctx.strokeStyle = "#cbd5e1";
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.moveTo(30, 158);
-  ctx.lineTo(w - 30, 158);
+  ctx.moveTo(30, 142);
+  ctx.lineTo(w - 30, 142);
   ctx.stroke();
 
   const items: readonly PropItemProps[] =
@@ -839,7 +839,7 @@ function drawDossierFace(
           { label: "STATUS", value: "FILED", highlight: false },
           { label: "RECORD", value: "ACTIVE", highlight: false },
         ];
-  let ry = 186;
+  let ry = 168;
   for (const it of items) {
     ctx.textAlign = "left";
     ctx.fillStyle = it.highlight ? "#b91c1c" : "#334155";
@@ -848,12 +848,12 @@ function drawDossierFace(
     ctx.textAlign = "right";
     ctx.font = "700 13px monospace";
     ctx.fillText(cleanPropText(it.value, "", 10), w - 30, ry);
-    ry += 26;
+    ry += 24;
   }
 
-  // Subtle ink stamp border
+  // Subtle ink stamp border seated above bottom ~16% hand-grip margin
   ctx.save();
-  ctx.translate(w / 2, h - 38);
+  ctx.translate(w / 2, h - 72);
   ctx.rotate(-0.07);
   ctx.strokeStyle = "rgba(153, 27, 27, 0.72)";
   ctx.lineWidth = 2.5;
@@ -2558,10 +2558,11 @@ export function createClayCharacter(
   boardingPassProp.visible = false;
   rightWristPivot.add(boardingPassProp);
 
-  // Legal/SEC manila dossier folder held cleanly in right hand
+  // Legal/SEC manila dossier folder compactly seated in curled finger cradle so fingertips visibly grip bottom margin
   const dossierProp = buildDossierProp(dossierSurface.texture);
-  dossierProp.position.set(-0.026, -0.114, 0.046);
-  dossierProp.rotation.set(0.05, 0.08, -0.10);
+  dossierProp.scale.setScalar(0.84);
+  dossierProp.position.set(-0.012, -0.090, 0.100);
+  dossierProp.rotation.set(0.08, 0.02, -0.04);
   dossierProp.visible = false;
   rightWristPivot.add(dossierProp);
 

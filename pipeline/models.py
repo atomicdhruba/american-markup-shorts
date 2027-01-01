@@ -56,6 +56,10 @@ VisualRigId = Literal[
     "drive_thru_kiosk",
     "shipping_container",
     "filing_ledger_press",
+    "tax_match_vault",
+    "housing_deed_model",
+    "utility_grid_meter",
+    "vehicle_dealer_lift",
 ]
 EnvironmentId = Literal[
     "retail_checkout",
@@ -68,6 +72,8 @@ EnvironmentId = Literal[
     "airport_gate_desk",
     "clinic_pharmacy_counter",
     "port_customs_dock",
+    "treasury_audit_room",
+    "suburban_street_plot",
 ]
 LightingMood = Literal[
     "warm_retail",
@@ -129,7 +135,7 @@ _ZACKD_VALID_RIGS: frozenset[str] = frozenset(
         "money_flow_scale",
     }
 )
-# Full 12-archetype schema contract accepted by Pydantic models & validators.
+# Full 16-archetype schema contract accepted by Pydantic models & validators.
 _ZACKD_ALL_RIGS: frozenset[str] = _ZACKD_VALID_RIGS | frozenset(
     {
         "stock_ticker_tower",
@@ -138,6 +144,10 @@ _ZACKD_ALL_RIGS: frozenset[str] = _ZACKD_VALID_RIGS | frozenset(
         "drive_thru_kiosk",
         "shipping_container",
         "filing_ledger_press",
+        "tax_match_vault",
+        "housing_deed_model",
+        "utility_grid_meter",
+        "vehicle_dealer_lift",
     }
 )
 _ZACKD_VALID_ENVIRONMENTS: frozenset[str] = frozenset(
@@ -156,6 +166,8 @@ _ZACKD_ALL_ENVIRONMENTS: frozenset[str] = _ZACKD_VALID_ENVIRONMENTS | frozenset(
         "airport_gate_desk",
         "clinic_pharmacy_counter",
         "port_customs_dock",
+        "treasury_audit_room",
+        "suburban_street_plot",
     }
 )
 _ZACKD_VALID_LIGHTING_MOODS: frozenset[str] = frozenset(
@@ -223,47 +235,98 @@ _ZACKD_DEFAULT_ENV_BY_RIG: dict[VisualRigId, EnvironmentId] = {
     "drive_thru_kiosk": "retail_checkout",
     "shipping_container": "port_customs_dock",
     "filing_ledger_press": "bank_vault_desk",
+    "tax_match_vault": "treasury_audit_room",
+    "housing_deed_model": "suburban_street_plot",
+    "utility_grid_meter": "warehouse_scale_bay",
+    "vehicle_dealer_lift": "port_customs_dock",
 }
+# Broad non-grocery analytical fallback rigs used only when a Short exceeds its 6-rig domain pool
+# or Long-Form cooldown needs extra distinct sets without leaking cereal boxes into finance/IRS topics.
+_ZACKD_ANALYTICAL_FALLBACK_RIGS: tuple[VisualRigId, ...] = (
+    "money_flow_scale",
+    "receipt_printer",
+    "filing_ledger_press",
+    "subscription_vault",
+    "stock_ticker_tower",
+    "card_terminal",
+    "tax_match_vault",
+    "utility_grid_meter",
+    "shipping_container",
+)
+_ZACKD_ENV_ROTATION_ORDER: tuple[EnvironmentId, ...] = (
+    "treasury_audit_room",
+    "suburban_street_plot",
+    "trading_floor_wall",
+    "warehouse_scale_bay",
+    "bank_vault_desk",
+    "subscription_office",
+    "datacenter_aisle",
+    "port_customs_dock",
+    "retail_checkout",
+    "airport_gate_desk",
+    "clinic_pharmacy_counter",
+    "grocery_aisle",
+)
 _ZACKD_TOPIC_RIG_POOLS: tuple[tuple[tuple[str, ...], tuple[VisualRigId, ...]], ...] = (
     (
+        ("housing", "rent", "mortgage", "real estate", "property tax", "home insurance", "homeowner", "homeowners", "landlord", "apartment", "lease"),
+        ("housing_deed_model", "filing_ledger_press", "money_flow_scale", "subscription_vault", "card_terminal", "receipt_printer"),
+    ),
+    (
+        ("irs", "retirement", "401k", "401(k)", "roth", "saver", "savers", "pension", "social security", "medicare", "treasury", "paycheck", "refund", "payroll", "ira", "tax return", "tax refund", "tax credit", "tax bracket", "income tax", "capital gains"),
+        ("tax_match_vault", "filing_ledger_press", "subscription_vault", "money_flow_scale", "stock_ticker_tower", "receipt_printer"),
+    ),
+    (
         ("lawyer", "lawyers", "law firm", "attorney", "attorneys", "legal", "billable", "hourly billing", "retainer", "lawsuit", "sec", "10-k", "ftc", "doj", "antitrust", "ruling", "contract", "settlement", "filing", "filings", "regulation", "fine"),
-        ("filing_ledger_press", "medical_billing_desk", "receipt_printer", "money_flow_scale", "subscription_vault"),
+        ("filing_ledger_press", "medical_billing_desk", "receipt_printer", "money_flow_scale", "subscription_vault", "tax_match_vault"),
     ),
     (
         ("airline", "airlines", "flight", "flights", "airport", "tsa", "boeing", "plane", "baggage", "carry-on", "delta", "united", "american airlines", "spirit", "frontier", "overbooking", "hotel", "resort fee", "airbnb"),
-        ("airline_cabin_seat", "receipt_printer", "money_flow_scale", "filing_ledger_press"),
+        ("airline_cabin_seat", "receipt_printer", "money_flow_scale", "filing_ledger_press", "shipping_container", "subscription_vault"),
     ),
     (
         ("hospital", "hospitals", "er bill", "medical", "healthcare", "clinic", "doctor", "pbm", "pharmacy", "drug", "prescription", "insulin", "copay", "deductible", "health insurance", "insurance"),
-        ("medical_billing_desk", "receipt_printer", "filing_ledger_press", "money_flow_scale"),
+        ("medical_billing_desk", "receipt_printer", "filing_ledger_press", "money_flow_scale", "subscription_vault", "tax_match_vault"),
     ),
     (
         ("stock", "stocks", "market", "markets", "wall street", "s&p", "nasdaq", "etf", "earnings", "buyback", "dividend", "ipo", "fed", "interest rate", "bond", "yield", "short squeeze", "hedge fund"),
-        ("stock_ticker_tower", "filing_ledger_press", "money_flow_scale", "subscription_vault"),
+        ("stock_ticker_tower", "filing_ledger_press", "money_flow_scale", "subscription_vault", "tax_match_vault", "receipt_printer"),
     ),
     (
         ("tariff", "tariffs", "shipping", "freight", "container", "port", "customs", "supply chain", "import", "imports", "cargo", "logistics", "warehouse"),
-        ("shipping_container", "money_flow_scale", "receipt_printer", "filing_ledger_press"),
+        ("shipping_container", "money_flow_scale", "receipt_printer", "filing_ledger_press", "utility_grid_meter", "vehicle_dealer_lift"),
     ),
     (
         ("mcdonald", "mcdonalds", "fast food", "drive-thru", "burger", "doordash", "ubereats", "grubhub", "delivery", "restaurant", "diner", "tipping", "tip screen", "tip screens", "self checkout", "starbucks", "coffee"),
-        ("drive_thru_kiosk", "receipt_printer", "card_terminal", "money_flow_scale"),
+        ("drive_thru_kiosk", "receipt_printer", "card_terminal", "money_flow_scale", "subscription_vault", "filing_ledger_press"),
     ),
     (
         ("nvidia", "gpu", "gpus", "chip", "chips", "semiconductor", "openai", "chatgpt", "ai", "cloud", "server", "data center", "datacenter", "compute", "token", "tokens", "cuda", "tsmc", "microsoft", "apple", "tesla"),
-        ("ai_chip_server", "stock_ticker_tower", "money_flow_scale", "shipping_container"),
+        ("ai_chip_server", "stock_ticker_tower", "money_flow_scale", "shipping_container", "utility_grid_meter", "filing_ledger_press"),
+    ),
+    (
+        ("utility", "utilities", "electric", "electricity", "power grid", "energy", "ev", "ev charging", "battery", "telecom", "phone plan", "internet", "cable", "water bill", "wireless", "broadband"),
+        ("utility_grid_meter", "ai_chip_server", "money_flow_scale", "receipt_printer", "subscription_vault", "shipping_container"),
     ),
     (
         ("credit card", "debit card", "card", "swipe", "interchange", "visa", "mastercard", "amex", "chase", "sapphire", "bnpl", "pay-in-4", "klarna", "affirm", "gift card", "float", "stripe", "fintech", "bank"),
-        ("card_terminal", "receipt_printer", "money_flow_scale", "subscription_vault"),
+        ("card_terminal", "receipt_printer", "money_flow_scale", "subscription_vault", "filing_ledger_press", "stock_ticker_tower"),
     ),
     (
         ("subscription", "subscriptions", "membership", "costco", "prime", "netflix", "spotify", "gym", "warranty", "protection plan", "auto-renew", "renewal", "lock-in", "churn", "saas", "bundle", "ticketmaster", "concert"),
-        ("subscription_vault", "receipt_printer", "filing_ledger_press", "money_flow_scale"),
+        ("subscription_vault", "receipt_printer", "filing_ledger_press", "money_flow_scale", "card_terminal", "stock_ticker_tower"),
+    ),
+    (
+        ("car", "cars", "vehicle", "vehicles", "dealer", "dealership", "dealerships", "car loan", "auto loan", "auto insurance", "auto dealer", "automobile", "rideshare", "uber", "lyft"),
+        ("vehicle_dealer_lift", "money_flow_scale", "receipt_printer", "card_terminal", "subscription_vault", "filing_ledger_press"),
     ),
     (
         ("shrinkflation", "shrink", "ounce", "ounces", "oz", "package", "packaging", "cereal", "chip bag", "chip bags", "snack bag", "snack bags", "grocery", "supermarket", "printer ink", "ink", "toner", "cartridge", "coffee pod", "keurig", "razor", "retail"),
-        ("shrink_package", "receipt_printer", "money_flow_scale", "shipping_container"),
+        ("shrink_package", "receipt_printer", "money_flow_scale", "shipping_container", "card_terminal", "subscription_vault"),
+    ),
+    (
+        ("tax", "taxes"),
+        ("tax_match_vault", "filing_ledger_press", "subscription_vault", "money_flow_scale", "stock_ticker_tower", "receipt_printer"),
     ),
 )
 
@@ -312,6 +375,9 @@ _ZACKD_EVERGREEN_SPECS: dict[str, tuple[VisualMode, VisualRigId, str]] = {
 }
 
 _ZACKD_KEYWORD_RULES: tuple[tuple[tuple[str, ...], VisualMode, VisualRigId, str], ...] = (
+    (("housing", "rent", "mortgage", "real estate", "property tax", "home insurance", "homeowner", "homeowners", "landlord", "apartment", "lease"), "macro_object", "housing_deed_model", "home cost breakdown"),
+    (("irs", "tax", "taxes", "retirement", "401k", "401(k)", "roth", "saver", "savers", "pension", "social security", "medicare", "treasury", "paycheck", "refund", "payroll", "ira"), "macro_object", "tax_match_vault", "federal contribution match"),
+    (("utility", "utilities", "electric", "electricity", "power grid", "energy", "ev charging", "battery", "telecom", "phone plan", "internet", "cable", "water bill", "wireless", "broadband"), "macro_object", "utility_grid_meter", "tiered utility rate meter"),
     (("shrinkflation", "shrink", "ounce", "ounces", "oz", "package", "packaging", "cereal", "chip bag", "chip bags", "snack bag", "snack bags", "grocery", "supermarket", "shelf"), "macro_object", "shrink_package", "smaller box, same price"),
     (("printer", "ink", "toner", "cartridge", "coffee pod", "keurig", "razor"), "macro_object", "shrink_package", "locked refill margin"),
     (("airline", "airlines", "flight", "airport", "tsa", "boeing", "plane", "baggage", "carry-on", "delta", "united", "seat"), "macro_object", "money_flow_scale", "seat capacity and fee math"),
@@ -319,7 +385,8 @@ _ZACKD_KEYWORD_RULES: tuple[tuple[tuple[str, ...], VisualMode, VisualRigId, str]
     (("card", "swipe", "credit", "debit", "interchange", "visa", "mastercard", "chase", "sapphire", "bnpl", "pay-in-4", "klarna", "affirm", "starbucks", "gift card", "float", "stripe", "fintech", "tip screen"), "macro_object", "card_terminal", "hidden payment toll"),
     (("receipt", "ticket", "concert", "ticketmaster", "resort", "hotel", "drive-thru", "mcdonald", "mcdonalds", "fast food", "doordash", "delivery", "tipping", "checkout", "junk fee", "service fee", "surcharge"), "clay_cartoon", "receipt_printer", "hidden checkout line items"),
     (("subscription", "membership", "costco", "prime", "netflix", "spotify", "gym", "warranty", "protection plan", "airbnb", "renewal", "lock-in", "churn", "bundle"), "clay_cartoon", "subscription_vault", "recurring renewal lock-in"),
-    (("uber", "surge", "walmart", "supplier", "insurance", "buffett", "pbm", "pharmacy", "drug", "prescription", "rent", "mortgage", "hospital", "fee", "fees", "price", "markup", "profit", "tax"), "macro_object", "money_flow_scale", "who keeps the dollar"),
+    (("car", "cars", "vehicle", "vehicles", "dealer", "dealership", "dealerships", "car loan", "auto loan", "auto insurance", "auto dealer", "automobile", "rideshare", "uber", "lyft"), "macro_object", "vehicle_dealer_lift", "hidden dealer margin lift"),
+    (("surge", "walmart", "supplier", "insurance", "buffett", "pbm", "pharmacy", "drug", "prescription", "hospital", "fee", "fees", "price", "markup", "profit"), "macro_object", "money_flow_scale", "who keeps the dollar"),
 )
 
 
@@ -387,18 +454,18 @@ def resolve_topic_rig_pool(
     if pool is None:
         niche = (sub_niche or "").strip().lower()
         if niche in {"ai_business_models", "big_tech_money", "ai_architecture", "internet_infrastructure", "chip_hardware"}:
-            pool = ["ai_chip_server", "stock_ticker_tower", "money_flow_scale", "shipping_container"]
+            pool = ["ai_chip_server", "stock_ticker_tower", "utility_grid_meter", "shipping_container", "money_flow_scale", "filing_ledger_press"]
         elif niche == "fintech_and_cards":
-            pool = ["card_terminal", "receipt_printer", "money_flow_scale", "subscription_vault"]
+            pool = ["card_terminal", "receipt_printer", "money_flow_scale", "subscription_vault", "filing_ledger_press", "stock_ticker_tower"]
         elif niche == "us_business_money":
-            pool = ["stock_ticker_tower", "filing_ledger_press", "money_flow_scale", "receipt_printer"]
+            pool = ["stock_ticker_tower", "filing_ledger_press", "money_flow_scale", "tax_match_vault", "receipt_printer", "subscription_vault"]
         else:
-            pool = ["receipt_printer", "money_flow_scale", "subscription_vault", "shrink_package"]
+            pool = ["receipt_printer", "money_flow_scale", "subscription_vault", "card_terminal", "filing_ledger_press", "stock_ticker_tower"]
 
     if raw_slug in _ZACKD_EVERGREEN_SPECS:
         spec_rig = _ZACKD_EVERGREEN_SPECS[raw_slug][1]
         if spec_rig not in pool:
-            pool = [spec_rig, *pool[:4]]
+            pool = [spec_rig, *pool]
     return pool
 
 

@@ -92,7 +92,10 @@ const OUTGOING_TRANSITION_FRAMES = 8;
 const INCOMING_TRANSITION_FRAMES = 10;
 const SHOT_BEAT_BLEND_FRAMES = 10;
 
-const VALID_TRANSITION_SET: ReadonlySet<TransitionKind> = new Set(TRANSITION_CYCLE);
+const VALID_TRANSITION_SET: ReadonlySet<TransitionKind> = new Set([
+  ...TRANSITION_CYCLE,
+  "hard_match",
+]);
 
 function normalizeTransitionKind(
   kind: TransitionKind | undefined,
@@ -208,13 +211,58 @@ interface CameraPose {
   targetZ: number;
 }
 
+function computeWrapperTransform(
+  kind: TransitionKind,
+  k: number,
+  phase: "outgoing" | "incoming"
+): string | undefined {
+  if (k <= 0.002) {
+    return undefined;
+  }
+  const isOut = phase === "outgoing";
+  // Ramp scale quickly to >= 1.07 bleed so whip/boom slides never expose black edges
+  const bleedScale = 1 + 0.07 * Math.min(1, k * 6);
+  switch (kind) {
+    case "hard_match":
+      return `scale(${(1 + 0.025 * k).toFixed(4)})`;
+    case "whip_left": {
+      const tx = (isOut ? -30 : 30) * k;
+      const sc = Math.max(bleedScale, 1.07 + 0.03 * k);
+      return `translate3d(${tx.toFixed(2)}px, 0px, 0px) scale(${sc.toFixed(4)})`;
+    }
+    case "whip_right": {
+      const tx = (isOut ? 30 : -30) * k;
+      const sc = Math.max(bleedScale, 1.07 + 0.03 * k);
+      return `translate3d(${tx.toFixed(2)}px, 0px, 0px) scale(${sc.toFixed(4)})`;
+    }
+    case "crane_tilt": {
+      const ty = (isOut ? 26 : -26) * k;
+      const sc = Math.max(bleedScale, 1.07 + 0.025 * k);
+      return `translate3d(0px, ${ty.toFixed(2)}px, 0px) scale(${sc.toFixed(4)})`;
+    }
+    case "dolly_through": {
+      const sc = Math.max(bleedScale, 1.07 + (isOut ? 0.06 : 0.04) * k);
+      return `translate3d(0px, 0px, 0px) scale(${sc.toFixed(4)})`;
+    }
+    case "iris_reveal": {
+      const sc = Math.max(bleedScale, 1.07 + 0.03 * k);
+      return `translate3d(0px, 0px, 0px) scale(${sc.toFixed(4)})`;
+    }
+    case "light_leak_warm": {
+      const tx = (isOut ? -16 : 16) * k;
+      const ty = (isOut ? -10 : 10) * k;
+      const sc = Math.max(bleedScale, 1.07 + 0.02 * k);
+      return `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0px) scale(${sc.toFixed(4)})`;
+    }
+  }
+}
+
 function computeCameraPose(
   slot: SceneStageSlot,
   fit: RigPortraitFit,
   heroHeight: number,
   isPortrait: boolean,
   showClay: boolean,
-  soloHumanAftermath: boolean,
   shotType: ShotType,
   subProgress: number,
   fullK: number,
@@ -233,97 +281,52 @@ function computeCameraPose(
   let targetY = isPortrait ? heroHeight + fit.targetYOffset : heroHeight * 0.96;
   let targetZ = 0;
 
-  if (soloHumanAftermath) {
-    // Grounded solo sculpted human behind counter matching Frame 0 lighting/environment
-    targetX = 0.02;
-    targetY = isPortrait ? 0.39 : 0.45;
-    targetZ = -0.78;
-    fov = 34;
-    if (framing === "macro_tight") {
-      az = lerp(0.14, -0.04, fullK);
-      el = lerp(0.1, 0.12, fullK);
-      dist = lerp(4.42, 4.18, fullK);
-      fov = 33;
-      roll = -0.005;
-    } else if (framing === "low_hero") {
-      az = lerp(-0.18, 0.04, fullK);
-      el = lerp(0.08, 0.11, fullK);
-      dist = lerp(4.62, 4.38, fullK);
-      roll = -0.008;
-    } else if (framing === "top_cutaway") {
-      az = lerp(0.22, -0.1, fullK);
-      el = lerp(0.26, 0.2, fullK);
-      dist = lerp(4.8, 4.52, fullK);
-      roll = 0.005;
-    } else if (framing === "over_shoulder") {
-      az = lerp(-0.32, -0.16, fullK);
-      el = lerp(0.13, 0.15, fullK);
-      dist = lerp(4.74, 4.44, fullK);
-      roll = 0.006;
-    } else if (framing === "side_profile") {
-      az = lerp(0.56 * sideSign, 0.34 * sideSign, fullK);
-      el = lerp(0.12, 0.14, fullK);
-      dist = lerp(4.78, 4.48, fullK);
-      roll = -0.006 * sideSign;
-    } else if (framing === "establishing_wide") {
-      az = lerp(0.2, -0.06, fullK);
-      el = lerp(0.14, 0.16, fullK);
-      dist = lerp(4.96, 4.66, fullK);
-      roll = 0.006;
-    } else {
-      // aftermath_pullback: subtle pullback echoing Frame 0 establishing framing
-      az = lerp(0.16, -0.06, fullK);
-      el = lerp(0.11, 0.15, fullK);
-      dist = lerp(4.48, 4.92, fullK);
-      fov = lerp(33.5, 34.5, fullK);
-      roll = 0.006;
-    }
-    return { dist, az, el, fov, roll, targetX, targetY, targetZ };
-  }
-
   if (showClay) {
-    // Sculpted human behind counter (z = -0.92) paired with foreground-offset hero rig
-    targetX = 0.04;
-    targetY = isPortrait ? 0.3 : 0.44;
+    // Sculpted human behind counter (x=-0.56, z=-0.92) paired with foreground-right hero rig (x=+0.42, z=+0.28)
+    // Shift targetX slightly positive so BOTH fit inside asymmetric Shorts safe band X: 64..912 with open desk air between them
+    targetX = slot.beat === "aftermath" ? 0.16 : 0.12;
+    targetY = isPortrait ? (slot.beat === "aftermath" ? 0.24 : 0.28) : 0.42;
     targetZ = -0.22;
-    fov = 34;
+    fov = 35;
     if (framing === "over_shoulder") {
-      az = lerp(-0.34, -0.18, ek);
-      el = lerp(0.17, 0.14, ek);
-      dist = lerp(5.04, 4.66, ek);
-      targetX = 0.02;
+      az = lerp(-0.28, -0.14, ek);
+      el = lerp(0.16, 0.14, ek);
+      dist = lerp(5.75, 5.45, ek);
+      targetX = 0.08;
       targetZ = -0.24;
       roll = 0.008;
     } else if (framing === "macro_tight") {
-      az = lerp(0.24, 0.1, ek);
-      el = lerp(0.16, 0.14, ek);
-      dist = lerp(4.76, 4.48, ek);
-      fov = 33;
+      az = lerp(0.2, 0.08, ek);
+      el = lerp(0.15, 0.13, ek);
+      dist = lerp(5.55, 5.28, ek);
+      fov = 34;
       roll = -0.004;
     } else if (framing === "low_hero") {
-      az = lerp(-0.22, -0.08, ek);
+      az = lerp(-0.18, -0.06, ek);
       el = lerp(0.08, 0.11, ek);
-      dist = lerp(4.96, 4.62, ek);
+      dist = lerp(5.72, 5.42, ek);
       roll = -0.008;
     } else if (framing === "top_cutaway") {
-      az = lerp(0.26, -0.08, ek);
-      el = lerp(0.28, 0.34, ek);
-      dist = lerp(5.16, 4.82, ek);
+      az = lerp(0.22, -0.06, ek);
+      el = lerp(0.26, 0.32, ek);
+      dist = lerp(5.85, 5.55, ek);
       roll = 0.006;
     } else if (framing === "side_profile") {
-      az = lerp(0.56 * sideSign, 0.36 * sideSign, ek);
-      el = lerp(0.15, 0.17, ek);
-      dist = lerp(5.12, 4.78, ek);
+      az = lerp(0.46 * sideSign, 0.28 * sideSign, ek);
+      el = lerp(0.14, 0.16, ek);
+      dist = lerp(5.88, 5.55, ek);
       roll = -0.008 * sideSign;
-    } else if (framing === "aftermath_pullback") {
-      az = lerp(0.18, 0.04, ek);
-      el = lerp(0.14, 0.18, ek);
-      dist = lerp(4.68, 5.14, ek);
-      roll = 0.006;
+    } else if (framing === "aftermath_pullback" || slot.beat === "aftermath") {
+      az = lerp(0.1, -0.02, ek);
+      el = lerp(0.13, 0.16, ek);
+      dist = lerp(5.85, 6.18, ek);
+      fov = lerp(34.5, 35.5, ek);
+      targetX = 0.18;
+      roll = 0.005;
     } else {
-      az = lerp(0.24, 0.12, fullK);
+      az = lerp(0.18, 0.08, fullK);
       el = lerp(0.15, 0.14, fullK);
-      dist = lerp(5.02, 4.62, fullK);
+      dist = lerp(5.78, 5.45, fullK);
       roll = 0.006;
     }
     return { dist, az, el, fov, roll, targetX, targetY, targetZ };
@@ -488,6 +491,10 @@ const RIG_PORTRAIT_FITS: Record<VisualRigId, RigPortraitFit> = {
   drive_thru_kiosk: { baseDist: 5.35, targetYOffset: -0.06, targetX: 0.04, baseFov: 34 },
   shipping_container: { baseDist: 5.65, targetYOffset: -0.08, targetX: 0.06, baseFov: 34 },
   filing_ledger_press: { baseDist: 5.25, targetYOffset: -0.07, targetX: 0.04, baseFov: 34 },
+  tax_match_vault: { baseDist: 5.35, targetYOffset: -0.07, targetX: 0.04, baseFov: 34 },
+  housing_deed_model: { baseDist: 5.4, targetYOffset: -0.07, targetX: 0.04, baseFov: 34 },
+  utility_grid_meter: { baseDist: 5.25, targetYOffset: -0.06, targetX: 0.04, baseFov: 34 },
+  vehicle_dealer_lift: { baseDist: 5.45, targetYOffset: -0.08, targetX: 0.05, baseFov: 34 },
 };
 
 export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
@@ -541,6 +548,37 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
     () => resolveSceneStagePlan(props.scenes ?? [], directive),
     [props.scenes, directive]
   );
+
+  // Pure transition wrapper motion synced to 3D camera curve (bleed scale >= 1.07 prevents black border gaps)
+  const wrapperTransform = useMemo(() => {
+    const { slot, localFrame } = findActiveSlot(plan, currentFrame);
+    const sceneIdx = slot.sceneIndex;
+    const outStart = Math.max(0, slot.durationInFrames - OUTGOING_TRANSITION_FRAMES);
+    const outK =
+      sceneIdx < plan.length - 1 && localFrame >= outStart
+        ? easeInExpo(clamp((localFrame - outStart) / OUTGOING_TRANSITION_FRAMES))
+        : 0;
+    const inK =
+      sceneIdx > 0 && localFrame < INCOMING_TRANSITION_FRAMES
+        ? 1 - easeOutQuart(clamp(localFrame / INCOMING_TRANSITION_FRAMES))
+        : 0;
+    if (outK > 0 && outK >= inK) {
+      const nextSlot = plan[sceneIdx + 1];
+      return computeWrapperTransform(
+        normalizeTransitionKind(nextSlot?.transitionIn, sceneIdx + 1),
+        outK,
+        "outgoing"
+      );
+    }
+    if (inK > 0) {
+      return computeWrapperTransform(
+        normalizeTransitionKind(slot.transitionIn, sceneIdx),
+        inK,
+        "incoming"
+      );
+    }
+    return undefined;
+  }, [plan, currentFrame]);
 
   // Initialize Three.js WebGL context ONCE per mount; lazily build environments, rigs & clay on demand
   useLayoutEffect(() => {
@@ -668,10 +706,9 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
     }
     activeEnv.update(time, slot.beat);
 
-    // On solo human aftermath closer, hide all macro rigs so S6 never echoes S0's terminal
-    const soloHumanAftermath = slot.beat === "aftermath" && slot.showCharacter;
+    // Keep the closer hero rig visible on EVERY beat (paired foreground-right with clay when showCharacter=true)
     for (const [id, handle] of rigs) {
-      handle.root.visible = !soloHumanAftermath && id === slot.rig;
+      handle.root.visible = id === slot.rig;
     }
 
     // Determine cutaway / reveal intensity strictly from beat
@@ -695,38 +732,41 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
       xray = openCutaway ? 0.92 : 0.3 + 0.65 * sstep(0.06, 0.34, localProgress);
       payoff = 0.55 + 0.45 * easeOut(clamp(localProgress * 1.3));
     } else {
-      // Solo shopper closer with subtle wallet emphasis
+      // Grounded closer showcasing a topic-unique hero rig (alongside clay character if enabled)
       xray = 0;
       payoff = 0.35;
     }
 
     // True human-to-prop scale standing cleanly BEHIND counter rear edge (z = -0.58)
     // clayCharacter: feet=0, waist=0.88, crown=1.715 -> root at y=-0.84 clears slab cleanly
-    const showClay = soloHumanAftermath || slot.showCharacter;
+    const showClay = slot.showCharacter;
     const activeClay = showClay ? getClay() : loadedClay;
     if (activeClay) {
       activeClay.root.visible = showClay;
     }
 
     if (showClay && activeClay) {
-      if (soloHumanAftermath) {
-        activeClay.root.position.set(0, -0.84, -0.78);
-        activeClay.root.rotation.set(0, 0.16, 0);
-        activeClay.root.scale.setScalar(1.02);
-      } else if (slot.cameraFraming === "over_shoulder") {
-        activeClay.root.position.set(-0.5, -0.84, -0.92);
-        activeClay.root.rotation.set(0, 0.38, 0);
-        activeClay.root.scale.setScalar(0.94);
-        activeRig.root.position.set(0.34, 0, 0.28);
-        activeRig.root.rotation.set(0, -0.22, 0);
-        activeRig.root.scale.setScalar(0.86);
-      } else {
-        activeClay.root.position.set(-0.46, -0.84, -0.92);
+      if (slot.beat === "aftermath") {
+        activeClay.root.position.set(-0.56, -0.84, -0.92);
         activeClay.root.rotation.set(0, 0.28, 0);
-        activeClay.root.scale.setScalar(0.92);
-        activeRig.root.position.set(0.36, 0, 0.3);
+        activeClay.root.scale.setScalar(0.9);
+        activeRig.root.position.set(0.42, 0, 0.28);
         activeRig.root.rotation.set(0, -0.2, 0);
-        activeRig.root.scale.setScalar(0.86);
+        activeRig.root.scale.setScalar(0.76);
+      } else if (slot.cameraFraming === "over_shoulder") {
+        activeClay.root.position.set(-0.58, -0.84, -0.94);
+        activeClay.root.rotation.set(0, 0.36, 0);
+        activeClay.root.scale.setScalar(0.9);
+        activeRig.root.position.set(0.42, 0, 0.28);
+        activeRig.root.rotation.set(0, -0.22, 0);
+        activeRig.root.scale.setScalar(0.78);
+      } else {
+        activeClay.root.position.set(-0.56, -0.84, -0.92);
+        activeClay.root.rotation.set(0, 0.28, 0);
+        activeClay.root.scale.setScalar(0.9);
+        activeRig.root.position.set(0.42, 0, 0.28);
+        activeRig.root.rotation.set(0, -0.2, 0);
+        activeRig.root.scale.setScalar(0.78);
       }
     } else {
       activeRig.root.position.set(0, 0, 0);
@@ -745,7 +785,6 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
       activeRig.heroHeight,
       isPortrait,
       showClay,
-      soloHumanAftermath,
       activeShot.shotType,
       activeShot.subProgress,
       fullK,
@@ -760,7 +799,6 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
               activeRig.heroHeight,
               isPortrait,
               showClay,
-              soloHumanAftermath,
               activeShot.prevShotType,
               1,
               fullK,
@@ -801,6 +839,10 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
       );
     }
 
+    // Gently breathe lighting exposure and rim kicker across peak transition frames (1 WebGL context, zero extra cost)
+    const peakTransitionK = Math.max(outK, inK);
+    studio.setTransitionBoost(peakTransitionK * 0.18, peakTransitionK * 0.55);
+
     let { dist, el, fov, targetY } = pose;
     const { az, roll, targetX, targetZ } = pose;
 
@@ -829,34 +871,32 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
     studio.camera.rotateZ(roll);
     studio.camera.updateProjectionMatrix();
 
-    // Update hero rig with full dynamic prop, lighting, and framing state (skip when hidden on solo closer)
-    if (!soloHumanAftermath) {
-      const rigState: MacroRigUpdateState = {
-        time,
-        localProgress,
-        beat: slot.beat,
-        xray,
-        payoff,
-        accentColor: directive.accentColor,
-        calloutMetric: slot.calloutMetric,
-        cutawayStyle: activeShot.cutawayStyle,
-        shotType: activeShot.shotType,
-        cameraQuat: studio.camera.quaternion,
-        propTitle: slot.propTitle,
-        propMetric: slot.propMetric,
-        propSublabel: slot.propSublabel,
-        propVariant: slot.propVariant,
-        propItems: slot.propItems,
-        lightingMood: slot.lightingMood,
-        cameraFraming: slot.cameraFraming,
-      };
-      const slotKey = buildRigSlotKey(slot, directive.accentColor);
-      if (lastRigSlotKeys.get(slot.rig) !== slotKey) {
-        activeRig.setProps?.(rigState);
-        lastRigSlotKeys.set(slot.rig, slotKey);
-      }
-      activeRig.update(rigState);
+    // Always update active hero rig (including grounded closer hero rig)
+    const rigState: MacroRigUpdateState = {
+      time,
+      localProgress,
+      beat: slot.beat,
+      xray,
+      payoff,
+      accentColor: directive.accentColor,
+      calloutMetric: slot.calloutMetric,
+      cutawayStyle: activeShot.cutawayStyle,
+      shotType: activeShot.shotType,
+      cameraQuat: studio.camera.quaternion,
+      propTitle: slot.propTitle,
+      propMetric: slot.propMetric,
+      propSublabel: slot.propSublabel,
+      propVariant: slot.propVariant,
+      propItems: slot.propItems,
+      lightingMood: slot.lightingMood,
+      cameraFraming: slot.cameraFraming,
+    };
+    const slotKey = buildRigSlotKey(slot, directive.accentColor);
+    if (lastRigSlotKeys.get(slot.rig) !== slotKey) {
+      activeRig.setProps?.(rigState);
+      lastRigSlotKeys.set(slot.rig, slotKey);
     }
+    activeRig.update(rigState);
 
     if (showClay && activeClay) {
       const timeMs = (currentFrame / Math.max(1, effectiveFps)) * 1000;
@@ -865,11 +905,11 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
       activeClay.update({
         time,
         beat: slot.beat,
-        xray: soloHumanAftermath ? 0.35 : 0,
+        xray: slot.beat === "aftermath" ? 0.25 : 0,
         mouthOpen,
         payoff,
         cameraQuat: studio.camera.quaternion,
-        showWallet: soloHumanAftermath && slot.characterProp === "wallet",
+        showWallet: slot.beat === "aftermath" && slot.characterProp === "wallet",
         mood,
         characterProp: slot.characterProp,
         outfitHex: slot.characterOutfitHex,
@@ -879,13 +919,10 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
       });
     }
 
-    // Subtle restrained practical accent glow near active cutaway interior (or wallet on solo closer)
-    const worldFocus =
-      soloHumanAftermath && activeClay
-        ? activeClay.anatomyFocusWorld
-        : activeRig.focusAnchor.getWorldPosition(new THREE.Vector3());
+    // Subtle restrained practical accent glow near active cutaway interior
+    const worldFocus = activeRig.focusAnchor.getWorldPosition(new THREE.Vector3());
     studio.glowLight.position.copy(worldFocus).add(new THREE.Vector3(0, 0.24, 0.32));
-    studio.glowLight.intensity = !soloHumanAftermath && xray > 0.15 ? 0.55 * payoff : 0.18;
+    studio.glowLight.intensity = xray > 0.15 ? 0.55 * payoff : 0.2;
 
     studio.keyLight.target.position.set(targetX, Math.max(0, targetY * 0.4), targetZ);
 
@@ -904,16 +941,26 @@ export const ZackDStage: React.FC<ZackDStageProps> = (props) => {
         backgroundColor: "#0d1320",
       }}
     >
-      <canvas
-        ref={canvasRef}
-        width={width}
-        height={height}
+      <div
         style={{
-          width: "100%",
-          height: "100%",
-          display: "block",
+          position: "absolute",
+          inset: 0,
+          transformOrigin: "50% 50%",
+          transform: wrapperTransform,
+          willChange: wrapperTransform ? "transform" : undefined,
         }}
-      />
+      >
+        <canvas
+          ref={canvasRef}
+          width={width}
+          height={height}
+          style={{
+            width: "100%",
+            height: "100%",
+            display: "block",
+          }}
+        />
+      </div>
       {props.showVignette !== false ? (
         <AbsoluteFill
           style={{

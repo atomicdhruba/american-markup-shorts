@@ -151,6 +151,19 @@ export function buildAirlineCabinSeatRig(seed = 101): MacroRigHandle {
     depthWrite: true,
   });
 
+  // Matching clipped dark trim so tray cup indent slices/fades identically with trayBoard
+  const cupIndentMat = new THREE.MeshStandardMaterial({
+    color: 0x121821,
+    metalness: 0.45,
+    roughness: 0.62,
+    side: THREE.DoubleSide,
+    clippingPlanes: [worldClipPlane],
+    clipShadows: true,
+    transparent: false,
+    opacity: 1,
+    depthWrite: true,
+  });
+
   // Focal clearcoat #1: sliding brass fee caliper & hardware
   const brassMat = new THREE.MeshPhysicalMaterial({
     color: 0xd9a646,
@@ -346,10 +359,17 @@ export function buildAirlineCabinSeatRig(seed = 101): MacroRigHandle {
   sliceRimGroup.visible = false;
   seatGroup.add(sliceRimGroup);
 
-  // Fold-down tray table pivoting off the seat-front edge
+  // Fold-down tray table mounted to clipped front-arm housing so it moves/slices/fades as one unit
+  const trayHingeArm = new THREE.Mesh(
+    new THREE.BoxGeometry(0.022, 0.022, 0.23),
+    shellPlasticMat
+  );
+  trayHingeArm.position.set(0.12, 0.46, 0.095);
+  clippedShellGroup.add(trayHingeArm);
+
   const trayPivot = new THREE.Group();
-  trayPivot.position.set(0.195, 0.47, -0.02);
-  seatGroup.add(trayPivot);
+  trayPivot.position.set(0.12, 0.468, -0.02);
+  clippedShellGroup.add(trayPivot);
   const trayBoard = new THREE.Mesh(
     makeBevelBox(0.18, 0.018, 0.21, 0.012, 0.004),
     shellPlasticMat
@@ -359,9 +379,9 @@ export function buildAirlineCabinSeatRig(seed = 101): MacroRigHandle {
   trayPivot.add(trayBoard);
   const cupIndent = new THREE.Mesh(
     new THREE.CylinderGeometry(0.03, 0.03, 0.006, 12),
-    darkTrimMat
+    cupIndentMat
   );
-  cupIndent.position.set(0.11, 0.01, 0.05);
+  cupIndent.position.set(0.11, 0.007, 0.05);
   trayPivot.add(cupIndent);
 
   // --- Rising Add-On Fee Stack (InstancedMesh: Base Fare / Bag Fee / Seat Pick) + Sliding Brass Caliper ---
@@ -567,7 +587,7 @@ export function buildAirlineCabinSeatRig(seed = 101): MacroRigHandle {
       shellPlasticMat.transparent = false;
       shellPlasticMat.opacity = 1;
       shellPlasticMat.depthWrite = true;
-      const sliceX = lerp(0.22, -0.14, openAmt);
+      const sliceX = lerp(0.36, -0.14, openAmt);
       // seatGroup sits at x = -0.26, so account for local plane origin in seatGroup space
       localClipPlane.constant = sliceX - 0.26;
       clippedShellGroup.position.set(0, 0, 0);
@@ -577,9 +597,13 @@ export function buildAirlineCabinSeatRig(seed = 101): MacroRigHandle {
         beat === "establishing" ? 0 : Math.sin(time * 2.2) * 0.015 + openAmt * 0.04,
         0
       );
-      sliceRimGroup.visible = openAmt > 0.06;
+      sliceRimGroup.visible = openAmt > 0.06 && sliceX >= -0.20 && sliceX <= 0.185;
       sliceRimGroup.position.set(sliceX, 0, 0);
     }
+
+    cupIndentMat.transparent = shellPlasticMat.transparent;
+    cupIndentMat.opacity = shellPlasticMat.opacity;
+    cupIndentMat.depthWrite = shellPlasticMat.depthWrite;
 
     root.updateWorldMatrix(true, false);
     normalMatrix.getNormalMatrix(root.matrixWorld);

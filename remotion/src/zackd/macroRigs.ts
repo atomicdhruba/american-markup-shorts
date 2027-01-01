@@ -4,6 +4,7 @@ import { buildAirlineCabinSeatRig } from "./rigs/airlineCabinSeat";
 import { buildCardTerminalRig } from "./rigs/cardTerminal";
 import { buildDriveThruKioskRig } from "./rigs/driveThruKiosk";
 import { buildFilingLedgerPressRig } from "./rigs/filingLedgerPress";
+import { buildHousingDeedModelRig } from "./rigs/housingDeedModel";
 import { buildMedicalBillingDeskRig } from "./rigs/medicalBillingDesk";
 import { buildMoneyFlowScaleRig } from "./rigs/moneyFlowScale";
 import { buildReceiptPrinterRig } from "./rigs/receiptPrinter";
@@ -11,6 +12,9 @@ import { buildShippingContainerRig } from "./rigs/shippingContainer";
 import { buildShrinkPackageRig } from "./rigs/shrinkPackage";
 import { buildStockTickerTowerRig } from "./rigs/stockTickerTower";
 import { buildSubscriptionVaultRig } from "./rigs/subscriptionVault";
+import { buildTaxMatchVaultRig } from "./rigs/taxMatchVault";
+import { buildUtilityGridMeterRig } from "./rigs/utilityGridMeter";
+import { buildVehicleDealerLiftRig } from "./rigs/vehicleDealerLift";
 import type {
   CameraBeat,
   CameraFraming,
@@ -75,6 +79,14 @@ export function createMacroRig(rigId: VisualRigId, seed = 101): MacroRigHandle {
       return buildMedicalBillingDeskRig(seed);
     case "drive_thru_kiosk":
       return buildDriveThruKioskRig(seed);
+    case "tax_match_vault":
+      return buildTaxMatchVaultRig(seed);
+    case "housing_deed_model":
+      return buildHousingDeedModelRig(seed);
+    case "utility_grid_meter":
+      return buildUtilityGridMeterRig(seed);
+    case "vehicle_dealer_lift":
+      return buildVehicleDealerLiftRig(seed);
     case "card_terminal":
     default:
       return buildCardTerminalRig(seed);

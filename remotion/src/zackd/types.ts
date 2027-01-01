@@ -12,7 +12,11 @@ export type VisualRigId =
   | "medical_billing_desk"
   | "drive_thru_kiosk"
   | "shipping_container"
-  | "filing_ledger_press";
+  | "filing_ledger_press"
+  | "tax_match_vault"
+  | "housing_deed_model"
+  | "utility_grid_meter"
+  | "vehicle_dealer_lift";
 
 export type CameraBeat = "establishing" | "xray" | "result" | "aftermath";
 
@@ -26,7 +30,9 @@ export type EnvironmentId =
   | "trading_floor_wall"
   | "airport_gate_desk"
   | "clinic_pharmacy_counter"
-  | "port_customs_dock";
+  | "port_customs_dock"
+  | "treasury_audit_room"
+  | "suburban_street_plot";
 
 export type LightingMood =
   | "warm_retail"
@@ -81,7 +87,6 @@ export interface PropItemProps {
 export const TRANSITION_CYCLE: readonly TransitionKind[] = [
   "dolly_through",
   "whip_left",
-  "hard_match",
   "crane_tilt",
   "whip_right",
   "iris_reveal",
@@ -228,6 +233,10 @@ const VALID_RIGS: ReadonlySet<string> = new Set<VisualRigId>([
   "drive_thru_kiosk",
   "shipping_container",
   "filing_ledger_press",
+  "tax_match_vault",
+  "housing_deed_model",
+  "utility_grid_meter",
+  "vehicle_dealer_lift",
 ]);
 
 const VALID_ENVIRONMENTS: ReadonlySet<string> = new Set<EnvironmentId>([
@@ -241,6 +250,8 @@ const VALID_ENVIRONMENTS: ReadonlySet<string> = new Set<EnvironmentId>([
   "airport_gate_desk",
   "clinic_pharmacy_counter",
   "port_customs_dock",
+  "treasury_audit_room",
+  "suburban_street_plot",
 ]);
 
 const VALID_LIGHTING_MOODS: ReadonlySet<string> = new Set<LightingMood>([
@@ -320,6 +331,49 @@ const MIDDLE_FRAMING_CYCLE: readonly CameraFraming[] = [
   "establishing_wide",
 ];
 
+const ALL_ENVIRONMENTS: readonly EnvironmentId[] = [
+  "retail_checkout",
+  "grocery_aisle",
+  "bank_vault_desk",
+  "datacenter_aisle",
+  "subscription_office",
+  "warehouse_scale_bay",
+  "trading_floor_wall",
+  "airport_gate_desk",
+  "clinic_pharmacy_counter",
+  "port_customs_dock",
+  "treasury_audit_room",
+  "suburban_street_plot",
+];
+
+const ALL_LIGHTING_MOODS: readonly LightingMood[] = [
+  "warm_retail",
+  "cold_tech",
+  "noir_vault",
+  "clinical_white",
+  "market_neon",
+  "daylight_terminal",
+  "amber_industrial",
+];
+
+const FALLBACK_NON_GROCERY_RIGS: readonly VisualRigId[] = [
+  "receipt_printer",
+  "money_flow_scale",
+  "subscription_vault",
+  "filing_ledger_press",
+  "card_terminal",
+  "stock_ticker_tower",
+  "tax_match_vault",
+  "housing_deed_model",
+  "utility_grid_meter",
+  "vehicle_dealer_lift",
+  "ai_chip_server",
+  "shipping_container",
+  "medical_billing_desk",
+  "airline_cabin_seat",
+  "drive_thru_kiosk",
+];
+
 const DEFAULT_MOOD_BY_ENV: Record<EnvironmentId, LightingMood> = {
   retail_checkout: "warm_retail",
   grocery_aisle: "warm_retail",
@@ -331,50 +385,68 @@ const DEFAULT_MOOD_BY_ENV: Record<EnvironmentId, LightingMood> = {
   airport_gate_desk: "daylight_terminal",
   clinic_pharmacy_counter: "clinical_white",
   port_customs_dock: "amber_industrial",
+  treasury_audit_room: "noir_vault",
+  suburban_street_plot: "warm_retail",
 };
 
 const HEX_COLOR_RE = /^#[0-9A-Fa-f]{6}$/;
 
 const TOPIC_RIG_POOLS: readonly (readonly [readonly string[], readonly VisualRigId[]])[] = [
   [
+    ["housing", "rent", "mortgage", "real estate", "property tax", "home insurance", "homeowner", "homeowners", "landlord", "apartment", "hoa", "closing cost", "closing costs", "escrow"],
+    ["housing_deed_model", "filing_ledger_press", "money_flow_scale", "subscription_vault", "card_terminal", "receipt_printer"],
+  ],
+  [
+    ["irs", "tax", "taxes", "retirement", "401k", "401(k)", "ira", "roth", "saver", "savers", "pension", "social security", "medicare", "treasury", "paycheck", "refund", "payroll", "withholding"],
+    ["tax_match_vault", "filing_ledger_press", "subscription_vault", "money_flow_scale", "stock_ticker_tower", "receipt_printer"],
+  ],
+  [
+    ["utility", "utilities", "electric", "electricity", "power grid", "energy", "ev", "evs", "ev charging", "battery", "batteries", "telecom", "phone plan", "internet", "cable", "water bill", "wireless", "broadband"],
+    ["utility_grid_meter", "ai_chip_server", "money_flow_scale", "receipt_printer", "subscription_vault", "shipping_container"],
+  ],
+  [
+    ["car", "cars", "auto", "vehicle", "vehicles", "dealer", "dealership", "dealerships", "car loan", "auto loan", "auto insurance", "auto dealer", "automobile", "rideshare", "uber", "lyft", "used car"],
+    ["vehicle_dealer_lift", "money_flow_scale", "receipt_printer", "card_terminal", "subscription_vault", "filing_ledger_press"],
+  ],
+  [
     ["lawyer", "lawyers", "law firm", "attorney", "attorneys", "legal", "billable", "hourly billing", "retainer", "lawsuit", "sec", "10-k", "ftc", "doj", "antitrust", "ruling", "contract", "settlement", "filing", "filings", "regulation", "fine"],
-    ["filing_ledger_press", "medical_billing_desk", "receipt_printer", "money_flow_scale", "subscription_vault"],
+    ["filing_ledger_press", "medical_billing_desk", "receipt_printer", "money_flow_scale", "subscription_vault", "tax_match_vault"],
   ],
   [
     ["airline", "airlines", "flight", "flights", "airport", "tsa", "boeing", "plane", "baggage", "carry-on", "delta", "united", "american airlines", "spirit", "frontier", "overbooking", "hotel", "resort fee", "airbnb"],
-    ["airline_cabin_seat", "receipt_printer", "money_flow_scale", "filing_ledger_press"],
+    ["airline_cabin_seat", "receipt_printer", "money_flow_scale", "filing_ledger_press", "shipping_container", "subscription_vault"],
   ],
   [
     ["hospital", "hospitals", "er bill", "medical", "healthcare", "clinic", "doctor", "pbm", "pharmacy", "drug", "prescription", "insulin", "copay", "deductible", "health insurance", "insurance"],
-    ["medical_billing_desk", "receipt_printer", "filing_ledger_press", "money_flow_scale"],
+    ["medical_billing_desk", "receipt_printer", "filing_ledger_press", "money_flow_scale", "subscription_vault", "tax_match_vault"],
   ],
   [
     ["stock", "stocks", "market", "markets", "wall street", "s&p", "nasdaq", "etf", "earnings", "buyback", "dividend", "ipo", "fed", "interest rate", "bond", "yield", "short squeeze", "hedge fund"],
-    ["stock_ticker_tower", "filing_ledger_press", "money_flow_scale", "subscription_vault"],
+    ["stock_ticker_tower", "filing_ledger_press", "money_flow_scale", "subscription_vault", "tax_match_vault", "receipt_printer"],
   ],
   [
     ["tariff", "tariffs", "shipping", "freight", "container", "port", "customs", "supply chain", "import", "imports", "cargo", "logistics", "warehouse"],
-    ["shipping_container", "money_flow_scale", "receipt_printer", "filing_ledger_press"],
+    ["shipping_container", "money_flow_scale", "receipt_printer", "filing_ledger_press", "utility_grid_meter", "vehicle_dealer_lift"],
   ],
   [
-    ["mcdonald", "mcdonalds", "fast food", "drive-thru", "burger", "doordash", "ubereats", "grubhub", "delivery", "restaurant", "diner", "tipping", "tip screen", "starbucks", "coffee"],
-    ["drive_thru_kiosk", "receipt_printer", "card_terminal", "money_flow_scale"],
+    ["mcdonald", "mcdonalds", "fast food", "drive-thru", "burger", "doordash", "ubereats", "grubhub", "delivery", "restaurant", "diner", "tipping", "tip screen", "tip screens", "self checkout", "starbucks", "coffee"],
+    ["drive_thru_kiosk", "receipt_printer", "card_terminal", "money_flow_scale", "subscription_vault", "filing_ledger_press"],
   ],
   [
     ["nvidia", "gpu", "gpus", "chip", "chips", "semiconductor", "openai", "chatgpt", "ai", "cloud", "server", "data center", "datacenter", "compute", "token", "tokens", "cuda", "tsmc", "microsoft", "apple", "tesla"],
-    ["ai_chip_server", "stock_ticker_tower", "money_flow_scale", "shipping_container"],
+    ["ai_chip_server", "stock_ticker_tower", "money_flow_scale", "shipping_container", "utility_grid_meter", "filing_ledger_press"],
   ],
   [
     ["credit card", "debit card", "card", "swipe", "interchange", "visa", "mastercard", "amex", "chase", "sapphire", "bnpl", "pay-in-4", "klarna", "affirm", "gift card", "float", "stripe", "fintech", "bank"],
-    ["card_terminal", "receipt_printer", "money_flow_scale", "subscription_vault"],
+    ["card_terminal", "receipt_printer", "money_flow_scale", "subscription_vault", "filing_ledger_press", "stock_ticker_tower"],
   ],
   [
     ["subscription", "subscriptions", "membership", "costco", "prime", "netflix", "spotify", "gym", "warranty", "protection plan", "auto-renew", "renewal", "lock-in", "churn", "saas", "bundle", "ticketmaster", "concert"],
-    ["subscription_vault", "receipt_printer", "filing_ledger_press", "money_flow_scale"],
+    ["subscription_vault", "receipt_printer", "filing_ledger_press", "money_flow_scale", "card_terminal", "stock_ticker_tower"],
   ],
   [
     ["shrinkflation", "shrink", "ounce", "ounces", "oz", "package", "packaging", "cereal", "chip bag", "chip bags", "snack bag", "snack bags", "grocery", "supermarket", "printer ink", "ink", "toner", "cartridge", "coffee pod", "keurig", "razor", "retail"],
-    ["shrink_package", "receipt_printer", "money_flow_scale", "shipping_container"],
+    ["shrink_package", "receipt_printer", "money_flow_scale", "shipping_container", "card_terminal", "subscription_vault"],
   ],
 ];
 
@@ -420,15 +492,43 @@ export function resolveTopicRigPool(
     niche === "internet_infrastructure" ||
     niche === "chip_hardware"
   ) {
-    return ["ai_chip_server", "stock_ticker_tower", "money_flow_scale", "shipping_container"];
+    return [
+      "ai_chip_server",
+      "utility_grid_meter",
+      "stock_ticker_tower",
+      "money_flow_scale",
+      "shipping_container",
+      "subscription_vault",
+    ];
   }
   if (niche === "fintech_and_cards") {
-    return ["card_terminal", "receipt_printer", "money_flow_scale", "subscription_vault"];
+    return [
+      "card_terminal",
+      "receipt_printer",
+      "money_flow_scale",
+      "subscription_vault",
+      "tax_match_vault",
+      "filing_ledger_press",
+    ];
   }
   if (niche === "us_business_money") {
-    return ["stock_ticker_tower", "filing_ledger_press", "money_flow_scale", "receipt_printer"];
+    return [
+      "stock_ticker_tower",
+      "filing_ledger_press",
+      "money_flow_scale",
+      "receipt_printer",
+      "tax_match_vault",
+      "subscription_vault",
+    ];
   }
-  return ["receipt_printer", "money_flow_scale", "subscription_vault", "shrink_package"];
+  return [
+    "receipt_printer",
+    "money_flow_scale",
+    "subscription_vault",
+    "card_terminal",
+    "filing_ledger_press",
+    "tax_match_vault",
+  ];
 }
 
 export function resolveDefaultEnvironment(rig: VisualRigId): EnvironmentId {
@@ -457,6 +557,14 @@ export function resolveDefaultEnvironment(rig: VisualRigId): EnvironmentId {
       return "port_customs_dock";
     case "filing_ledger_press":
       return "bank_vault_desk";
+    case "tax_match_vault":
+      return "treasury_audit_room";
+    case "housing_deed_model":
+      return "suburban_street_plot";
+    case "utility_grid_meter":
+      return "warehouse_scale_bay";
+    case "vehicle_dealer_lift":
+      return "port_customs_dock";
     default:
       return "retail_checkout";
   }
@@ -471,12 +579,16 @@ function defaultCharacterPropForRig(rig: VisualRigId): CharacterProp {
     case "card_terminal":
       return "card";
     case "receipt_printer":
+    case "vehicle_dealer_lift":
       return "receipt";
     case "airline_cabin_seat":
       return "boarding_pass";
     case "filing_ledger_press":
+    case "tax_match_vault":
+    case "housing_deed_model":
       return "dossier";
     case "medical_billing_desk":
+    case "utility_grid_meter":
       return "phone_bill";
     case "shrink_package":
     case "drive_thru_kiosk":
@@ -762,6 +874,18 @@ export function hashSeed(input: string): number {
 
 function inferRigFromText(text: string): VisualRigId {
   const s = text.toLowerCase();
+  if (/(irs|tax|401k|retirement|roth|pension|social security|medicare|treasury)/.test(s)) {
+    return "tax_match_vault";
+  }
+  if (/(housing|rent|mortgage|real estate|homeowner|property tax|landlord)/.test(s)) {
+    return "housing_deed_model";
+  }
+  if (/(utility|electric|power grid|energy|\bev\b|battery|telecom|broadband|phone plan)/.test(s)) {
+    return "utility_grid_meter";
+  }
+  if (/(car loan|auto loan|dealer|vehicle|rideshare|uber|lyft|auto insurance)/.test(s)) {
+    return "vehicle_dealer_lift";
+  }
   if (/(shrink|package|box|cereal|ounce|oz\b|weight|chips|grocery|bag|portion|carton)/.test(s)) {
     return "shrink_package";
   }
@@ -922,17 +1046,58 @@ function pickPoolRig(
   preferredRig: VisualRigId | null,
   pool: readonly VisualRigId[],
   rigCounts: Readonly<Partial<Record<VisualRigId, number>>>,
+  usedRigs: ReadonlySet<VisualRigId>,
+  recentRigs: readonly VisualRigId[],
   prevRig: VisualRigId | null,
   seedOffset: number,
+  enforceUnique: boolean,
   avoidRig: VisualRigId | null = null
 ): VisualRigId {
-  const safePool: readonly VisualRigId[] =
-    pool.length > 0 ? pool : ["receipt_printer", "money_flow_scale"];
-  if (preferredRig && safePool.includes(preferredRig) && preferredRig !== prevRig) {
+  const allowShrink = pool.includes("shrink_package");
+  const candidatePool: VisualRigId[] = [...pool];
+  for (const fb of FALLBACK_NON_GROCERY_RIGS) {
+    if (!candidatePool.includes(fb)) {
+      candidatePool.push(fb);
+    }
+  }
+  const safePool: readonly VisualRigId[] = allowShrink
+    ? candidatePool
+    : candidatePool.filter((r) => r !== "shrink_package");
+
+  if (
+    preferredRig &&
+    preferredRig !== prevRig &&
+    (!enforceUnique || !usedRigs.has(preferredRig)) &&
+    (allowShrink || preferredRig !== "shrink_package") &&
+    (pool.includes(preferredRig) || !enforceUnique)
+  ) {
     return preferredRig;
   }
 
-  const nonPrev = safePool.filter((r) => r !== prevRig);
+  // Strictly prefer unused rigs when total <= 8 so Shorts get 0 repeated rigs
+  if (enforceUnique) {
+    const unusedInDomain = pool.filter(
+      (r) => !usedRigs.has(r) && r !== prevRig && r !== avoidRig
+    );
+    if (unusedInDomain.length > 0) {
+      if (preferredRig && unusedInDomain.includes(preferredRig)) {
+        return preferredRig;
+      }
+      return unusedInDomain[seedOffset % unusedInDomain.length] ?? unusedInDomain[0];
+    }
+    const unusedAny = safePool.filter(
+      (r) => !usedRigs.has(r) && r !== prevRig && r !== avoidRig
+    );
+    if (unusedAny.length > 0) {
+      return unusedAny[seedOffset % unusedAny.length] ?? unusedAny[0];
+    }
+  }
+
+  const cooldownBlocked = new Set<VisualRigId>(recentRigs.slice(-3));
+  const cooled = safePool.filter(
+    (r) => r !== prevRig && r !== avoidRig && !cooldownBlocked.has(r)
+  );
+  const nonPrev = cooled.length > 0 ? cooled : safePool.filter((r) => r !== prevRig);
   const candidates = nonPrev.length > 0 ? nonPrev : safePool;
   const minCount = candidates.reduce(
     (minVal, r) => Math.min(minVal, rigCounts[r] ?? 0),
@@ -946,6 +1111,63 @@ function pickPoolRig(
   const withoutAvoid = avoidRig ? leastUsed.filter((r) => r !== avoidRig) : leastUsed;
   const pickList = withoutAvoid.length > 0 ? withoutAvoid : leastUsed;
   return pickList[seedOffset % pickList.length] ?? safePool[0];
+}
+
+function pickDistinctEnvironment(
+  preferred: EnvironmentId | null,
+  rig: VisualRigId,
+  prevEnv: EnvironmentId | null,
+  envCounts: Readonly<Partial<Record<EnvironmentId, number>>>,
+  seedOffset: number,
+  isFinalAftermath: boolean,
+  primaryEnv: EnvironmentId
+): EnvironmentId {
+  const rigDefault = resolveDefaultEnvironment(rig);
+  if (isFinalAftermath) {
+    if (preferred && preferred !== prevEnv) {
+      return preferred;
+    }
+    if (primaryEnv !== prevEnv) {
+      return primaryEnv;
+    }
+    if (rigDefault !== prevEnv) {
+      return rigDefault;
+    }
+  } else if (preferred && preferred !== prevEnv && (envCounts[preferred] ?? 0) < 2) {
+    return preferred;
+  } else if (rigDefault !== prevEnv && (envCounts[rigDefault] ?? 0) < 2) {
+    return rigDefault;
+  }
+
+  const nonPrev = ALL_ENVIRONMENTS.filter((e) => e !== prevEnv);
+  const minCount = nonPrev.reduce(
+    (minVal, e) => Math.min(minVal, envCounts[e] ?? 0),
+    Number.POSITIVE_INFINITY
+  );
+  const leastUsed = nonPrev.filter((e) => (envCounts[e] ?? 0) === minCount);
+  return leastUsed[seedOffset % leastUsed.length] ?? rigDefault;
+}
+
+function pickDistinctMood(
+  preferred: LightingMood | null,
+  envId: EnvironmentId,
+  prevMood: LightingMood | null,
+  seedOffset: number
+): LightingMood {
+  const envDefault = resolveDefaultLightingMood(envId);
+  if (preferred && preferred !== prevMood) {
+    return preferred;
+  }
+  if (envDefault !== prevMood) {
+    return envDefault;
+  }
+  for (let i = 0; i < ALL_LIGHTING_MOODS.length; i++) {
+    const cand = ALL_LIGHTING_MOODS[(seedOffset + i) % ALL_LIGHTING_MOODS.length];
+    if (cand !== prevMood) {
+      return cand;
+    }
+  }
+  return envDefault;
 }
 
 function pickFramingForScene(
@@ -1024,15 +1246,20 @@ export function resolveSceneStagePlan(
         mode: directive.mode,
         rig: secondRig,
         environmentId: secondEnv,
-        cutawayStyle: directive.cutawayStyle,
-        lightingMood: resolveDefaultLightingMood(secondEnv),
+        cutawayStyle: "exploded",
+        lightingMood: pickDistinctMood(
+          resolveDefaultLightingMood(secondEnv),
+          secondEnv,
+          directive.lightingMood,
+          1
+        ),
         cameraFraming: "macro_tight",
         showCharacter: false,
         characterMood: "worried",
         characterProp: defaultCharacterPropForRig(secondRig),
         characterOutfitHex: directive.characterOutfitHex,
         transitionIn: resolveTransitionKind(1),
-        shotBeats: resolveDefaultShotBeats("xray", secondRig, directive.cutawayStyle),
+        shotBeats: resolveDefaultShotBeats("xray", secondRig, "exploded"),
         angleVariant: 1,
         showClayOverlay: false,
         captions: [],
@@ -1041,11 +1268,19 @@ export function resolveSceneStagePlan(
   }
 
   const total = scenes.length;
+  const enforceUniqueRigs = total <= 8;
   const rigCounts: Partial<Record<VisualRigId, number>> = {};
+  const envCounts: Partial<Record<EnvironmentId, number>> = {};
+  const usedRigs = new Set<VisualRigId>();
+  const recentRigs: VisualRigId[] = [];
   const baseCutawayIdx = Math.max(0, ALL_CUTAWAY_STYLES.indexOf(directive.cutawayStyle));
   let prevRig: VisualRigId | null = null;
+  let prevEnv: EnvironmentId | null = null;
+  let prevMood: LightingMood | null = null;
+  let prevCutaway: CutawayStyle | null = null;
   let prevFraming: CameraFraming | null = null;
   let firstRig: VisualRigId = directive.rig;
+  let primaryEnv: EnvironmentId = directive.environmentId;
 
   return scenes.map((scene, idx) => {
     const startFrame = Math.max(0, Math.floor(scene.startFrame));
@@ -1070,6 +1305,10 @@ export function resolveSceneStagePlan(
       scene.cameraFraming && VALID_CAMERA_FRAMINGS.has(scene.cameraFraming)
         ? scene.cameraFraming
         : null;
+    const explicitCutaway =
+      scene.cutawayStyle && VALID_CUTAWAYS.has(scene.cutawayStyle)
+        ? scene.cutawayStyle
+        : null;
     const explicitCharMood =
       scene.characterMood && VALID_CHARACTER_MOODS.has(scene.characterMood)
         ? scene.characterMood
@@ -1084,11 +1323,14 @@ export function resolveSceneStagePlan(
         : null;
 
     const cutawayStyle: CutawayStyle =
-      scene.cutawayStyle && VALID_CUTAWAYS.has(scene.cutawayStyle)
-        ? scene.cutawayStyle
-        : idx >= 2
-          ? ALL_CUTAWAY_STYLES[(baseCutawayIdx + idx) % ALL_CUTAWAY_STYLES.length]
-          : directive.cutawayStyle;
+      explicitCutaway ??
+      (() => {
+        const rot = ALL_CUTAWAY_STYLES[(baseCutawayIdx + idx) % ALL_CUTAWAY_STYLES.length];
+        if (idx > 0 && rot === prevCutaway) {
+          return ALL_CUTAWAY_STYLES[(baseCutawayIdx + idx + 1) % ALL_CUTAWAY_STYLES.length];
+        }
+        return rot;
+      })();
 
     let mode: VisualMode;
     let rig: VisualRigId;
@@ -1101,33 +1343,75 @@ export function resolveSceneStagePlan(
       environmentId = explicitEnv ?? directive.environmentId;
       angleVariant = 0;
       firstRig = rig;
+      primaryEnv = environmentId;
     } else if (isFinalAftermath) {
       mode = explicitMode ?? "clay_cartoon";
       rig =
         explicitRig ??
-        pickPoolRig(null, pool, rigCounts, prevRig, idx, pool.length > 2 ? firstRig : null);
-      environmentId = explicitEnv ?? directive.environmentId;
+        pickPoolRig(
+          null,
+          pool,
+          rigCounts,
+          usedRigs,
+          recentRigs,
+          prevRig,
+          idx,
+          enforceUniqueRigs,
+          pool.length > 2 ? firstRig : null
+        );
+      environmentId =
+        explicitEnv ??
+        pickDistinctEnvironment(
+          primaryEnv,
+          rig,
+          prevEnv,
+          envCounts,
+          idx,
+          true,
+          primaryEnv
+        );
       angleVariant = 3;
     } else {
       mode = explicitMode ?? directive.mode;
-      rig = explicitRig ?? pickPoolRig(null, pool, rigCounts, prevRig, idx);
-      environmentId = explicitEnv ?? resolveDefaultEnvironment(rig);
+      rig =
+        explicitRig ??
+        pickPoolRig(
+          null,
+          pool,
+          rigCounts,
+          usedRigs,
+          recentRigs,
+          prevRig,
+          idx,
+          enforceUniqueRigs
+        );
+      environmentId =
+        explicitEnv ??
+        pickDistinctEnvironment(
+          null,
+          rig,
+          prevEnv,
+          envCounts,
+          idx,
+          false,
+          primaryEnv
+        );
       angleVariant = idx % 3;
     }
 
-    const cameraFraming = pickFramingForScene(
-      idx,
-      beat,
-      rig,
-      prevRig,
-      prevFraming,
-      explicitFraming
-    );
+    const cameraFraming =
+      explicitFraming ??
+      pickFramingForScene(idx, beat, rig, prevRig, prevFraming, null);
     const lightingMood =
       explicitMood ??
-      (idx === 0 || isFinalAftermath
+      (idx === 0
         ? directive.lightingMood
-        : resolveDefaultLightingMood(environmentId));
+        : pickDistinctMood(
+            isFinalAftermath ? directive.lightingMood : null,
+            environmentId,
+            prevMood,
+            idx
+          ));
 
     const showCharacter =
       typeof scene.showCharacter === "boolean"
@@ -1147,7 +1431,13 @@ export function resolveSceneStagePlan(
     const propVariant = scene.propVariant ? cleanNoDashes(scene.propVariant, 24).toLowerCase() : undefined;
 
     rigCounts[rig] = (rigCounts[rig] ?? 0) + 1;
+    envCounts[environmentId] = (envCounts[environmentId] ?? 0) + 1;
+    usedRigs.add(rig);
+    recentRigs.push(rig);
     prevRig = rig;
+    prevEnv = environmentId;
+    prevMood = lightingMood;
+    prevCutaway = cutawayStyle;
     prevFraming = cameraFraming;
 
     const shotBeats =

@@ -1234,16 +1234,21 @@ const StatCounterDeck: React.FC<{
   const decimals = Math.min(2, Math.max(0, Number(data.decimals ?? 0)));
   const caption = cleanText(data.caption);
 
-  const progress = interpolate(frame, [1, 24], [0, 1], {
+  const currentNum = interpolate(frame, [0, 14], [target * 0.42, target], {
     extrapolateLeft: "clamp",
     extrapolateRight: "clamp",
     easing: Easing.bezier(0.16, 1, 0.3, 1),
   });
-  const currentVal = (target * progress).toFixed(decimals);
+  const progress = interpolate(frame, [0, 14], [0.42, 1], {
+    extrapolateLeft: "clamp",
+    extrapolateRight: "clamp",
+    easing: Easing.bezier(0.16, 1, 0.3, 1),
+  });
+  const currentVal = currentNum.toFixed(decimals);
   const displayLen = `${prefix}${target.toFixed(decimals)}${suffix}`.length;
   const counterSize = displayLen > 9 ? 58 : displayLen > 6 ? 74 : 90;
   const peakPop = spring({
-    frame: Math.max(0, frame - 22),
+    frame: Math.max(0, frame - 12),
     fps,
     config: { damping: 12, stiffness: 260 },
   });
@@ -1319,7 +1324,7 @@ const StatCounterDeck: React.FC<{
             strokeDasharray={sparkLen}
             strokeDashoffset={sparkLen * (1 - progress)}
           />
-          {frame >= 20 ? (
+          {frame >= 12 ? (
             <circle
               cx="246"
               cy="10"

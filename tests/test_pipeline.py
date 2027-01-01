@@ -4561,6 +4561,15 @@ def test_zackd_visual_resolver_dto_and_xray_sfx(tmp_path) -> None:
     from scripts.generate_audio_assets import make_xray_scan
 
     assert len(_ZACKD_VALID_RIGS) == 6
+    assert len(_ZACKD_ALL_RIGS) == 16
+    assert len(_ZACKD_ALL_ENVIRONMENTS) == 12
+    assert {
+        "tax_match_vault",
+        "housing_deed_model",
+        "utility_grid_meter",
+        "vehicle_dealer_lift",
+    } <= _ZACKD_ALL_RIGS
+    assert {"treasury_audit_room", "suburban_street_plot"} <= _ZACKD_ALL_ENVIRONMENTS
     assert _ZACKD_VALID_RIGS == {
         "card_terminal",
         "receipt_printer",
@@ -4691,13 +4700,21 @@ def test_zackd_visual_resolver_dto_and_xray_sfx(tmp_path) -> None:
     fintech_pool = set(
         resolve_topic_rig_pool(bp.title, slug="evergreen-credit-card-interchange-fees", sub_niche=bp.sub_niche)
     )
-    assert fintech_pool == {"card_terminal", "receipt_printer", "money_flow_scale", "subscription_vault"}
+    assert fintech_pool == {
+        "card_terminal",
+        "receipt_printer",
+        "money_flow_scale",
+        "subscription_vault",
+        "filing_ledger_press",
+        "stock_ticker_tower",
+    }
     assert [s.visualRig for s in multi.scenes[:4]] == [
         "card_terminal",
         "receipt_printer",
         "money_flow_scale",
         "subscription_vault",
     ]
+    assert len({s.visualRig for s in multi.scenes}) == len(multi.scenes)
     assert {s.visualRig for s in multi.scenes[:6]} == fintech_pool
     assert [s.environmentId for s in multi.scenes[:4]] == [
         "retail_checkout",
@@ -4705,7 +4722,7 @@ def test_zackd_visual_resolver_dto_and_xray_sfx(tmp_path) -> None:
         "warehouse_scale_bay",
         "bank_vault_desk",
     ]
-    assert len({s.environmentId for s in multi.scenes[:6]}) >= 4
+    assert len({s.environmentId for s in multi.scenes[:6]}) >= 5
     assert all(s.environmentId in _ZACKD_ALL_ENVIRONMENTS for s in multi.scenes)
     for idx in range(1, len(multi.scenes)):
         assert multi.scenes[idx].visualRig != multi.scenes[idx - 1].visualRig
@@ -4931,8 +4948,9 @@ def test_zackd_non_repeating_middle_rigs_environments_shot_beats_and_foley() -> 
         topic_slug="evergreen-credit-card-interchange-fees",
     )
     assert {sc.visualRig for sc in unannotated_8.scenes[:6]} == fintech_pool
-    assert len({sc.environmentId for sc in unannotated_8.scenes[:6]}) >= 4
-    assert len({sc.cutawayStyle for sc in unannotated_8.scenes}) >= 2
+    assert len({sc.visualRig for sc in unannotated_8.scenes}) == 8
+    assert len({sc.environmentId for sc in unannotated_8.scenes[:6]}) >= 5
+    assert len({sc.cutawayStyle for sc in unannotated_8.scenes}) >= 3
     for idx in range(1, len(unannotated_8.scenes)):
         assert unannotated_8.scenes[idx].visualRig != unannotated_8.scenes[idx - 1].visualRig
         assert (unannotated_8.scenes[idx].visualRig, unannotated_8.scenes[idx].cameraFraming) != (
@@ -5130,7 +5148,7 @@ def test_zackd_non_repeating_middle_rigs_environments_shot_beats_and_foley() -> 
 
 def test_script_engine_dash_sanitization_and_diversity_routing() -> None:
     from pipeline.longform import LongFormBlueprintDTO, LongFormChapterDTO, _dto_to_longform_blueprint
-    from pipeline.models import resolve_default_environment, resolve_topic_rig_pool
+    from pipeline.models import _ZACKD_ALL_ENVIRONMENTS, resolve_default_environment, resolve_topic_rig_pool
     from pipeline.script_generator import (
         _ZACKD_RIG_FOLEY,
         BarChartPayload,
@@ -5315,7 +5333,15 @@ def test_script_engine_dash_sanitization_and_diversity_routing() -> None:
     short_pool = set(resolve_topic_rig_pool(short_bp.title, sub_niche=short_bp.sub_niche))
     assert "\u2014" not in short_bp.thumbnail_hook and "\u2013" not in short_bp.thumbnail_hook
     assert short_bp.thumbnail_hook == "CASH PAYS 2 to 3%"
-    assert short_pool == {"card_terminal", "receipt_printer", "money_flow_scale", "subscription_vault"}
+    assert short_pool == {
+        "card_terminal",
+        "receipt_printer",
+        "money_flow_scale",
+        "subscription_vault",
+        "filing_ledger_press",
+        "stock_ticker_tower",
+    }
+    assert len({sc.visual_rig for sc in short_bp.scenes}) == len(short_bp.scenes)
     assert {sc.visual_rig for sc in short_bp.scenes[:6]} == short_pool
     for i in range(1, len(short_bp.scenes)):
         assert short_bp.scenes[i].visual_rig != short_bp.scenes[i - 1].visual_rig
@@ -5325,10 +5351,12 @@ def test_script_engine_dash_sanitization_and_diversity_routing() -> None:
         )
     assert short_bp.scenes[0].environment_id == "retail_checkout"
     assert short_bp.scenes[-1].environment_id == "retail_checkout"
-    for sc in short_bp.scenes[1:-1]:
-        assert sc.environment_id == resolve_default_environment(sc.visual_rig)  # type: ignore[arg-type]
-    assert all(sc.cutaway_style == "cross_section" for sc in short_bp.scenes[:4])
-    assert len({sc.cutaway_style for sc in short_bp.scenes}) >= 2
+    for i in range(1, len(short_bp.scenes) - 1):
+        assert short_bp.scenes[i].environment_id in _ZACKD_ALL_ENVIRONMENTS
+        assert short_bp.scenes[i].environment_id != short_bp.scenes[i - 1].environment_id
+    assert len({sc.cutaway_style for sc in short_bp.scenes}) >= 3
+    for i in range(1, len(short_bp.scenes)):
+        assert short_bp.scenes[i].cutaway_style != short_bp.scenes[i - 1].cutaway_style
     assert short_bp.scenes[0].sfx == "hook_hit"
     assert short_bp.scenes[1].sfx == "xray_scan"
     assert short_bp.scenes[2].sfx == _ZACKD_RIG_FOLEY[short_bp.scenes[2].visual_rig]
@@ -5405,10 +5433,12 @@ def test_script_engine_dash_sanitization_and_diversity_routing() -> None:
         )
     assert flat[0].environment_id == "bank_vault_desk"
     assert flat[-1].environment_id == "bank_vault_desk"
-    for sc in flat[1:-1]:
-        assert sc.environment_id == resolve_default_environment(sc.visual_rig)  # type: ignore[arg-type]
-    assert all(sc.cutaway_style == "cross_section" for sc in flat[:4])
-    assert len({sc.cutaway_style for sc in flat}) >= 2
+    for i in range(1, len(flat) - 1):
+        assert flat[i].environment_id != flat[i - 1].environment_id
+    for i in range(len(flat)):
+        for j in range(i + 1, min(len(flat), i + 4)):
+            assert flat[i].visual_rig != flat[j].visual_rig
+    assert len({sc.cutaway_style for sc in flat}) >= 3
     assert flat[1].sfx == "xray_scan"
     assert flat[2].sfx == _ZACKD_RIG_FOLEY[flat[2].visual_rig]
     assert flat[3].sfx == "pop"
@@ -5650,7 +5680,7 @@ def test_youtube_upload_pause_fail_closed_and_workflows(monkeypatch: pytest.Monk
 
     rc = pm.run_daily(pm.parse_args(["--run-id=test-pause-01"]))
     assert rc == 0
-    assert events == ["upsert_video_run", "send_short_preview", "send_community_pack"]
+    assert events == ["send_short_preview", "upsert_video_run", "send_community_pack"]
 
     # 3. GitHub workflows pass YOUTUBE_UPLOAD_ENABLED (default false) and set SKIP_RENDERED="true" when disabled
     repo_root = Path(__file__).resolve().parent.parent
@@ -5684,7 +5714,7 @@ def test_topic_coherent_choreography_and_prop_synthesis() -> None:
         (
             "Why lawyers charge 800 dollars an hour",
             "us_business_money",
-            {"filing_ledger_press", "medical_billing_desk", "receipt_printer", "money_flow_scale", "subscription_vault"},
+            {"filing_ledger_press", "medical_billing_desk", "receipt_printer", "money_flow_scale", "subscription_vault", "tax_match_vault"},
             {"shrink_package", "ai_chip_server"},
             HookSplitPayload(
                 kicker="BILLABLE HOUR",
@@ -5726,7 +5756,7 @@ def test_topic_coherent_choreography_and_prop_synthesis() -> None:
         (
             "Why airlines charge extra baggage fees",
             "consumer_economics",
-            {"airline_cabin_seat", "receipt_printer", "money_flow_scale", "filing_ledger_press"},
+            {"airline_cabin_seat", "receipt_printer", "money_flow_scale", "filing_ledger_press", "shipping_container", "subscription_vault"},
             {"shrink_package", "ai_chip_server", "card_terminal"},
             HookSplitPayload(
                 kicker="GATE FEE",
@@ -5768,7 +5798,7 @@ def test_topic_coherent_choreography_and_prop_synthesis() -> None:
         (
             "NVIDIA GPU margins",
             "ai_business_models",
-            {"ai_chip_server", "stock_ticker_tower", "money_flow_scale", "shipping_container"},
+            {"ai_chip_server", "stock_ticker_tower", "money_flow_scale", "shipping_container", "utility_grid_meter", "filing_ledger_press"},
             {"shrink_package", "airline_cabin_seat", "card_terminal"},
             HookSplitPayload(
                 kicker="SILICON MARGIN",
@@ -5948,6 +5978,502 @@ def test_policy_check_placeholder_leaks_and_evergreen_pool_consistency() -> None
     assert "filing_ledger_press" in resolve_topic_rig_pool("Why lawyers charge 800 dollars an hour")
     assert "airline_cabin_seat" in resolve_topic_rig_pool("Why airlines charge extra baggage fees")
     assert "ai_chip_server" in resolve_topic_rig_pool("NVIDIA GPU margins")
+
+
+def test_regression_irs_retirement_2026_12_31_and_cross_topic_uniqueness() -> None:
+    from collections import Counter
+    from pipeline.main import _apply_zackd_props
+    from pipeline.models import (
+        RemotionProps,
+        RenderedSceneProps,
+        ShortBlueprint,
+        _ZACKD_ALL_ENVIRONMENTS,
+        _ZACKD_ALL_RIGS,
+        resolve_topic_rig_pool,
+    )
+    from pipeline.script_generator import (
+        _assign_scene_visual_diversity,
+        _ZACKD_TRANSITION_CYCLE,
+    )
+
+    assert "hard_match" not in _ZACKD_TRANSITION_CYCLE
+
+    # Reproduce live run 52914635535 (2026-12-31): IRS Retirement with ALL identical env/mood/cutaway,
+    # repeated money_flow_scale/receipt_printer, cereal box shrink_package, and 3x hard_match spam.
+    llm_scenes = [
+        {
+            "scene_type": "hook_split",
+            "kicker": "IRS MATCH",
+            "headline": "FREE 50% BONUS",
+            "left_label": "You Save",
+            "left_value": "$2,000",
+            "right_label": "IRS Adds",
+            "right_value": "+$1,000",
+            "visual_rig": "money_flow_scale",
+            "environment_id": "bank_vault_desk",
+            "lighting_mood": "clinical_white",
+            "cutaway_style": "cross_section",
+            "transition_in": "hard_match",
+            "narration": "What happens when the IRS matches your retirement deposit?",
+            "sfx": "hook_hit",
+        },
+        {
+            "scene_type": "receipt_breakdown",
+            "receipt_title": "SAVER MATCH",
+            "items": [
+                {"label": "Your Deposit", "amount": "$2,000", "highlight": False, "tag": "PUT IN"},
+                {"label": "Federal Match", "amount": "$1,000", "highlight": True, "tag": "50% ADD"},
+            ],
+            "total_label": "Total Added",
+            "total_value": "$3,000",
+            "stamp_text": "FEDERAL MATCH",
+            "visual_rig": "receipt_printer",
+            "environment_id": "bank_vault_desk",
+            "lighting_mood": "clinical_white",
+            "cutaway_style": "cross_section",
+            "transition_in": "hard_match",
+            "narration": "Starting next tax year, eligible savers earn a fifty percent match,",
+            "sfx": "xray_scan",
+        },
+        {
+            "scene_type": "dollar_split",
+            "split_title": "CONTRIBUTION SPLIT",
+            "total_bill": "$3,000",
+            "segments": [
+                {"label": "Worker Cash", "share_pct": 67, "display_amount": "$2,000", "highlight": False},
+                {"label": "Treasury Add", "share_pct": 33, "display_amount": "$1,000", "highlight": True},
+            ],
+            "footnote": "Direct retirement deposit",
+            "visual_rig": "money_flow_scale",
+            "environment_id": "bank_vault_desk",
+            "lighting_mood": "clinical_white",
+            "cutaway_style": "cross_section",
+            "transition_in": "dolly_through",
+            "narration": "sending up to one thousand dollars straight into retirement accounts,",
+            "sfx": "coin_clink",
+        },
+        {
+            "scene_type": "stat_counter",
+            "eyebrow": "MATCH RATE",
+            "number_prefix": "",
+            "target_number": 50,
+            "number_suffix": "%",
+            "decimals": 0,
+            "caption": "Treasury deposit match up to cap",
+            "visual_rig": "shrink_package",
+            "environment_id": "bank_vault_desk",
+            "lighting_mood": "clinical_white",
+            "cutaway_style": "cross_section",
+            "transition_in": "whip_left",
+            "narration": "replacing the old credit with direct compounding retirement dollars,",
+            "sfx": "tick",
+        },
+        {
+            "scene_type": "bar_chart",
+            "chart_title": "CREDIT VS MATCH",
+            "bars": [
+                {"label": "Old Credit", "value": 1, "display_value": "Tax Cut", "highlight": False},
+                {"label": "New Match", "value": 2, "display_value": "Deposit", "highlight": True},
+            ],
+            "footnote": "Tax refund vs invested deposit",
+            "visual_rig": "receipt_printer",
+            "environment_id": "bank_vault_desk",
+            "lighting_mood": "clinical_white",
+            "cutaway_style": "cross_section",
+            "transition_in": "hard_match",
+            "narration": "locking those federal dollars inside your account instead of cash refunds,",
+            "sfx": "stamp",
+        },
+        {
+            "scene_type": "loop_closer",
+            "takeaway_label": "CHECK YOUR FILING",
+            "payoff_headline": "Claim The 50% Retirement Match",
+            "loop_prompt": "FOLLOW THE MATH ->",
+            "visual_rig": "money_flow_scale",
+            "environment_id": "bank_vault_desk",
+            "lighting_mood": "clinical_white",
+            "cutaway_style": "cross_section",
+            "transition_in": "whip_right",
+            "narration": "so skipping one checkbox leaves free money behind which explains",
+            "sfx": "whoosh",
+        },
+    ]
+
+    choreographed = _assign_scene_visual_diversity(
+        [dict(s) for s in llm_scenes],
+        primary_rig="money_flow_scale",
+        primary_env="bank_vault_desk",
+        primary_cutaway="cross_section",
+        title="Why the IRS Adds 50 Percent to Retirement",
+        topic_slug="irs-savers-match-2027",
+        sub_niche="us_business_money",
+        primary_lighting_mood="clinical_white",
+    )
+
+    bp = ShortBlueprint(
+        hook_style="hidden_mechanism",
+        sub_niche="us_business_money",
+        accent_color="#22C55E",
+        title="Why the IRS Adds 50 Percent to Retirement",
+        description="Treasury matches eligible retirement contributions directly inside accounts.",
+        tags=["irs", "retirement", "savers match", "taxes", "american markup"],
+        pinned_comment="Will you claim the federal retirement match next year?",
+        visual_mode="macro_object",
+        visual_rig="money_flow_scale",
+        environment_id="bank_vault_desk",
+        cutaway_style="cross_section",
+        lighting_mood="clinical_white",
+        xray_focus="federal contribution match",
+        scenes=llm_scenes,
+    )
+    raw_props = RemotionProps(
+        runId="2026-12-31",
+        fps=30,
+        totalDurationInFrames=540,
+        accentColor="#22C55E",
+        seriesBadge="AMERICAN MARKUP",
+        musicFile="sfx/ambient_bed.wav",
+        scenes=[
+            RenderedSceneProps(
+                scene_type=s["scene_type"],
+                durationInFrames=90,
+                startFrame=i * 90,
+                audioFile=f"render_audio/scene_{i}.wav",
+                sfx=s["sfx"],
+                captions=[],
+                data=s,
+            )
+            for i, s in enumerate(llm_scenes)
+        ],
+    )
+    applied = _apply_zackd_props(raw_props, bp, topic_slug="irs-savers-match-2027", topic_title=bp.title)
+
+    for label, rigs, envs, moods, cutaways, transitions in (
+        (
+            "assign",
+            [s["visual_rig"] for s in choreographed],
+            [s["environment_id"] for s in choreographed],
+            [s["lighting_mood"] for s in choreographed],
+            [s["cutaway_style"] for s in choreographed],
+            [s["transition_in"] for s in choreographed],
+        ),
+        (
+            "apply",
+            [s.visualRig for s in applied.scenes],
+            [s.environmentId for s in applied.scenes],
+            [s.lightingMood for s in applied.scenes],
+            [s.cutawayStyle for s in applied.scenes],
+            [s.transitionIn for s in applied.scenes],
+        ),
+    ):
+        assert len(set(rigs)) == 6, f"{label}: expected 6 unique rigs, got {rigs}"
+        assert "tax_match_vault" in rigs, f"{label}: missing tax_match_vault in {rigs}"
+        assert "shrink_package" not in rigs, f"{label}: leaked shrink_package in {rigs}"
+        middle_envs = envs[1:-1]
+        assert max(Counter(middle_envs).values()) <= 2, f"{label}: repeated middle env {middle_envs}"
+        for i in range(1, len(envs)):
+            assert envs[i] != envs[i - 1], f"{label}: consecutive duplicate env at {i}: {envs}"
+        for i in range(1, len(moods) - 1):
+            assert moods[i] != moods[i - 1], f"{label}: consecutive duplicate mood at {i}: {moods}"
+        assert len(set(cutaways)) >= 3, f"{label}: expected varied cutaways, got {cutaways}"
+        for i in range(1, len(cutaways)):
+            assert cutaways[i] != cutaways[i - 1], f"{label}: consecutive duplicate cutaway at {i}: {cutaways}"
+        assert transitions.count("hard_match") == 0, f"{label}: hard_match spam survived: {transitions}"
+
+    # Cross-topic uniqueness across 5 diverse high-RPM US topics (6 scenes each)
+    diverse_topics = [
+        ("Why the IRS Adds 50 Percent to Retirement", "us_business_money", "tax_match_vault"),
+        ("Why Your Monthly Mortgage Payment Jumped 38%", "consumer_economics", "housing_deed_model"),
+        ("Why Your Electric Utility Bill Added Grid Fees", "consumer_economics", "utility_grid_meter"),
+        ("Why Airlines Charge $65 Carry-On Baggage Fees", "consumer_economics", "airline_cabin_seat"),
+        ("Why AI Labs Pay $30,000 For One Nvidia GPU", "ai_business_models", "ai_chip_server"),
+    ]
+    for title, niche, expected_hero in diverse_topics:
+        pool = resolve_topic_rig_pool(title, sub_niche=niche)
+        assert len(pool) >= 6, f"{title}: pool < 6 ({pool})"
+        assert expected_hero in pool, f"{title}: missing {expected_hero} in {pool}"
+        assert "shrink_package" not in pool, f"{title}: shrink_package leaked into {pool}"
+        dummy = [
+            {
+                "scene_type": st,
+                "visual_rig": pool[0],
+                "environment_id": "bank_vault_desk",
+                "lighting_mood": "clinical_white",
+                "cutaway_style": "cross_section",
+                "transition_in": "hard_match",
+                "narration": "Test narration words for diversity.",
+                "sfx": "whoosh",
+            }
+            for st in ("hook_split", "receipt_breakdown", "dollar_split", "stat_counter", "bar_chart", "loop_closer")
+        ]
+        out = _assign_scene_visual_diversity(
+            dummy,
+            primary_rig=pool[0],
+            primary_env="bank_vault_desk",
+            primary_cutaway="cross_section",
+            title=title,
+            sub_niche=niche,
+            primary_lighting_mood="clinical_white",
+        )
+        rigs = [s["visual_rig"] for s in out]
+        assert len(set(rigs)) == 6
+        assert all(r in _ZACKD_ALL_RIGS for r in rigs)
+        assert all(s["environment_id"] in _ZACKD_ALL_ENVIRONMENTS for s in out)
+        assert all(s["transition_in"] != "hard_match" for s in out)
+        for i in range(1, 5):
+            assert out[i]["environment_id"] != out[i - 1]["environment_id"]
+            assert out[i]["lighting_mood"] != out[i - 1]["lighting_mood"]
+
+    # Domain specialist rig / rerouted primary_rig must prefer its canonical default environment
+    # over a generic mismatched blueprint.environment_id (e.g. "bank_vault_desk" on IRS topic).
+    from pipeline.script_generator import _resolve_zackd_fields
+
+    irs_fields_direct = _resolve_zackd_fields(
+        "macro_object",
+        "tax_match_vault",
+        "federal contribution match",
+        raw_env="bank_vault_desk",
+        title="Why the IRS Adds 50 Percent to Retirement",
+        topic_slug="irs-savers-match-2027",
+        sub_niche="us_business_money",
+    )
+    assert irs_fields_direct["visual_rig"] == "tax_match_vault"
+    assert irs_fields_direct["environment_id"] == "treasury_audit_room"
+
+    irs_fields_rerouted = _resolve_zackd_fields(
+        "macro_object",
+        "shrink_package",
+        "federal contribution match",
+        raw_env="bank_vault_desk",
+        title="Why the IRS Adds 50 Percent to Retirement",
+        topic_slug="irs-savers-match-2027",
+        sub_niche="us_business_money",
+    )
+    assert irs_fields_rerouted["visual_rig"] == "tax_match_vault"
+    assert irs_fields_rerouted["environment_id"] == "treasury_audit_room"
+
+    bp_irs_specialist = bp.model_copy(
+        update={"visual_rig": "tax_match_vault", "environment_id": "bank_vault_desk"}
+    )
+    applied_specialist = _apply_zackd_props(
+        raw_props,
+        bp_irs_specialist,
+        topic_slug="irs-savers-match-2027",
+        topic_title=bp_irs_specialist.title,
+    )
+    assert applied_specialist.visualRig == "tax_match_vault"
+    assert applied_specialist.environmentId == "treasury_audit_room"
+
+    # Non-specialist matching rig still preserves intentional environment pairing (e.g. card_terminal + bank_vault_desk).
+    preserved = _resolve_zackd_fields(
+        "macro_object",
+        "card_terminal",
+        "3% hidden swipe toll",
+        raw_env="bank_vault_desk",
+        title="Why Credit Cards Charge 3% Swipe Fees",
+        sub_niche="fintech_and_cards",
+    )
+    assert preserved["visual_rig"] == "card_terminal"
+    assert preserved["environment_id"] == "bank_vault_desk"
+
+
+def test_telegram_failure_marks_telegram_failed_and_raises(tmp_path, monkeypatch) -> None:
+    from types import SimpleNamespace
+    from pipeline import main as pm
+    from pipeline import telegram_notifier as tn
+    from pipeline.models import CriticVerdict, RemotionProps, RenderedSceneProps
+
+    # 1. send_short_preview raises RuntimeError when credentials & recipients are set and delivered == 0
+    mp4 = tmp_path / "preview.mp4"
+    mp4.write_bytes(b"\x00\x00\x00\x18ftypmp42" + b"\x00" * 512)
+    bp = pm._demo_blueprint()
+
+    class _FailClient:
+        def __init__(self, *a, **kw) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a) -> bool:
+            return False
+
+        def post(self, url, **kwargs):
+            raise tn.httpx.ConnectError("network down")
+
+    monkeypatch.setattr(tn.httpx, "Client", _FailClient)
+    with pytest.raises(RuntimeError, match="failed for all"):
+        tn.send_short_preview(
+            bot_token="bot-tok",
+            chat_id="12345",
+            mp4_path=mp4,
+            blueprint=bp,
+            youtube_video_id=None,
+            duration_seconds=25.0,
+            source_url="https://example.com",
+        )
+
+    # Skipped when token/chat missing returns 0 without raising
+    assert (
+        tn.send_short_preview(
+            bot_token="",
+            chat_id="",
+            mp4_path=mp4,
+            blueprint=bp,
+            youtube_video_id=None,
+            duration_seconds=25.0,
+            source_url="https://example.com",
+        )
+        == 0
+    )
+
+    # 2. main.run_daily writes publish_status='telegram_failed' (NOT 'rendered') so ci_precheck retries
+    recorded_statuses: list[str] = []
+
+    class RecordingDB:
+        def __init__(self, _url: str):
+            pass
+
+        def ensure_schema(self, _sql) -> None:
+            pass
+
+        def get_video_by_run_id(self, run_id: str):
+            return None
+
+        def get_recent_topic_slugs_and_titles(self, limit: int = 300):
+            return []
+
+        def get_prompt_weights(self):
+            return {}
+
+        def insert_topic_if_new(self, cand, status="queued"):
+            return "00000000-0000-0000-0000-000000000099"
+
+        def upsert_video_run(self, **kw) -> None:
+            recorded_statuses.append(str(kw["publish_status"]))
+
+    fake_settings = SimpleNamespace(
+        root_dir=tmp_path,
+        remotion_dir=tmp_path / "remotion",
+        models_dir=tmp_path / "models",
+        assets_dir=tmp_path / "assets",
+        out_dir=tmp_path / "out",
+        database_url="postgresql://mock/mock",
+        gemini_api_key="dummy",
+        gemini_model="gemini-2.5-flash",
+        kokoro_model_path=tmp_path / "m.onnx",
+        kokoro_voices_path=tmp_path / "v.bin",
+        kokoro_voice="af_heart",
+        kokoro_voice_pool=["af_heart"],
+        kokoro_speed=1.05,
+        youtube_client_id="",
+        youtube_client_secret="",
+        youtube_refresh_token="",
+        youtube_privacy_status="scheduled",
+        youtube_publish_time_utc="20:00",
+        youtube_daily_quota_limit=4800,
+        youtube_synthetic_media=False,
+        youtube_public_stats_viewable=False,
+        youtube_upload_enabled=False,
+        telegram_bot_token="bot-tok",
+        telegram_chat_id="12345",
+        telegram_extra_chat_ids=(),
+        pexels_api_key="",
+        remotion_concurrency=1,
+        fps=30,
+        dry_run=True,
+    )
+    (tmp_path / "sql").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "sql" / "001_init.sql").write_text("", encoding="utf-8")
+    topic = TopicCandidate(
+        slug="tg-fail-topic",
+        title=bp.title,
+        source_name="Test",
+        source_url="https://example.com",
+        summary="Telegram failure retry test summary.",
+    )
+    monkeypatch.setattr(pm, "load_settings", lambda: fake_settings)
+    monkeypatch.setattr(pm, "ensure_audio_assets", lambda p: None)
+    monkeypatch.setattr(pm, "ensure_kokoro_models", lambda p: (tmp_path / "m.onnx", tmp_path / "v.bin"))
+    monkeypatch.setattr(pm, "NeonDB", RecordingDB)
+    monkeypatch.setattr(pm, "fetch_candidate_topics", lambda: [topic])
+    monkeypatch.setattr(
+        pm,
+        "create_verified_blueprint",
+        lambda **kw: (topic, bp, CriticVerdict(approved=True, factual_score=9, retention_score=9, policy_safe=True, reasons=[])),
+    )
+    monkeypatch.setattr(
+        pm,
+        "synthesize_short_audio",
+        lambda **kw: RemotionProps(
+            runId=kw["run_id"],
+            fps=30,
+            totalDurationInFrames=900,
+            accentColor="#22C55E",
+            seriesBadge="AMERICAN MARKUP",
+            musicFile="sfx/ambient_bed.wav",
+            scenes=[
+                RenderedSceneProps(
+                    scene_type="hook_split",
+                    durationInFrames=900,
+                    startFrame=0,
+                    audioFile="render_audio/scene_0.wav",
+                    sfx="whoosh",
+                    captions=[],
+                    data={},
+                )
+            ],
+        ),
+    )
+    monkeypatch.setattr(pm, "prepare_remotion_public", lambda **kw: tmp_path / "props.json")
+    monkeypatch.setattr(pm, "populate_scene_broll", lambda **kw: kw["props"])
+    monkeypatch.setattr(pm, "render_short_mp4", lambda **kw: kw["output_mp4"])
+    monkeypatch.setattr(pm, "generate_thumbnail", lambda **kw: kw["output_path"])
+    monkeypatch.setattr(pm, "verify_rendered_mp4", lambda *a, **kw: {"ok": True, "errors": [], "warnings": [], "metrics": {}})
+    monkeypatch.setattr(
+        pm,
+        "send_short_preview",
+        lambda **kw: (_ for _ in ()).throw(RuntimeError("Telegram delivery failed")),
+    )
+
+    with pytest.raises(RuntimeError, match="Telegram delivery failed"):
+        pm.run_daily(pm.parse_args(["--dry-run", "--run-id=tg-fail-01"]))
+    assert recorded_statuses == ["telegram_failed"]
+
+    from scripts.ci_precheck import RENDERED_STATUSES
+    assert "telegram_failed" not in RENDERED_STATUSES
+
+
+def test_ensure_telegram_size_mp4_skips_small_and_squeezes_oversized(tmp_path, monkeypatch) -> None:
+    from pathlib import Path
+    from types import SimpleNamespace
+    from pipeline import renderer as pr
+
+    small = tmp_path / "small.mp4"
+    small.write_bytes(b"x" * 1024)
+    assert pr.ensure_telegram_size_mp4(small, max_mb=46.0) == small
+
+    big = tmp_path / "big.mp4"
+    big.write_bytes(b"x" * (2 * 1024 * 1024))  # 2 MB > max_mb=1.0 test cap
+    seen_cmds: list[list[str]] = []
+
+    def fake_run(cmd, *, capture_output=False, text=False, check=False):
+        seen_cmds.append(cmd)
+        if cmd[0] == "ffprobe":
+            return SimpleNamespace(returncode=0, stdout="180.0\n", stderr="")
+        out_path = Path(cmd[-1])
+        out_path.write_bytes(b"z" * (512 * 1024))
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(pr.shutil, "which", lambda name: name if name in {"ffmpeg", "ffprobe"} else None)
+    monkeypatch.setattr(pr.subprocess, "run", fake_run)
+
+    squeezed = pr.ensure_telegram_size_mp4(big, max_mb=1.0)
+    assert squeezed == tmp_path / "big_tg.mp4"
+    assert squeezed.exists()
+    assert squeezed.stat().st_size < big.stat().st_size
+    assert any("-b:v" in cmd and "-c:v" in cmd for cmd in seen_cmds)
+    assert big.exists()  # Original master file kept untouched for YouTube upload
 
 
 

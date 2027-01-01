@@ -25,6 +25,8 @@ from .models import (
     _HEX_COLOR_RE,
     _ZACKD_ALL_ENVIRONMENTS,
     _ZACKD_ALL_RIGS,
+    _ZACKD_ANALYTICAL_FALLBACK_RIGS,
+    _ZACKD_ENV_ROTATION_ORDER,
     _ZACKD_EVERGREEN_SPECS,
     _ZACKD_VALID_CAMERA_FRAMINGS,
     _ZACKD_VALID_CHARACTER_MOODS,
@@ -123,12 +125,12 @@ def _should_track_gemini_circuit(clients: list[Any]) -> bool:
 RETRIABLE_HTTP_CODES = {403, 404, 429, 500, 503, 504}
 
 SCENE_FIELD_SPECS = """SCENE FIELD ENUM & STRICT LENGTH CONTRACT (every scene sets `scene_type`, `narration`, `sfx`="whoosh"|"pop"|"tick"|"stamp"|"cash"|"hook_hit"|"riser_snap"|"xray_scan"|"card_tap"|"printer_zip"|"coin_clink"|"vault_latch" — pick physical close-up foley matching the beat: `card_tap` card/NFC contact, `printer_zip` thermal receipt feed/tear, `coin_clink` coin/scale drop, `vault_latch` vault/subscription lock, `xray_scan` cutaway reveal, `hook_hit` Frame 0 impact — plus per-scene 3D stage & prop directives:
-- `visual_rig`: choose 3-5 topic-relevant rigs from the 12 archetypes: "card_terminal"|"receipt_printer"|"shrink_package"|"subscription_vault"|"money_flow_scale"|"ai_chip_server"|"stock_ticker_tower"|"airline_cabin_seat"|"medical_billing_desk"|"drive_thru_kiosk"|"shipping_container"|"filing_ledger_press"
-- `environment_id`: one of "retail_checkout"|"grocery_aisle"|"bank_vault_desk"|"datacenter_aisle"|"subscription_office"|"warehouse_scale_bay"|"trading_floor_wall"|"airport_gate_desk"|"clinic_pharmacy_counter"|"port_customs_dock"
-- `cutaway_style`: "cross_section"|"exploded"|"xray_shell" (`"cross_section"` default)
-- `lighting_mood`: "warm_retail"|"cold_tech"|"noir_vault"|"clinical_white"|"market_neon"|"daylight_terminal"|"amber_industrial"
+- `visual_rig`: pick distinct topic-relevant rigs from the 16 archetypes (ZERO repeats inside a Short!): "card_terminal"|"receipt_printer"|"shrink_package"|"subscription_vault"|"money_flow_scale"|"ai_chip_server"|"stock_ticker_tower"|"airline_cabin_seat"|"medical_billing_desk"|"drive_thru_kiosk"|"shipping_container"|"filing_ledger_press"|"tax_match_vault"|"housing_deed_model"|"utility_grid_meter"|"vehicle_dealer_lift"
+- `environment_id`: one of 12 studio sets (change set on every middle cut; NEVER repeat the same set across all scenes!): "retail_checkout"|"grocery_aisle"|"bank_vault_desk"|"datacenter_aisle"|"subscription_office"|"warehouse_scale_bay"|"trading_floor_wall"|"airport_gate_desk"|"clinic_pharmacy_counter"|"port_customs_dock"|"treasury_audit_room"|"suburban_street_plot"
+- `cutaway_style`: "cross_section"|"exploded"|"xray_shell" (rotate cutaways across consecutive scenes; never stamp the same style on all scenes!)
+- `lighting_mood`: "warm_retail"|"cold_tech"|"noir_vault"|"clinical_white"|"market_neon"|"daylight_terminal"|"amber_industrial" (change mood between consecutive scenes!)
 - `camera_framing`: "establishing_wide"|"macro_tight"|"low_hero"|"top_cutaway"|"over_shoulder"|"side_profile"|"aftermath_pullback" (NEVER repeat the same `(visual_rig, camera_framing)` pair back-to-back!)
-- `transition_in`: "hard_match"|"whip_left"|"whip_right"|"dolly_through"|"crane_tilt"|"iris_reveal"|"light_leak_warm"
+- `transition_in`: "dolly_through"|"whip_left"|"crane_tilt"|"whip_right"|"iris_reveal"|"light_leak_warm" (use kinetic transitions; NEVER spam "hard_match" across multiple scenes!)
 - `show_character`: bool, `character_mood`: "neutral"|"worried"|"shock"|"smug"|"skeptical", `character_prop`: "none"|"wallet"|"receipt"|"card"|"phone_bill"|"boarding_pass"|"bag"|"dossier", `character_outfit_hex`: "#RRGGBB"
 - `prop_title`<=24, `prop_metric`<=16, `prop_sublabel`<=28, `prop_variant`<=24, `prop_items`: up to 4 `{label<=24, value<=16, highlight}` rows carrying THIS scene's exact real topic numbers (NEVER generic placeholder text or em/en-dashes!)
 - `callout_metric`<=24 short badge like "$800/HR" or "72% MARGIN" with NO em-dashes or en-dashes, `broll_query`<=60, and ONLY its matching payload):
@@ -504,6 +506,10 @@ _ZACKD_RIG_FOLEY: dict[str, str] = {
     "drive_thru_kiosk": "card_tap",
     "shipping_container": "vault_latch",
     "filing_ledger_press": "stamp",
+    "tax_match_vault": "stamp",
+    "housing_deed_model": "stamp",
+    "utility_grid_meter": "tick",
+    "vehicle_dealer_lift": "vault_latch",
 }
 _ZACKD_DEFAULT_MOOD_BY_ENV: dict[str, str] = {
     "retail_checkout": "warm_retail",
@@ -516,11 +522,13 @@ _ZACKD_DEFAULT_MOOD_BY_ENV: dict[str, str] = {
     "airport_gate_desk": "daylight_terminal",
     "clinic_pharmacy_counter": "clinical_white",
     "port_customs_dock": "amber_industrial",
+    "treasury_audit_room": "noir_vault",
+    "suburban_street_plot": "warm_retail",
 }
 _ZACKD_ALT_MOOD_ROTATION: tuple[str, ...] = (
+    "noir_vault",
     "warm_retail",
     "cold_tech",
-    "noir_vault",
     "clinical_white",
     "market_neon",
     "daylight_terminal",
@@ -537,7 +545,6 @@ _ZACKD_MIDDLE_FRAMINGS: tuple[str, ...] = (
 _ZACKD_TRANSITION_CYCLE: tuple[str, ...] = (
     "dolly_through",
     "whip_left",
-    "hard_match",
     "crane_tilt",
     "whip_right",
     "iris_reveal",
@@ -564,6 +571,10 @@ _ZACKD_RIG_CHAR_PROPS: dict[str, str] = {
     "drive_thru_kiosk": "bag",
     "shipping_container": "dossier",
     "filing_ledger_press": "dossier",
+    "tax_match_vault": "dossier",
+    "housing_deed_model": "dossier",
+    "utility_grid_meter": "phone_bill",
+    "vehicle_dealer_lift": "receipt",
 }
 _ZACKD_BEAT_PROP_VARIANTS: tuple[str, ...] = (
     "opening_bill",
@@ -587,6 +598,10 @@ _ZACKD_RIG_ORDER: tuple[str, ...] = (
     "drive_thru_kiosk",
     "shipping_container",
     "filing_ledger_press",
+    "tax_match_vault",
+    "housing_deed_model",
+    "utility_grid_meter",
+    "vehicle_dealer_lift",
 )
 _PREMATURE_CLOSURE_RE = re.compile(r"\b(?:because|which means|therefore)\b", flags=re.IGNORECASE)
 _EM_EN_DASH_RE = re.compile(r"[\u2014\u2013]")
@@ -760,28 +775,237 @@ def _find_dash_in_obj(obj: Any, path: str = "") -> str | None:
     return None
 
 
-def _pick_pool_rig(
+def _select_choreographed_rig(
     *,
     explicit_rig: str | None,
     topic_pool: list[str],
     used_counts: dict[str, int],
+    last_used_idx: dict[str, int],
     prev_rig: str | None,
     scene_index: int,
+    total_scenes: int,
+    preferred_order: tuple[str, ...] | None = None,
     avoid_rig: str | None = None,
+    cooldown: int = 4,
 ) -> str:
-    """Pick the most coherent unused/least-used rig from the topic's domain pool."""
-    safe_pool = list(topic_pool) or ["receipt_printer", "money_flow_scale"]
-    if explicit_rig and explicit_rig in safe_pool and explicit_rig != prev_rig:
+    """Enforce 0 duplicate rigs in Shorts (<=8 scenes) and cooldown>=4 in Long-Form (>8 scenes)."""
+    safe_pool: list[str] = list(topic_pool) or list(_ZACKD_ANALYTICAL_FALLBACK_RIGS[:6])
+    is_short = total_scenes <= 8
+
+    def _ordered(pool: list[str]) -> list[str]:
+        if not preferred_order:
+            return pool
+        ranked = [r for r in preferred_order if r in pool]
+        for r in pool:
+            if r not in ranked:
+                ranked.append(r)
+        return ranked
+
+    ordered_pool = _ordered(safe_pool)
+    fallback_pool = _ordered([r for r in _ZACKD_ANALYTICAL_FALLBACK_RIGS if r not in safe_pool])
+
+    def _meets_cooldown(rig: str) -> bool:
+        if is_short:
+            return used_counts.get(rig, 0) == 0
+        last = last_used_idx.get(rig)
+        return last is None or (scene_index - last) >= cooldown
+
+    if (
+        explicit_rig
+        and explicit_rig in safe_pool
+        and explicit_rig != prev_rig
+        and explicit_rig != avoid_rig
+        and _meets_cooldown(explicit_rig)
+    ):
         return explicit_rig
 
-    candidates = [r for r in safe_pool if r != prev_rig] or safe_pool
-    min_count = min(used_counts.get(r, 0) for r in candidates)
-    least_used = [r for r in candidates if used_counts.get(r, 0) == min_count]
-    if explicit_rig and explicit_rig in least_used and explicit_rig != avoid_rig:
-        return explicit_rig
-    filtered = [r for r in least_used if r != avoid_rig] if avoid_rig else least_used
-    pick_list = filtered or least_used
-    return pick_list[scene_index % len(pick_list)]
+    # 1. Unused rigs from topic_pool first
+    unused_pool = [r for r in ordered_pool if used_counts.get(r, 0) == 0 and r != prev_rig and r != avoid_rig]
+    if unused_pool:
+        return unused_pool[0]
+
+    if is_short:
+        # 2. Unused non-grocery analytical fallback rigs to guarantee 100% unique rigs up to 8 scenes
+        unused_fb = [r for r in fallback_pool if used_counts.get(r, 0) == 0 and r != prev_rig and r != avoid_rig]
+        if unused_fb:
+            return unused_fb[0]
+        # 3. Last resort (never reached for <=8 scenes)
+        candidates = [r for r in (*ordered_pool, *fallback_pool) if r != prev_rig and r != avoid_rig] or ordered_pool
+        return min(candidates, key=lambda r: (used_counts.get(r, 0), last_used_idx.get(r, -100)))
+
+    # Long-Form (>8 scenes): enforce cooldown >= 4, favoring topic_pool then analytical fallbacks
+    cooled_pool = [
+        r for r in ordered_pool if _meets_cooldown(r) and r != prev_rig and r != avoid_rig
+    ]
+    if cooled_pool:
+        return min(cooled_pool, key=lambda r: (used_counts.get(r, 0), last_used_idx.get(r, -100)))
+    cooled_fb = [
+        r for r in fallback_pool if _meets_cooldown(r) and r != prev_rig and r != avoid_rig
+    ]
+    if cooled_fb:
+        return min(cooled_fb, key=lambda r: (used_counts.get(r, 0), last_used_idx.get(r, -100)))
+    candidates = [r for r in (*ordered_pool, *fallback_pool) if r != prev_rig] or ordered_pool
+    return min(candidates, key=lambda r: (last_used_idx.get(r, -100), used_counts.get(r, 0)))
+
+
+def _select_distinct_environment(
+    *,
+    explicit_env: str | None,
+    rig: str,
+    primary_env: str,
+    prev_env: str | None,
+    middle_env_counts: dict[str, int],
+    scene_index: int,
+    total_scenes: int,
+    is_opener: bool,
+    is_closer: bool,
+) -> str:
+    """Guarantee distinct studio sets across middle cuts (max 2 uses) even if LLM repeats one env."""
+    if is_opener:
+        return explicit_env if explicit_env in _ZACKD_ALL_ENVIRONMENTS else primary_env
+
+    if is_closer:
+        if primary_env != prev_env:
+            return primary_env
+        if explicit_env in _ZACKD_ALL_ENVIRONMENTS and explicit_env != prev_env:
+            return explicit_env
+        default_env = resolve_default_environment(rig)  # type: ignore[arg-type]
+        if default_env != prev_env:
+            return default_env
+        return next((e for e in _ZACKD_ENV_ROTATION_ORDER if e != prev_env), primary_env)
+
+    avoid_primary = total_scenes > 2 and scene_index == total_scenes - 2
+
+    def _ok(env: str | None, *, strict_cap: bool = True, strict_primary: bool = True) -> bool:
+        if not env or env not in _ZACKD_ALL_ENVIRONMENTS:
+            return False
+        if env == prev_env:
+            return False
+        if strict_primary and avoid_primary and env == primary_env:
+            return False
+        if strict_cap and middle_env_counts.get(env, 0) >= 2:
+            return False
+        return True
+
+    if _ok(explicit_env):
+        return explicit_env  # type: ignore[return-value]
+
+    default_env = resolve_default_environment(rig)  # type: ignore[arg-type]
+    if _ok(default_env):
+        return default_env
+
+    rotated = [
+        _ZACKD_ENV_ROTATION_ORDER[(scene_index + i) % len(_ZACKD_ENV_ROTATION_ORDER)]
+        for i in range(len(_ZACKD_ENV_ROTATION_ORDER))
+    ]
+    for strict_cap, strict_primary in ((True, True), (True, False), (False, False)):
+        cands = [e for e in rotated if _ok(e, strict_cap=strict_cap, strict_primary=strict_primary)]
+        if cands:
+            return min(cands, key=lambda e: middle_env_counts.get(e, 0))
+    return default_env
+
+
+def _select_distinct_mood(
+    *,
+    explicit_mood: str | None,
+    env_id: str,
+    primary_mood: str,
+    prev_mood: str | None,
+    mood_counts: dict[str, int],
+    scene_index: int,
+    total_scenes: int,
+    is_opener: bool,
+    is_closer: bool,
+) -> str:
+    """Force consecutive lighting mood changes across 0..total-2 even when LLM repeats one mood."""
+    if is_opener:
+        return explicit_mood if explicit_mood in _ZACKD_VALID_LIGHTING_MOODS else primary_mood
+
+    if is_closer:
+        if primary_mood != prev_mood:
+            return primary_mood
+        return next((m for m in _ZACKD_ALT_MOOD_ROTATION if m != prev_mood), primary_mood)
+
+    avoid_primary = total_scenes > 2 and scene_index == total_scenes - 2
+    preferred = (
+        explicit_mood
+        if explicit_mood in _ZACKD_VALID_LIGHTING_MOODS
+        else _ZACKD_DEFAULT_MOOD_BY_ENV.get(env_id, primary_mood)
+    )
+
+    def _ok(mood: str | None, *, strict_cap: bool = True, strict_primary: bool = True) -> bool:
+        if not mood or mood not in _ZACKD_VALID_LIGHTING_MOODS:
+            return False
+        if mood == prev_mood:
+            return False
+        if strict_primary and avoid_primary and mood == primary_mood:
+            return False
+        if strict_cap and mood_counts.get(mood, 0) >= 2:
+            return False
+        return True
+
+    if _ok(preferred):
+        return preferred
+
+    base_idx = _ZACKD_ALT_MOOD_ROTATION.index(preferred) if preferred in _ZACKD_ALT_MOOD_ROTATION else 0
+    rotated = [
+        _ZACKD_ALT_MOOD_ROTATION[(base_idx + scene_index + i) % len(_ZACKD_ALT_MOOD_ROTATION)]
+        for i in range(len(_ZACKD_ALT_MOOD_ROTATION))
+    ]
+    for strict_cap, strict_primary in ((True, True), (True, False), (False, False)):
+        cands = [m for m in rotated if _ok(m, strict_cap=strict_cap, strict_primary=strict_primary)]
+        if cands:
+            return min(cands, key=lambda m: mood_counts.get(m, 0))
+    return rotated[0]
+
+
+def _select_varied_cutaway(
+    *,
+    explicit_cutaway: str | None,
+    primary_cutaway: str,
+    prev_cutaway: str | None,
+    cutaway_counts: dict[str, int],
+    scene_index: int,
+    base_cutaway_idx: int,
+) -> str:
+    """Rotate cutaway styles cleanly so consecutive/all scenes never collapse into cross_section."""
+    if scene_index == 0:
+        return explicit_cutaway if explicit_cutaway in _ZACKD_VALID_CUTAWAYS else primary_cutaway
+    if explicit_cutaway in _ZACKD_VALID_CUTAWAYS and explicit_cutaway != prev_cutaway:
+        return explicit_cutaway
+    cands = [
+        _ZACKD_CUTAWAY_ROTATION[(base_cutaway_idx + scene_index + i) % len(_ZACKD_CUTAWAY_ROTATION)]
+        for i in range(len(_ZACKD_CUTAWAY_ROTATION))
+        if _ZACKD_CUTAWAY_ROTATION[(base_cutaway_idx + scene_index + i) % len(_ZACKD_CUTAWAY_ROTATION)] != prev_cutaway
+    ]
+    return min(cands, key=lambda c: cutaway_counts.get(c, 0)) if cands else primary_cutaway
+
+
+def _select_kinetic_transition(
+    *,
+    explicit_trans: str | None,
+    prev_trans: str | None,
+    scene_index: int,
+    forbid_hard_match: bool,
+    used_hard_match: int,
+) -> str:
+    """Keep transitions kinetic with no hard_match in rotation and override repeated hard_match spam."""
+    if scene_index == 0:
+        if explicit_trans in _ZACKD_VALID_TRANSITION_KINDS and explicit_trans != "hard_match":
+            return explicit_trans
+        return _ZACKD_TRANSITION_CYCLE[0]
+    if (
+        explicit_trans in _ZACKD_VALID_TRANSITION_KINDS
+        and explicit_trans != prev_trans
+        and not (explicit_trans == "hard_match" and (forbid_hard_match or used_hard_match >= 1))
+    ):
+        return explicit_trans
+    start = max(0, scene_index - 1) % len(_ZACKD_TRANSITION_CYCLE)
+    for offset in range(len(_ZACKD_TRANSITION_CYCLE)):
+        cand = _ZACKD_TRANSITION_CYCLE[(start + offset) % len(_ZACKD_TRANSITION_CYCLE)]
+        if cand != prev_trans:
+            return cand
+    return _ZACKD_TRANSITION_CYCLE[0]
 
 
 def _pick_scene_framing(
@@ -821,7 +1045,7 @@ def _assign_scene_visual_diversity(
     primary_lighting_mood: str = "",
     outfit_hex: str = "",
 ) -> list[dict[str, Any]]:
-    """Choreograph 3-5 topic-coherent 3D rigs, sets, moods, framings, props, transitions, and foley."""
+    """Choreograph unique topic-coherent 3D rigs, sets, moods, cutaways, transitions, props, and foley."""
     total = len(scenes)
     if total == 0:
         return scenes
@@ -855,11 +1079,27 @@ def _assign_scene_visual_diversity(
         outfit_hex if (outfit_hex and _HEX_COLOR_RE.match(outfit_hex)) else pick_topic_outfit_hex(topic_slug or title or resolved_primary_rig)
     )
     base_cutaway_idx = _ZACKD_CUTAWAY_ROTATION.index(resolved_primary_cutaway)
+    forbid_hard_match = (
+        sum(
+            1
+            for s in scenes[1:]
+            if str(s.get("transition_in") or "").strip().lower() == "hard_match"
+        )
+        > 1
+    )
 
     used_counts: dict[str, int] = {}
+    last_used_idx: dict[str, int] = {}
+    middle_env_counts: dict[str, int] = {}
+    mood_counts: dict[str, int] = {}
+    cutaway_counts: dict[str, int] = {}
+    used_hard_match = 0
     prev_rig: str | None = None
+    prev_env: str | None = None
     prev_framing: str | None = None
     prev_mood: str | None = None
+    prev_cutaway: str | None = None
+    prev_trans: str | None = None
 
     for idx, sc in enumerate(scenes):
         raw_rig = str(sc.get("visual_rig") or "").strip().lower()
@@ -889,35 +1129,37 @@ def _assign_scene_visual_diversity(
 
         if is_opener:
             rig = relevant_explicit_rig or resolved_primary_rig
-        elif is_closer:
-            rig = _pick_pool_rig(
-                explicit_rig=relevant_explicit_rig,
-                topic_pool=topic_pool,
-                used_counts=used_counts,
-                prev_rig=prev_rig,
-                scene_index=idx,
-                avoid_rig=resolved_primary_rig if len(topic_pool) > 2 else None,
-            )
         else:
-            rig = _pick_pool_rig(
+            rig = _select_choreographed_rig(
                 explicit_rig=relevant_explicit_rig,
                 topic_pool=topic_pool,
                 used_counts=used_counts,
+                last_used_idx=last_used_idx,
                 prev_rig=prev_rig,
                 scene_index=idx,
+                total_scenes=total,
+                avoid_rig=resolved_primary_rig if (is_closer and len(topic_pool) > 2) else None,
             )
 
         reused_rig = used_counts.get(rig, 0) > 0
         sc["visual_rig"] = rig
         used_counts[rig] = used_counts.get(rig, 0) + 1
+        last_used_idx[rig] = idx
 
-        if explicit_env is not None:
-            sc_env = explicit_env
-        elif is_opener or is_closer:
-            sc_env = resolved_primary_env
-        else:
-            sc_env = resolve_default_environment(rig)  # type: ignore[arg-type]
+        sc_env = _select_distinct_environment(
+            explicit_env=explicit_env,
+            rig=rig,
+            primary_env=resolved_primary_env,
+            prev_env=prev_env,
+            middle_env_counts=middle_env_counts,
+            scene_index=idx,
+            total_scenes=total,
+            is_opener=is_opener,
+            is_closer=is_closer,
+        )
         sc["environment_id"] = sc_env
+        if not is_opener and not is_closer:
+            middle_env_counts[sc_env] = middle_env_counts.get(sc_env, 0) + 1
 
         sc_framing = _pick_scene_framing(
             scene_index=idx,
@@ -930,27 +1172,31 @@ def _assign_scene_visual_diversity(
         )
         sc["camera_framing"] = sc_framing
 
-        if explicit_mood is not None:
-            sc_mood = explicit_mood
-        elif is_opener or is_closer:
-            sc_mood = resolved_primary_mood
-        else:
-            base_mood = _ZACKD_DEFAULT_MOOD_BY_ENV.get(sc_env, resolved_primary_mood)
-            if reused_rig or base_mood == prev_mood:
-                mood_idx = (_ZACKD_ALT_MOOD_ROTATION.index(base_mood) + used_counts[rig]) % len(_ZACKD_ALT_MOOD_ROTATION)
-                sc_mood = _ZACKD_ALT_MOOD_ROTATION[mood_idx]
-            else:
-                sc_mood = base_mood
+        sc_mood = _select_distinct_mood(
+            explicit_mood=explicit_mood,
+            env_id=sc_env,
+            primary_mood=resolved_primary_mood,
+            prev_mood=prev_mood,
+            mood_counts=mood_counts,
+            scene_index=idx,
+            total_scenes=total,
+            is_opener=is_opener,
+            is_closer=is_closer,
+        )
         sc["lighting_mood"] = sc_mood
+        if not is_closer:
+            mood_counts[sc_mood] = mood_counts.get(sc_mood, 0) + 1
 
-        if explicit_cutaway is not None:
-            sc["cutaway_style"] = explicit_cutaway
-        elif reused_rig or idx >= 5:
-            sc["cutaway_style"] = _ZACKD_CUTAWAY_ROTATION[
-                (base_cutaway_idx + used_counts[rig] + (1 if idx >= 5 else 0)) % len(_ZACKD_CUTAWAY_ROTATION)
-            ]
-        else:
-            sc["cutaway_style"] = resolved_primary_cutaway
+        sc_cutaway = _select_varied_cutaway(
+            explicit_cutaway=explicit_cutaway,
+            primary_cutaway=resolved_primary_cutaway,
+            prev_cutaway=prev_cutaway,
+            cutaway_counts=cutaway_counts,
+            scene_index=idx,
+            base_cutaway_idx=base_cutaway_idx,
+        )
+        sc["cutaway_style"] = sc_cutaway
+        cutaway_counts[sc_cutaway] = cutaway_counts.get(sc_cutaway, 0) + 1
 
         raw_variant = _clip_ui_text(_strip_dashes(sc.get("prop_variant") or ""), 24).lower()
         if raw_variant:
@@ -990,7 +1236,17 @@ def _assign_scene_visual_diversity(
         sc["character_mood"] = explicit_char_mood or ("shock" if is_closer else ("worried" if idx == 1 else "neutral"))
         sc["character_prop"] = explicit_char_prop or _ZACKD_RIG_CHAR_PROPS.get(rig, "receipt")
         sc["character_outfit_hex"] = explicit_outfit or resolved_outfit
-        sc["transition_in"] = explicit_trans or _ZACKD_TRANSITION_CYCLE[max(0, idx - 1) % len(_ZACKD_TRANSITION_CYCLE)]
+
+        sc_trans = _select_kinetic_transition(
+            explicit_trans=explicit_trans,
+            prev_trans=prev_trans,
+            scene_index=idx,
+            forbid_hard_match=forbid_hard_match,
+            used_hard_match=used_hard_match,
+        )
+        sc["transition_in"] = sc_trans
+        if sc_trans == "hard_match":
+            used_hard_match += 1
 
         if not is_opener and not is_closer:
             curr_sfx = str(sc.get("sfx") or "").strip().lower()
@@ -998,10 +1254,23 @@ def _assign_scene_visual_diversity(
                 sc["sfx"] = "xray_scan" if idx == 1 else _ZACKD_RIG_FOLEY.get(rig, "coin_clink")
 
         prev_rig = rig
+        prev_env = sc_env
         prev_framing = sc_framing
         prev_mood = sc_mood
+        prev_cutaway = sc_cutaway
+        prev_trans = sc_trans
 
     return scenes
+
+
+_DOMAIN_SPECIALIST_RIGS: frozenset[str] = frozenset(
+    {
+        "tax_match_vault",
+        "housing_deed_model",
+        "utility_grid_meter",
+        "vehicle_dealer_lift",
+    }
+)
 
 
 def _resolve_zackd_fields(
@@ -1047,7 +1316,13 @@ def _resolve_zackd_fields(
         if rig == fallback["visual_rig"] and fallback.get("environment_id") in _ZACKD_ALL_ENVIRONMENTS
         else resolve_default_environment(rig)  # type: ignore[arg-type]
     )
-    resolved_env = cand_env if cand_env in _ZACKD_ALL_ENVIRONMENTS else default_env
+    rerouted_or_specialist = (cand_rig != rig) or (rig in _DOMAIN_SPECIALIST_RIGS)
+    if rerouted_or_specialist and cand_env != default_env:
+        resolved_env = default_env
+    elif cand_env in _ZACKD_ALL_ENVIRONMENTS:
+        resolved_env = cand_env
+    else:
+        resolved_env = default_env
     resolved_mood = (
         cand_mood
         if cand_mood in _ZACKD_VALID_LIGHTING_MOODS
@@ -2055,7 +2330,7 @@ STORYTELLING & RETENTION ARCHITECTURE (CRITICAL — 4-BEAT STORY LOOP):
 4. DEADPAN @ZACKDFILMS 3D CUTAWAY SETS + UPPER AMERICAN MARKUP PROOF CARDS (6 to 8 snappy scenes, 7 ideal, 55 to 155 words total, sweet spot ~75-115 words, ~20-30 seconds):
    - DUAL-LAYER SYNC: Every frame pairs an **upper American Markup proof card** (crisp numbers, receipts, splits, charts, `callout_metric` <=24 chars, zero em/en-dashes) with a **lower grounded 3D cutaway set** acting out the physical cause-and-effect named in your spoken voiceover.
    - Write calm, confident, deadpan voiceover (zero hype filler, zero dead air) following ONE physical-to-economic chain across 1.5 to 2.5s visual cuts: `"what happens when..."` / immediate consumer action (Scene 0) -> hidden internal cross-section cutaway reveal (`sfx="xray_scan"` on Scene 1!) -> exact dollar/percentage flow (`A -> B` twist) -> visible real economic result -> clean seamless loop closer matching Scene 0's lighting & set.
-   - PER-SCENE 3D METADATA: Set explicit `scene_type`, `visual_rig`, `environment_id`, `cutaway_style`, `lighting_mood`, `camera_framing`, `transition_in`, `show_character`, `character_mood`, `character_prop`, `prop_title`, `prop_metric`, `prop_sublabel`, `prop_variant`, `prop_items`, and close-up foley `sfx` on EVERY scene. Pick **3 to 5 topic-relevant rigs** from the 12 archetypes matching this story's real domain (`filing_ledger_press` / `medical_billing_desk` for legal/SEC/medical, `airline_cabin_seat` for flights/travel, `stock_ticker_tower` for markets, `shipping_container` for tariffs/freight, `drive_thru_kiosk` for fast food/delivery, `ai_chip_server` for AI/chips, `card_terminal` for cards/banks, `subscription_vault` for memberships, `shrink_package` for retail/shrinkflation, `receipt_printer` / `money_flow_scale` for billing/splits). Keep every scene visually fresh by changing `visual_rig` OR `(prop_variant + camera_framing + lighting_mood + cutaway_style)` — NEVER repeat the same `(visual_rig, camera_framing)` pair back-to-back, and NEVER force cereal boxes, card terminals, or server racks into unrelated topics! Ground EVERY `prop_title`/`prop_metric`/`prop_sublabel`/`prop_items` row in THIS scene's real numbers (zero placeholders like "CRUNCH 18 OZ" or "$100" when the topic is an $800/hr legal bill). Match `environment_id` across all 10 sets (keeping Scene 0 & final closer matched for replay loop), default `cutaway_style="cross_section"`, and pair physical beats with close-up foley `sfx` (`hook_hit` S0, `xray_scan` S1 cutaway reveal, `card_tap`, `printer_zip`, `coin_clink`, `vault_latch`, `stamp`, `tick`, `whoosh` on closer).
+   - PER-SCENE 3D METADATA: Set explicit `scene_type`, `visual_rig`, `environment_id`, `cutaway_style`, `lighting_mood`, `camera_framing`, `transition_in`, `show_character`, `character_mood`, `character_prop`, `prop_title`, `prop_metric`, `prop_sublabel`, `prop_variant`, `prop_items`, and close-up foley `sfx` on EVERY scene. Pick **6 to 8 DISTINCT topic-relevant rigs (ZERO repeated `visual_rig`s inside any Short!)** from the 16 archetypes matching this story's real domain (`tax_match_vault` for IRS/retirement/401k/taxes/Social Security, `housing_deed_model` for rent/mortgage/real estate/property tax, `utility_grid_meter` for electric/power grid/EV/telecom bills, `vehicle_dealer_lift` for car dealers/auto loans/rideshare, `filing_ledger_press` / `medical_billing_desk` for legal/SEC/medical, `airline_cabin_seat` for flights/travel, `stock_ticker_tower` for markets, `shipping_container` for tariffs/freight, `drive_thru_kiosk` for fast food/delivery, `ai_chip_server` for AI/chips, `card_terminal` for cards/banks, `subscription_vault` for memberships, `shrink_package` ONLY for grocery/packaging/shrinkflation, `receipt_printer` / `money_flow_scale` for billing/splits). Change `environment_id`, `lighting_mood`, AND `cutaway_style` across consecutive middle scenes (never stamp identical values across all scenes!), never repeat the same `(visual_rig, camera_framing)` pair back-to-back, and NEVER spam `"hard_match"` transitions (use kinetic `"dolly_through"`, `"whip_left"`, `"crane_tilt"`, `"whip_right"`, `"iris_reveal"`, `"light_leak_warm"`). Ground EVERY `prop_title`/`prop_metric`/`prop_sublabel`/`prop_items` row in THIS scene's real numbers (zero placeholders like "CRUNCH 18 OZ" or "$100" when the topic is an $800/hr legal bill). Match `environment_id` across all 12 sets (keeping Scene 0 & final closer matched for replay loop), and pair physical beats with close-up foley `sfx` (`hook_hit` S0, `xray_scan` S1 cutaway reveal, `card_tap`, `printer_zip`, `coin_clink`, `vault_latch`, `stamp`, `tick`, `whoosh` on closer).
    - COMMA-BRIDGED CONTINUITY: Split flowing spoken sentences across 1.5-2.5s visual whip-cuts by ending a scene's narration on a comma "," and continuing seamlessly in the next scene so audio never pauses while the 3D rig and card swap!
    - EXACT NUMERIC PARITY: Every spoken dollar/percent/count MUST match the upper card stats digit-for-digit ("$1.6 billion" spoken = "$1.6B" on screen).
    - Scene 0 (`hook_split`): 5 to 9 spoken words (~1.6-2.1s) in punchy 2nd-person cause-and-effect shock ("What happens when you pay cash?", "You're paying $38 extra...") sparking Stakes + Big Question immediately — NEVER close the curiosity gap early with "because", "which means", or "therefore", NEVER echo `headline` words (Show X on screen, Say Y in audio), and NEVER use calm 3rd-person corporate statements ("Amazon removes friction..."). Set `sfx="hook_hit"`, pick matching `hook_variant` (`price_shock`, `receipt_zoom`, `split_stack`, `spotlight_stat`), and keep `broll_query` populated with a vivid physical US object/retail action for compatibility (NEVER "phone", "app", "screen", or "analytics").
@@ -2075,11 +2350,11 @@ FIELD ENUM & LENGTH CONTRACT:
 - `hook_style`: one of "contrarian_myth", "shock_metric", "hidden_mechanism", "costly_mistake"
 - `sub_niche`: one of "us_business_money", "consumer_economics", "fintech_and_cards", "ai_business_models", "big_tech_money"
 - `visual_mode`: `"clay_cartoon"` (human shopper/everyday habit topics) or `"macro_object"` (machines, cards, packaging, chips, ledgers, flows)
-- `visual_rig`: choose from all 12 domain archetypes: `"card_terminal"`, `"receipt_printer"`, `"shrink_package"`, `"subscription_vault"`, `"money_flow_scale"`, `"ai_chip_server"`, `"stock_ticker_tower"`, `"airline_cabin_seat"`, `"medical_billing_desk"`, `"drive_thru_kiosk"`, `"shipping_container"`, `"filing_ledger_press"`
-- `environment_id`: grounded US set matching the story, one of `"retail_checkout"`, `"grocery_aisle"`, `"bank_vault_desk"`, `"datacenter_aisle"`, `"subscription_office"`, `"warehouse_scale_bay"`, `"trading_floor_wall"`, `"airport_gate_desk"`, `"clinic_pharmacy_counter"`, `"port_customs_dock"`
-- `lighting_mood`: `"warm_retail"`, `"cold_tech"`, `"noir_vault"`, `"clinical_white"`, `"market_neon"`, `"daylight_terminal"`, or `"amber_industrial"`
+- `visual_rig`: choose from all 16 domain archetypes: `"card_terminal"`, `"receipt_printer"`, `"shrink_package"`, `"subscription_vault"`, `"money_flow_scale"`, `"ai_chip_server"`, `"stock_ticker_tower"`, `"airline_cabin_seat"`, `"medical_billing_desk"`, `"drive_thru_kiosk"`, `"shipping_container"`, `"filing_ledger_press"`, `"tax_match_vault"`, `"housing_deed_model"`, `"utility_grid_meter"`, `"vehicle_dealer_lift"`
+- `environment_id`: grounded US set matching the story, one of `"retail_checkout"`, `"grocery_aisle"`, `"bank_vault_desk"`, `"datacenter_aisle"`, `"subscription_office"`, `"warehouse_scale_bay"`, `"trading_floor_wall"`, `"airport_gate_desk"`, `"clinic_pharmacy_counter"`, `"port_customs_dock"`, `"treasury_audit_room"`, `"suburban_street_plot"`
+- `lighting_mood`: `"warm_retail"`, `"cold_tech"`, `"noir_vault"`, `"clinical_white"`, `"market_neon"`, `"daylight_terminal"`, or `"amber_industrial"` (rotate across consecutive scenes!)
 - `character_outfit_hex`: curated hex outfit color like `"#2B6CB0"`, `"#B45309"`, `"#0F766E"`, `"#6D28D9"`, `"#BE123C"`, or `"#334155"`
-- `cutaway_style`: `"cross_section"` (preferred default), `"exploded"`, or `"xray_shell"`
+- `cutaway_style`: `"cross_section"`, `"exploded"`, or `"xray_shell"` (vary across scenes; do NOT stamp one style on every scene!)
 - `xray_focus`: concise 3 to 6 word internal mechanism revealed inside the 3D cutaway (<=48 chars, NO em-dashes or en-dashes, e.g. `"3% hidden swipe toll"`)
 - `accent_color`: hex string like "#38BDF8", "#22C55E", "#F59E0B", "#A855F7", or "#F43F5E"
 - `title`: 15-58 chars, front-loaded curiosity hook (NO #hashtags, NO quotes); `description`: 40-300 chars clean 1-2 sentence search summary WITHOUT inline #hashtags or duplicate Source links; `tags`: 8-12 keyword phrases mixing exact company/product entities + conversational US search queries ("why X costs so much", "hidden X fee"); `pinned_comment`: 10-125 chars debate question.

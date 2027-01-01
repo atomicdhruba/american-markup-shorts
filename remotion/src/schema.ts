@@ -17,6 +17,10 @@ export const VisualRigSchema = z.enum([
   "drive_thru_kiosk",
   "shipping_container",
   "filing_ledger_press",
+  "tax_match_vault",
+  "housing_deed_model",
+  "utility_grid_meter",
+  "vehicle_dealer_lift",
 ]);
 
 export type VisualRig = z.infer<typeof VisualRigSchema>;
@@ -32,6 +36,8 @@ export const EnvironmentIdSchema = z.enum([
   "airport_gate_desk",
   "clinic_pharmacy_counter",
   "port_customs_dock",
+  "treasury_audit_room",
+  "suburban_street_plot",
 ]);
 
 export type EnvironmentId = z.infer<typeof EnvironmentIdSchema>;
